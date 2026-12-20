@@ -19,14 +19,12 @@
   });
 
   /* ---------- intro ---------- */
-  const heroMark = $('#heroMark');
+  const stage = $('.stage');
   const seen = sessionStorage.getItem('ath_intro');
   const finish = (instant) => {
     if (document.body.classList.contains('ready')) return;
     document.body.classList.add('ready');
     sessionStorage.setItem('ath_intro', '1');
-    heroMark.classList.add(instant ? 'lit' : 'done');
-    if (!instant) setDone(heroMark);
     startFeed();
   };
   function setDone(m) {
@@ -48,12 +46,12 @@
   const size = () => { DPR = Math.min(devicePixelRatio || 1, 2); W = cv.width = innerWidth * DPR; H = cv.height = innerHeight * DPR; };
   size(); addEventListener('resize', size);
   const src = () => {
-    const r = heroMark.getBoundingClientRect();
-    return { x: (r.left + r.width / 2) * DPR, y: (r.top + r.height * .25) * DPR, w: r.width * .5 * DPR };
+    const r = stage.getBoundingClientRect();
+    return { x: (r.left + r.width / 2) * DPR, y: Math.min(r.bottom, innerHeight) * DPR, w: r.width * DPR };
   };
   function spawn() {
     const s = src();
-    parts.push({ x: s.x + (Math.random() - .5) * s.w, y: s.y, vx: (Math.random() - .5) * .5 * DPR, vy: -(0.5 + Math.random() * 1.3) * DPR, r: (0.6 + Math.random() * 1.6) * DPR, life: 1, d: 0.004 + Math.random() * 0.008, ph: Math.random() * 6 });
+    parts.push({ x: s.x + (Math.random() - .5) * s.w, y: s.y, vx: (Math.random() - .5) * .5 * DPR, vy: -(0.6 + Math.random() * 1.6) * DPR, r: (0.6 + Math.random() * 1.6) * DPR, life: 1, d: 0.0025 + Math.random() * 0.005, ph: Math.random() * 6 });
   }
   function tick() {
     cx.clearRect(0, 0, W, H);
