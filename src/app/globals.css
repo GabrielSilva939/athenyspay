@@ -451,3 +451,28 @@ img, svg, video { max-width: 100%; }
 @media (max-width: 900px) { .plq { grid-template-columns: 96px 1fr; } .plq-feature { width: 96px; } .plq-queue { grid-column: 1 / -1; } .plq-thumb { width: 56px; } }
 @media (max-width: 480px) { .plq { padding: 12px; gap: 14px; } .plq-name { font-size: 18px; } .plq-specs { grid-template-columns: repeat(2, auto); gap: 10px 16px; } }
 @media (prefers-reduced-motion: reduce) { .plq-track, .plq-feature, .plq-info { animation: none; } }
+
+/* Painel mais compacto nas abas internas */
+.content { padding: 20px 24px 48px; }
+.page-head { margin-bottom: 16px; }
+.page-head h1 { font-size: 20px; margin-bottom: 2px; }
+.page-head p { font-size: 13px; }
+.card { padding: 16px; border-radius: 12px; }
+.grid { gap: 14px; }
+.topbar-link { color: var(--orange); margin-left: 4px; }
+.topbar-link:hover { color: var(--orange-hover); }
+@media (max-width: 700px) { .content { padding: 16px 14px 40px; } .page-head h1 { font-size: 18px; } }
+
+/* Abas internas sem caixas: blocos corridos, separados por linhas finas */
+.content .card { background: transparent; border: 0; border-top: 1px solid var(--border); border-radius: 0; padding: 16px 0 8px; box-shadow: none; }
+.content .grid > .card { border-top: 0; border-left: 1px solid var(--border); padding: 4px 0 4px 20px; }
+.content .grid > .card:first-child { border-left: 0; padding-left: 0; }
+.content .grid { row-gap: 18px; }
+.content .grid + .grid, .content .grid + .card, .content .card + .grid { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); }
+@media (max-width: 860px) {
+  .content .grid > .card { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 14px; }
+  .content .grid > .card:first-child { border-top: 0; padding-top: 0; }
+}
+/* Visão geral mantém os cards */
+.content .home .card, .content .home .grid > .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.content .home .grid + .grid, .content .home .grid + .card, .content .home .card + .grid { padding-top: 0; border-top: 0; }

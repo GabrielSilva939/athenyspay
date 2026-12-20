@@ -6,6 +6,9 @@ import { isDemoEmail } from '@/lib/demo';
 import { Bars, Empty, Kpi, Money, PageHead, PaymentBadge } from '@/components/ui';
 import { formatDateTime, formatBRL } from '@/lib/util';
 import { PlaquesBelt } from '@/components/plaques-belt';
+import { AccountTrack } from '@/components/account-track';
+import { cadastroProgress, getProfile, type ProfileRow } from '@/lib/domain/profile';
+import { getKycItems } from '@/lib/domain/kyc';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,8 +22,14 @@ export default async function DashboardHome() {
     demo ? pendingIncomingCents(merchant.id) : Promise.resolve(0),
   ]);
 
+  const steps =
+    merchant.status === 'approved'
+      ? null
+      : cadastroProgress(merchant, (await getProfile(merchant.id)) as ProfileRow | null, await getKycItems(merchant));
+
   return (
-    <>
+    <div className="home">
+      {steps ? <AccountTrack status={merchant.status} reason={merchant.status_reason} steps={steps} /> : null}
       <PageHead
         title="Visão geral"
         description="Acompanhe seu faturamento, saldo e cobranças recentes."
@@ -75,6 +84,6 @@ export default async function DashboardHome() {
           )}
         </div>
       </div>
-    </>
+    </div>
   );
 }
