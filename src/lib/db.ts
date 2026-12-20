@@ -1,0 +1,187 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+/**
+ * Camada de banco única para o ChacalPay.
+ * - Produção: Cloudflare D1 via API REST (CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_D1_DATABASE_ID, CLOUDFLARE_API_TOKEN).
+ * - Desenvolvimento: SQLite local (DATABASE_PATH ou ./data/chacalpay.db).
+ * Todas as operações são assíncronas para que os dois drivers tenham a mesma interface.
+ */
+
+export type Params = unknown[];
+
+export interface Db {
+  readonly driver: 'sqlite' | 'd1';
+  all<T = any>(sql: string, params?: Params): Promise<T[]>;
+  first<T = any>(sql: string, params?: Params): Promise<T | undefined>;
+  run(sql: string, params?: Params): Promise<{ changes: number }>;
+  exec(sql: string): Promise<void>;
+}
+
+function normalize(value: unknown): unknown {
+  if (value === undefined) return null;
+  if (typeof value === 'boolean') return value ? 1 : 0;
+  return value;
+}
+
+function createSqlite(file: string): Db {
+  // Carregado sob demanda: em produção (D1) o módulo nativo nunca é aberto.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Database = require('better-sqlite3') as typeof import('better-sqlite3');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const conn = new Database(file);
+  conn.pragma('journal_mode = WAL');
+  conn.pragma('foreign_keys = ON');
+  return {
+    driver: 'sqlite',
+    async all(sql, params = []) {
+      return conn.prepare(sql).all(...params.map(normalize)) as any[];
+    },
+    async first(sql, params = []) {
+      return conn.prepare(sql).get(...params.map(normalize)) as any;
+    },
+    async run(sql, params = []) {
+      const result = conn.prepare(sql).run(...params.map(normalize));
+      return { changes: result.changes };
+    },
+    async exec(sql) {
+      conn.exec(sql);
+    },
+  };
+}
+
+function createD1(accountId: string, databaseId: string, token: string): Db {
+  const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
+
+  async function query(sql: string, params: Params = []): Promise<any> {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ sql, params: params.map(normalize) }),
+      cache: 'no-store',
+    });
+    const json: any = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      throw new Error(`Falha no D1 (${res.status}): ${JSON.stringify(json?.errors ?? null)}`);
+    }
+    return json.result?.[0] ?? {};
+  }
+
+  return {
+    driver: 'd1',
+    async all(sql, params = []) {
+      const r = await query(sql, params);
+      return r.results ?? [];
+    },
+    async first(sql, params = []) {
+      const r = await query(sql, params);
+      return (r.results ?? [])[0];
+    },
+    async run(sql, params = []) {
+      const r = await query(sql, params);
+      return { changes: r.meta?.changes ?? 0 };
+    },
+    async exec(sql) {
+      const statements = sql
+        .split(/;\s*\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const statement of statements) await query(statement);
+    },
+  };
+}
+
+let instance: Db | null = null;
+
+export function db(): Db {
+  if (instance) return instance;
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const databaseId = process.env.CLOUDFLARE_D1_DATABASE_ID;
+  const token = process.env.CLOUDFLARE_API_TOKEN;
+
+  if (accountId && databaseId && token) {
+    instance = createD1(accountId, databaseId, token);
+  } else if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_PATH) {
+    throw new Error(
+      'Banco não configurado: defina CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_D1_DATABASE_ID e CLOUDFLARE_API_TOKEN.',
+    );
+  } else {
+    instance = createSqlite(process.env.DATABASE_PATH || path.join(process.cwd(), 'data', 'chacalpay.db'));
+  }
+  return instance;
+}
+
+/** Aplica db/schema.sql. Idempotente (usa CREATE ... IF NOT EXISTS). */
+/**
+ * Bancos criados antes dos novos tipos de documento têm uma restrição (CHECK) que não aceita
+ * 'doc_frente', 'doc_verso' nem 'selfie_documento'. SQLite não altera restrições, então as tabelas são recriadas.
+ * Ordem segura e retomável:
+ *  1. copia arquivos e pedaços para tabelas auxiliares e confere as contagens (o original não é tocado);
+ *  2. só então apaga as tabelas antigas e renomeia a nova de arquivos;
+ *  3. restaura os pedaços a partir da cópia auxiliar e confere de novo antes de apagá-la.
+ * Se a execução cair no meio, a próxima continua sem perder dados.
+ */
+const KYC_FILE_COLS = 'id, merchant_id, kind, filename, mime, size_bytes, sha256, chunks, status, review_note, uploaded_by, reviewed_by, reviewed_at, created_at';
+async function count(sql: string): Promise<number> {
+  return (await db().first<{ n: number }>(sql))?.n ?? 0;
+}
+async function tableExists(name: string): Promise<boolean> {
+  return !!(await db().first(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`, [name]));
+}
+async function migrateKycKinds(): Promise<void> {
+  const d = db();
+  const old = await d.first<{ sql: string }>(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'kyc_files'`);
+  if (old && !old.sql.includes("'selfie_documento'")) {
+    // 1. cópias (o original continua intacto até aqui)
+    await d.exec('DROP TABLE IF EXISTS kyc_files_new');
+    await d.exec('DROP TABLE IF EXISTS kyc_chunks_tmp');
+    await d.exec(`CREATE TABLE kyc_files_new (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  kind TEXT NOT NULL CHECK (kind IN ('identidade', 'selfie', 'cartao_cnpj', 'contrato_social', 'comprovante_endereco', 'doc_frente', 'doc_verso', 'selfie_documento')),
+  filename TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  chunks INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  review_note TEXT,
+  uploaded_by TEXT,
+  reviewed_by TEXT,
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL
+)`);
+    await d.exec(`INSERT INTO kyc_files_new (${KYC_FILE_COLS}) SELECT ${KYC_FILE_COLS} FROM kyc_files`);
+    await d.exec(`CREATE TABLE kyc_chunks_tmp AS SELECT file_id, seq, data FROM kyc_chunks`);
+    if ((await count('SELECT COUNT(*) AS n FROM kyc_files')) !== (await count('SELECT COUNT(*) AS n FROM kyc_files_new'))) {
+      throw new Error('Migração de documentos interrompida: arquivos não conferem. Nada foi removido.');
+    }
+    if ((await count('SELECT COUNT(*) AS n FROM kyc_chunks')) !== (await count('SELECT COUNT(*) AS n FROM kyc_chunks_tmp'))) {
+      throw new Error('Migração de documentos interrompida: pedaços não conferem. Nada foi removido.');
+    }
+    // 2. troca
+    await d.exec('DROP TABLE kyc_chunks');
+    await d.exec('DROP TABLE kyc_files');
+    await d.exec('ALTER TABLE kyc_files_new RENAME TO kyc_files');
+  }
+  // 3. restaura os pedaços a partir da cópia auxiliar
+  if (await tableExists('kyc_chunks_tmp')) {
+    await d.exec(`CREATE TABLE IF NOT EXISTS kyc_chunks (
+  file_id TEXT NOT NULL REFERENCES kyc_files(id),
+  seq INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  PRIMARY KEY (file_id, seq)
+)`);
+    await d.exec('INSERT OR IGNORE INTO kyc_chunks (file_id, seq, data) SELECT file_id, seq, data FROM kyc_chunks_tmp');
+    if ((await count('SELECT COUNT(*) AS n FROM kyc_chunks')) < (await count('SELECT COUNT(*) AS n FROM kyc_chunks_tmp'))) {
+      throw new Error('Migração de documentos interrompida: pedaços não restaurados. A cópia auxiliar foi mantida.');
+    }
+    await d.exec('DROP TABLE kyc_chunks_tmp');
+  }
+}
+
+export async function migrate(): Promise<void> {
+  await migrateKycKinds();
+  const schema = fs.readFileSync(path.join(process.cwd(), 'db', 'schema.sql'), 'utf8');
+  await db().exec(schema);
+}

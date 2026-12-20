@@ -1,0 +1,218 @@
+import 'server-only';
+import { cache } from 'react';
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { db } from './db';
+import { AppError, newId, nowIso, randomToken, sha256 } from './util';
+import { audit } from './domain/audit';
+import type { ApiKeyRow, MerchantRow, Role } from './types';
+import { hasPermission, isMemberRole, type Permission, type TeamRole } from './permissions';
+import { listMerchantAccess, type MerchantAccess } from './domain/team';
+
+export const SESSION_COOKIE = 'cp_session';
+const SESSION_DAYS = 7;
+export const ONE_TIME_COOKIE = 'cp_once';
+/** Sessão do painel administrativo: cookie separado, para que o login de lojista e o do admin não se misturem. */
+export const ADMIN_COOKIE = 'cp_admin';
+
+export interface SessionUser {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+}
+
+export async function createSession(userId: string, cookieName: string = SESSION_COOKIE): Promise<void> {
+  const token = randomToken();
+  const expires = new Date(Date.now() + SESSION_DAYS * 86_400_000);
+  await db().run('INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)', [
+    sha256(token),
+    userId,
+    nowIso(),
+    expires.toISOString(),
+  ]);
+  const jar = await cookies();
+  jar.set(cookieName, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    expires,
+  });
+}
+
+export async function destroySession(cookieName: string = SESSION_COOKIE): Promise<void> {
+  const jar = await cookies();
+  const token = jar.get(cookieName)?.value;
+  if (token) await db().run('DELETE FROM sessions WHERE id = ?', [sha256(token)]);
+  jar.delete(cookieName);
+}
+
+async function userFromCookie(cookieName: string): Promise<SessionUser | null> {
+  const jar = await cookies();
+  const token = jar.get(cookieName)?.value;
+  if (!token) return null;
+  const row = await db().first<SessionUser>(
+    `SELECT u.id, u.email, u.name, u.role FROM sessions s
+     JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ?`,
+    [sha256(token), nowIso()],
+  );
+  return row ?? null;
+}
+
+export const getCurrentUser = cache((): Promise<SessionUser | null> => userFromCookie(SESSION_COOKIE));
+
+/** Usuário administrador da sessão do painel (cookie próprio). */
+export const getAdminSession = cache(async (): Promise<SessionUser | null> => {
+  const user = await userFromCookie(ADMIN_COOKIE);
+  if (user?.role !== 'admin') return null;
+  const access = await db().first<{ restricted: number }>('SELECT restricted FROM admin_access WHERE user_id = ?', [user.id]);
+  return access?.restricted ? null : user;
+});
+
+export const ACTIVE_MERCHANT_COOKIE = 'cp_merchant';
+
+/** Loja ativa e papel do usuário, sem redirecionar (rotas de API). Mesma regra do requireMerchant. */
+export async function getActiveAccess(userId: string): Promise<{ merchantId: string; role: TeamRole } | null> {
+  const merchants = await listMerchantAccess(userId);
+  if (merchants.length === 0) return null;
+  const jar = await cookies();
+  const preferred = jar.get(ACTIVE_MERCHANT_COOKIE)?.value;
+  const active = merchants.find((m) => m.merchant.id === preferred) ?? merchants[0];
+  return { merchantId: active.merchant.id, role: active.role };
+}
+
+/**
+ * Resolve a loja ativa do usuário: a escolhida no seletor (se ele ainda pertence a ela),
+ * senão a própria loja, senão a primeira em que é membro.
+ */
+export const requireMerchant = cache(async (): Promise<{ user: SessionUser; merchant: MerchantRow; role: TeamRole; merchants: MerchantAccess[] }> => {
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
+  // Uma só ida ao banco: sessão, usuário e lojas de acesso (antes eram duas consultas em sequência).
+  // Colunas do usuário têm apelido (me_*): sem isso, "id" do usuário e "id" da loja se sobrescrevem.
+  const rows = token
+    ? await db().all<{ me_id: string; me_email: string; me_name: string; me_role: Role; member_role: string; sort_order: number } & MerchantRow>(
+        `WITH me AS (
+           SELECT u.id, u.email, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+           WHERE s.id = ? AND s.expires_at > ?
+         )
+         SELECT me.id AS me_id, me.email AS me_email, me.name AS me_name, me.role AS me_role, m.*, 'owner' AS member_role, 0 AS sort_order
+           FROM me JOIN merchants m ON m.user_id = me.id
+         UNION ALL
+         SELECT me.id AS me_id, me.email AS me_email, me.name AS me_name, me.role AS me_role, m.*, mm.role AS member_role, 1 AS sort_order
+           FROM me JOIN merchant_members mm ON mm.user_id = me.id JOIN merchants m ON m.id = mm.merchant_id
+         ORDER BY sort_order, created_at`,
+        [sha256(token), nowIso()],
+      )
+    : [];
+  if (rows.length === 0) {
+    // Sem loja (ou sem sessão): caminho completo, com os mesmos redirecionamentos de antes.
+    const user = await getCurrentUser();
+    if (!user) redirect('/login');
+    if (user.role === 'admin') redirect('/admin');
+    redirect('/login');
+  }
+  const user: SessionUser = { id: rows[0].me_id, email: rows[0].me_email, name: rows[0].me_name, role: rows[0].me_role };
+  if (user.role === 'admin') redirect('/admin');
+  const merchants: MerchantAccess[] = rows
+    .filter((r) => r.member_role === 'owner' || isMemberRole(r.member_role))
+    .map((r) => {
+      const { me_id: _i, me_email: _e, me_name: _n, me_role: _r, member_role, sort_order: _s, ...merchant } = r as any;
+      return { merchant: merchant as MerchantRow, role: (member_role === 'owner' ? 'owner' : member_role) as TeamRole };
+    });
+  if (merchants.length === 0) redirect('/login');
+  const preferred = jar.get(ACTIVE_MERCHANT_COOKIE)?.value;
+  const active = merchants.find((m) => m.merchant.id === preferred) ?? merchants[0];
+  return { user, merchant: active.merchant, role: active.role, merchants };
+});
+
+/** Exige uma permissão da equipe para a ação. Lança erro 403 se o papel não permitir. */
+export async function requirePermission(permission: Permission): Promise<{ user: SessionUser; merchant: MerchantRow; role: TeamRole; merchants: MerchantAccess[] }> {
+  const ctx = await requireMerchant();
+  if (!hasPermission(ctx.role, permission)) throw new AppError('Seu perfil não tem permissão para esta ação.', 403, 'forbidden');
+  return ctx;
+}
+
+export const requireAdmin = cache(async (): Promise<SessionUser> => {
+  const user = await getAdminSession();
+  if (!user) redirect('/admin/entrar');
+  return user;
+});
+
+/**
+ * Guarda um segredo exibido uma única vez (chave de API, segredo de webhook) em cookie de 60s, httpOnly.
+ * A página que o exibe lê e o cookie expira logo em seguida.
+ */
+export async function setOneTimeSecret(name: string, value: string, path: '/dashboard' | '/admin' = '/dashboard'): Promise<void> {
+  const jar = await cookies();
+  jar.set(ONE_TIME_COOKIE, `${name}:${value}`, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: process.env.NODE_ENV === 'production',
+    path,
+    maxAge: 60,
+  });
+}
+
+/** Remove todas as sessões de um usuário (usado ao trocar senha ou restringir/excluir conta). */
+export async function deleteUserSessions(userId: string): Promise<void> {
+  await db().run('DELETE FROM sessions WHERE user_id = ?', [userId]);
+}
+
+/** Lê (sem apagar) o segredo de uso único, se ainda estiver disponível. */
+export async function readOneTimeSecret(name: string): Promise<string | null> {
+  const jar = await cookies();
+  const raw = jar.get(ONE_TIME_COOKIE)?.value;
+  if (!raw || !raw.startsWith(`${name}:`)) return null;
+  return raw.slice(name.length + 1);
+}
+
+/* ---------------- Chaves de API ---------------- */
+
+const KEY_PATTERN = /^Bearer\s+(sk_test_[A-Za-z0-9_-]{20,})$/;
+
+export async function createApiKey(merchantId: string, label: string, actorId: string) {
+  const merchant = await db().first<{ status: string }>('SELECT status FROM merchants WHERE id = ?', [merchantId]);
+  if (merchant?.status !== 'approved') {
+    throw new AppError('Seu cadastro precisa estar aprovado para criar chaves de API.', 403, 'merchant_not_approved');
+  }
+  const cleanLabel = label.trim().slice(0, 60) || 'Chave padrão';
+  const secret = `sk_test_${randomToken(24)}`;
+  const id = newId('key');
+  await db().run(
+    'INSERT INTO api_keys (id, merchant_id, label, prefix, key_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    [id, merchantId, cleanLabel, secret.slice(0, 16), sha256(secret), nowIso()],
+  );
+  await audit({ merchantId, actorType: 'merchant', actorId, action: 'api_key.created', target: id });
+  return secret;
+}
+
+export async function revokeApiKey(merchantId: string, keyId: string, actorId: string): Promise<void> {
+  const result = await db().run(
+    'UPDATE api_keys SET revoked_at = ? WHERE id = ? AND merchant_id = ? AND revoked_at IS NULL',
+    [nowIso(), keyId, merchantId],
+  );
+  if (result.changes === 0) throw new AppError('Chave não encontrada.', 404, 'not_found');
+  await audit({ merchantId, actorType: 'merchant', actorId, action: 'api_key.revoked', target: keyId });
+}
+
+export async function listApiKeys(merchantId: string): Promise<ApiKeyRow[]> {
+  return db().all<ApiKeyRow>('SELECT * FROM api_keys WHERE merchant_id = ? ORDER BY created_at DESC', [merchantId]);
+}
+
+/** Autentica uma requisição da API pública pelo header Authorization: Bearer sk_test_... */
+export async function authenticateApiRequest(req: Request): Promise<{ merchantId: string; status: string; keyId: string }> {
+  const header = req.headers.get('authorization') ?? '';
+  const match = KEY_PATTERN.exec(header);
+  if (!match) throw new AppError('Chave de API ausente ou em formato inválido.', 401, 'unauthorized');
+  const row = await db().first<{ key_id: string; merchant_id: string; status: string }>(
+    `SELECT k.id AS key_id, k.merchant_id, m.status FROM api_keys k
+     JOIN merchants m ON m.id = k.merchant_id
+     WHERE k.key_hash = ? AND k.revoked_at IS NULL`,
+    [sha256(match[1])],
+  );
+  if (!row) throw new AppError('Chave de API inválida ou revogada.', 401, 'unauthorized');
+  await db().run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', [nowIso(), row.key_id]);
+  return { merchantId: row.merchant_id, status: row.status, keyId: row.key_id };
+}
