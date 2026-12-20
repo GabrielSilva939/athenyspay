@@ -28,7 +28,7 @@ export default async function DashboardHome() {
       : cadastroProgress(merchant, (await getProfile(merchant.id)) as ProfileRow | null, await getKycItems(merchant));
 
   return (
-    <>
+    <div className="home">
       {steps ? <AccountTrack status={merchant.status} reason={merchant.status_reason} steps={steps} /> : null}
       <PageHead
         title="Visão geral"
@@ -84,6 +84,6 @@ export default async function DashboardHome() {
           )}
         </div>
       </div>
-    </>
+    </div>
   );
 }
