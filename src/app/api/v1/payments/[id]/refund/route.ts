@@ -9,5 +9,5 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   return withApiAuth(req, async ({ merchant, keyId }) => {
     const payment = await refundPayment(merchant, id, { type: 'api', id: keyId });
     return ok(serializePayment(payment));
-  });
+  }, 'payments:write');
 }

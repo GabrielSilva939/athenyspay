@@ -3,6 +3,7 @@ import { listOffers, offerLabel } from '@/lib/domain/product-shell';
 import { Empty, Flash, Money } from '@/components/ui';
 import { addBumpAction, removeBumpAction } from '../../shell-actions';
 import { loadProduct } from '../load';
+import { canOperate } from '@/lib/domain/users';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Order bump' };
@@ -33,7 +34,7 @@ export default async function OrderBumpPage({ params, searchParams }: { params: 
           </div>
           <label>Chamada (título)<input name="title" required minLength={2} maxLength={80} placeholder="Planilha de precificação" /></label>
           <label>Descrição (opcional)<input name="description" maxLength={240} placeholder="Leve também a planilha pronta por um valor especial." /></label>
-          <button className="btn-primary" type="submit" disabled={merchant.status !== 'approved'}>Adicionar order bump</button>
+          <button className="btn-primary" type="submit" disabled={!canOperate(merchant)}>Adicionar order bump</button>
         </form>
       </div>
       <div className="card">

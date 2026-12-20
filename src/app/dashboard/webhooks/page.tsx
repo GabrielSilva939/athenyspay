@@ -1,7 +1,12 @@
 import { ConsumeSecret } from '@/components/consume-secret';
 import { requireMerchant, readOneTimeSecret } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { WEBHOOK_EVENTS, listDeliveries } from '@/lib/domain/webhooks';
+import { WEBHOOK_EVENTS, deliveryStats24h, listDeliveries, listWebhooks } from '@/lib/domain/webhooks';
+import { ORDER_EVENTS, SOON_EVENTS, sampleBody } from '@/lib/domain/webhook-orders';
+import { listProducts } from '@/lib/domain/products';
+import { hasPermission } from '@/lib/permissions';
+import { WebhookForm } from '@/components/webhook-form';
+import { createOrderWebhookAction, testWebhookAction } from './actions';
 import { createWebhookAction, deactivateWebhookAction, resendWebhookAction } from '../actions';
 import { CopyButton } from '@/components/client-ui';
 import { Empty, Flash, PageHead } from '@/components/ui';
@@ -16,6 +21,8 @@ const EVENT_HELP: Record<string, string> = {
   'payment.expired': 'Cobrança expirou',
   'payment.refunded': 'Reembolso',
   'withdrawal.updated': 'Saque mudou de status',
+  ...Object.fromEntries(ORDER_EVENTS.map((e) => [e.id, e.label])),
+  test: 'Evento de teste',
 };
 
 const STATUS_OPTIONS = [
@@ -38,79 +45,123 @@ export default async function WebhooksPage({
 }: {
   searchParams: Promise<{ ok?: string; erro?: string; status?: string; event?: string; endpoint?: string; payment?: string }>;
 }) {
-  const { merchant } = await requireMerchant();
+  const { merchant, role } = await requireMerchant();
   const sp = await searchParams;
-  const endpoints = await db().all<EndpointRow>(
-    'SELECT * FROM webhook_endpoints WHERE merchant_id = ? AND active = 1 ORDER BY created_at DESC',
-    [merchant.id],
-  );
+  const canManage = hasPermission(role, 'webhooks.manage');
+  const [hooks, stats, products] = await Promise.all([listWebhooks(merchant.id), deliveryStats24h(merchant.id), listProducts(merchant.id)]);
+  const endpoints = hooks as EndpointRow[];
+  const allEvents = [...ORDER_EVENTS.map((e) => e.id as string), ...WEBHOOK_EVENTS, 'test'];
   const status = (['failed', 'pending', 'delivered'] as const).find((s) => s === sp.status) ?? '';
-  const event = WEBHOOK_EVENTS.find((e) => e === sp.event) ?? '';
+  const event = allEvents.find((e) => e === sp.event) ?? '';
   const endpointId = endpoints.find((e) => e.id === sp.endpoint)?.id ?? '';
   const paymentId = (sp.payment ?? '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 64);
   const deliveries = await listDeliveries({ merchantId: merchant.id, status, event, endpointId, paymentId, limit: 100 });
   const filtered = Boolean(status || event || endpointId || paymentId);
   const secret = await readOneTimeSecret('webhook_secret');
+  const samples: Record<string, string> = {};
+  for (const e of ORDER_EVENTS) for (const m of ['individual', 'grouped'] as const) samples[`${e.id}:${m}`] = sampleBody(e.id, 'sua-chave-secreta', m);
+  const productName = new Map(products.map((p) => [p.id, p.name]));
 
   return (
     <>
-      <PageHead title="Webhooks" description="Receba eventos em tempo real no seu servidor. Cada entrega é assinada com HMAC-SHA256." />
+      <PageHead title="Webhooks" description="Configure as integrações com os seus apps. Os números abaixo são das últimas 24 horas." />
       <Flash ok={sp.ok} erro={sp.erro} />
 
       {secret ? (
-        <div className="card" style={{ borderColor: 'var(--orange)', marginBottom: 16 }}>
-          <h2>Segredo de assinatura</h2>
-          <p>Use este segredo para validar a assinatura do cabeçalho <code>chacalpay-signature</code>. Não será exibido novamente.</p>
-          <div className="code" style={{ color: 'var(--text)' }}>{secret}</div>
-          <div style={{ marginTop: 10 }}>
-            <CopyButton text={secret} label="Copiar segredo" className="btn btn-primary btn-sm" />
-          </div>
+        <div className="notice" style={{ marginBottom: 16 }}>
+          <strong>Segredo de assinatura do endpoint da API.</strong> Não será exibido novamente.
+          <div className="code" style={{ color: 'var(--text)', margin: '8px 0' }}>{secret}</div>
+          <CopyButton text={secret} label="Copiar segredo" className="btn btn-primary btn-sm" />
           <ConsumeSecret />
         </div>
       ) : null}
 
-      <div className="grid grid-2">
-        <div className="card">
-          <h2>Novo endpoint</h2>
-          <form action={createWebhookAction}>
-            <label>
-              URL HTTPS de destino
-              <input name="url" type="url" required placeholder="https://seusite.com.br/webhooks/chacalpay" />
-            </label>
-            <div className="small muted" style={{ marginBottom: 6 }}>Eventos</div>
-            {WEBHOOK_EVENTS.map((ev) => (
-              <label className="check" key={ev}>
-                <input type="checkbox" name="events" value={ev} defaultChecked={ev === 'payment.paid'} /> <span className="mono">{ev}</span>
-                <span className="small muted">— {EVENT_HELP[ev]}</span>
-              </label>
-            ))}
-            <button className="btn-primary" type="submit">Criar endpoint</button>
-          </form>
-        </div>
-
-        <div className="card">
-          <h2>Endpoints ativos</h2>
-          {endpoints.length === 0 ? (
-            <Empty>Nenhum endpoint configurado.</Empty>
-          ) : (
-            endpoints.map((e) => (
-              <div className="list-item" key={e.id}>
-                <div style={{ minWidth: 0 }}>
-                  <div className="mono" style={{ wordBreak: 'break-all' }}>{e.url}</div>
-                  <div className="small muted">{(JSON.parse(e.events) as string[]).join(', ')}</div>
-                </div>
-                <form action={deactivateWebhookAction}>
-                  <input type="hidden" name="id" value={e.id} />
-                  <button className="btn-sm btn-danger" type="submit">Desativar</button>
-                </form>
-              </div>
-            ))
-          )}
-        </div>
+      <div className="wh-kpis">
+        <div><b>{stats.sent}</b><span>Enviados</span></div>
+        <div><b className="ok">{stats.delivered}</b><span>Entregues</span></div>
+        <div><b className="warn">{stats.pending}</b><span>Em processamento</span></div>
+        <div><b className="bad">{stats.failed}</b><span>Falharam</span></div>
       </div>
 
-      <div className="card section">
-        <h2>Log de entregas</h2>
+      <div className="spread section" style={{ alignItems: 'center' }}>
+        <h2 style={{ margin: 0 }}>Meus webhooks ({hooks.length})</h2>
+        <WebhookForm
+          action={createOrderWebhookAction}
+          events={ORDER_EVENTS.map((e) => ({ id: e.id, label: e.label }))}
+          soon={SOON_EVENTS}
+          products={products.map((p) => ({ id: p.id, name: p.name }))}
+          samples={samples}
+          disabled={!canManage}
+        />
+      </div>
+
+      {hooks.length === 0 ? (
+        <Empty>Nenhum webhook ainda. Crie um para acompanhar as vendas e os eventos.</Empty>
+      ) : (
+        <div className="wh-list">
+          {hooks.map((h) => {
+            const evs = JSON.parse(h.events) as string[];
+            const prods = h.product_ids ? (JSON.parse(h.product_ids) as string[]) : [];
+            return (
+              <div className="wh-item" key={h.id}>
+                <div className="wh-item-main">
+                  <strong>{h.name ?? 'Endpoint da API'}</strong>
+                  {!h.name ? <span className="badge">Formato da API (payment.*)</span> : <span className="badge badge-orange">{h.mode === 'grouped' ? 'Agrupado' : 'Individual'}</span>}
+                  <div className="mono small" style={{ wordBreak: 'break-all' }}>{h.url}</div>
+                  <div className="small muted">
+                    {evs.map((e) => EVENT_HELP[e] ?? e).join(' · ')}
+                    {h.name ? <> · {prods.length ? prods.map((id) => productName.get(id) ?? id).join(', ') : 'Todos os produtos'}</> : null}
+                  </div>
+                  {h.name && canManage ? (
+                    <div className="row small" style={{ gap: 8, marginTop: 6 }}>
+                      <span className="muted">Chave secreta:</span> <span className="mono">••••••••{h.secret.slice(-4)}</span>
+                      <CopyButton text={h.secret} label="Copiar" className="btn-sm" />
+                    </div>
+                  ) : null}
+                </div>
+                {canManage ? (
+                  <div className="wh-item-actions">
+                    {h.name ? (
+                      <form action={testWebhookAction} className="row" style={{ gap: 6 }}>
+                        <input type="hidden" name="id" value={h.id} />
+                        <select name="event" aria-label="Evento de teste" defaultValue={evs[0]}>
+                          {ORDER_EVENTS.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
+                        </select>
+                        <button className="btn-sm" type="submit">Testar</button>
+                      </form>
+                    ) : null}
+                    <form action={deactivateWebhookAction}>
+                      <input type="hidden" name="id" value={h.id} />
+                      <button className="btn-sm btn-danger" type="submit">Desativar</button>
+                    </form>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <details className="section">
+        <summary className="small muted" style={{ cursor: 'pointer' }}>Criar endpoint no formato da API (payment.*), para quem integra pela API da Athenys</summary>
+        <form action={createWebhookAction} style={{ marginTop: 12, maxWidth: 560 }}>
+          <label>
+            URL HTTPS de destino
+            <input name="url" type="url" required placeholder="https://seusite.com.br/webhooks/athenys" />
+          </label>
+          {WEBHOOK_EVENTS.map((ev) => (
+            <label className="check" key={ev}>
+              <input type="checkbox" name="events" value={ev} defaultChecked={ev === 'payment.paid'} /> <span className="mono">{ev}</span>
+              <span className="small muted">({EVENT_HELP[ev]})</span>
+            </label>
+          ))}
+          <button className="btn" type="submit" disabled={!canManage}>Criar endpoint da API</button>
+        </form>
+      </details>
+
+      <div className="section">
+        <h2>Atividades recentes</h2>
+        <p className="small muted">Cada entrega leva os cabeçalhos <code>x-athenys-timestamp</code> e <code>x-athenys-signature: v1=HMAC-SHA256(chave, &quot;timestamp.corpo&quot;)</code>, e o campo <code>secret</code> no corpo, como na Cakto.</p>
         <form className="inline-form" action="/dashboard/webhooks" style={{ marginBottom: 12 }}>
           <select name="status" defaultValue={status} aria-label="Status">
             {STATUS_OPTIONS.map((o) => (
@@ -119,14 +170,14 @@ export default async function WebhooksPage({
           </select>
           <select name="event" defaultValue={event} aria-label="Evento">
             <option value="">Todos os eventos</option>
-            {WEBHOOK_EVENTS.map((ev) => (
-              <option key={ev} value={ev}>{ev}</option>
+            {allEvents.map((ev) => (
+              <option key={ev} value={ev}>{EVENT_HELP[ev] ?? ev}</option>
             ))}
           </select>
           <select name="endpoint" defaultValue={endpointId} aria-label="Endpoint">
             <option value="">Todos os endpoints</option>
             {endpoints.map((e) => (
-              <option key={e.id} value={e.id}>{e.url}</option>
+              <option key={e.id} value={e.id}>{(e as { name?: string | null }).name ?? e.url}</option>
             ))}
           </select>
           <input name="payment" defaultValue={paymentId} placeholder="ID da cobrança (pay_...)" aria-label="ID da cobrança" />
@@ -151,7 +202,7 @@ export default async function WebhooksPage({
                 {deliveries.map((d) => (
                   <tr key={d.id}>
                     <td className="small">{formatDateTime(d.created_at)}</td>
-                    <td className="mono small">{d.event}</td>
+                    <td className="small">{EVENT_HELP[d.event] ?? d.event}</td>
                     <td className="small" style={{ maxWidth: 260, wordBreak: 'break-all' }}>{d.url}</td>
                     <td>
                       <span className={`badge ${d.status === 'delivered' ? 'badge-success' : d.status === 'failed' ? 'badge-danger' : 'badge-warn'}`}>

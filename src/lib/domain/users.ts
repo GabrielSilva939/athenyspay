@@ -94,8 +94,31 @@ export async function getMerchantById(id: string): Promise<MerchantRow | undefin
   return db().first<MerchantRow>('SELECT * FROM merchants WHERE id = ?', [id]);
 }
 
-export function assertApproved(merchant: MerchantRow): void {
+/**
+ * Modo de teste (dez/2026): enquanto a Athenys não opera de verdade, contas sem documentos
+ * podem criar produtos, checkouts, cobranças e chaves de API. Saques continuam exigindo aprovação.
+ * Para voltar a exigir documentos, defina REQUIRE_APPROVAL=1 na Vercel (ou troque o padrão abaixo).
+ */
+export function approvalRequired(): boolean {
+  return (process.env.REQUIRE_APPROVAL ?? '0') === '1';
+}
+
+/** A conta pode operar (vender)? Aprovada, ou qualquer conta não bloqueada enquanto o modo de teste vale. */
+export function canOperate(merchant: { status: string } | null | undefined): boolean {
+  if (!merchant) return false;
+  if (merchant.status === 'approved') return true;
+  return !approvalRequired() && merchant.status !== 'rejected' && merchant.status !== 'suspended';
+}
+
+/** Saques movem dinheiro de verdade: exigem cadastro aprovado mesmo no modo de teste. */
+export function assertFullyApproved(merchant: MerchantRow): void {
   if (merchant.status !== 'approved') {
+    throw new AppError('Seu cadastro precisa estar aprovado para executar esta operação.', 403, 'merchant_not_approved');
+  }
+}
+
+export function assertApproved(merchant: MerchantRow): void {
+  if (!canOperate(merchant)) {
     throw new AppError(
       'Seu cadastro precisa estar aprovado para executar esta operação.',
       403,

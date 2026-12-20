@@ -142,12 +142,14 @@ test('integração: cadastro → aprovação → cobrança → pagamento → saq
   assert.equal(user.role, 'merchant');
   await assert.rejects(users.loginUser('loja@teste.com', 'errada'), /incorretos/);
 
-  // Sem aprovação não cria cobrança
+  // Sem aprovação não cria cobrança (quando a aprovação é exigida)
   const m0 = (await users.getMerchantById(merchantId))!;
+  process.env.REQUIRE_APPROVAL = '1';
   await assert.rejects(
     payments.createPayment(m0, { amountCents: 1000, customerName: 'Ana', actor: { type: 'merchant' } }),
     /aprovado/,
   );
+  delete process.env.REQUIRE_APPROVAL;
 
   await merchants.updateProfile(merchantId, { brandName: 'Loja Teste', legalName: 'Loja Teste LTDA', document: '11222333000181' });
   await merchants.submitForReview((await users.getMerchantById(merchantId))!);

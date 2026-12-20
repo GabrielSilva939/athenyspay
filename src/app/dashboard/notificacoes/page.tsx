@@ -6,6 +6,7 @@ import { formatDateTime } from '@/lib/util';
 import { saveNotificationsAction } from './actions';
 import { pushConfig } from '@/lib/domain/push';
 import { PushToggle } from '@/components/push-toggle';
+import { canOperate } from '@/lib/domain/users';
 
 export const dynamic = 'force-dynamic';
 
@@ -74,7 +75,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
               <span className="small muted"> — avisa que o código expirou</span>
             </label>
             <p className="small muted">Só são enviados e-mails para compradores que informaram endereço.</p>
-            <button className="btn-primary" type="submit" disabled={merchant.status !== 'approved'}>Salvar preferências</button>
+            <button className="btn-primary" type="submit" disabled={!canOperate(merchant)}>Salvar preferências</button>
           </form>
         </div>
 

@@ -22,10 +22,25 @@ before(async () => {
   merchantId = r.merchantId;
 });
 
-test('sem aprovação não cria link de pagamento', async () => {
-  await assert.rejects(links.createPaymentLink(merchantId, 'Curso', 'Teste', 10000, 'usr_x'), /aprovado/);
-  const count = await db.db().first('SELECT COUNT(*) AS n FROM payment_links WHERE merchant_id = ?', [merchantId]);
-  assert.equal(count.n, 0);
+test('sem aprovação não cria link de pagamento (quando a aprovação é exigida)', async () => {
+  process.env.REQUIRE_APPROVAL = '1';
+  try {
+    await assert.rejects(links.createPaymentLink(merchantId, 'Curso', 'Teste', 10000, 'usr_x'), /aprovado/);
+    const count = await db.db().first('SELECT COUNT(*) AS n FROM payment_links WHERE merchant_id = ?', [merchantId]);
+    assert.equal(count.n, 0);
+  } finally {
+    delete process.env.REQUIRE_APPROVAL;
+  }
+});
+
+test('modo de teste: sem documentos cria link, mas não saca', async () => {
+  const id = await links.createPaymentLink(merchantId, 'Curso teste', 'Teste', 10000, 'usr_x');
+  assert.ok(id);
+  const ledger = require('../../src/lib/domain/ledger');
+  const m = await users.getMerchantById(merchantId);
+  await assert.rejects(ledger.requestWithdrawal(m, 1000, 'bloqueada@t.test'), /aprovado/);
+  m.status = 'suspended';
+  assert.equal(users.canOperate(m), false);
 });
 
 test('com aprovação o link é criado', async () => {

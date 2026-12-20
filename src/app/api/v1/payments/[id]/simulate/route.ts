@@ -17,5 +17,5 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     await markPaid(payment.id, 'simulation');
     const updated = await getPaymentForMerchant(merchant.id, id);
     return ok(serializePayment(updated!));
-  });
+  }, 'payments:write');
 }

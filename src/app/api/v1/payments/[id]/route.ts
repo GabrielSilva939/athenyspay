@@ -11,5 +11,5 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const payment = await getPaymentForMerchant(merchant.id, id);
     if (!payment) throw new AppError('Cobrança não encontrada.', 404, 'not_found');
     return ok(serializePayment(payment));
-  });
+  }, 'payments:read');
 }
