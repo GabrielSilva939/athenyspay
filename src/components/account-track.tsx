@@ -23,7 +23,7 @@ export function AccountTrack({ status, steps, reason }: { status: string; steps:
     <section className={`acct${blocked ? ' acct-blocked' : ''}`} aria-label="Andamento do cadastro">
       <div className="acct-head">
         <div>
-          <div className="acct-eyebrow">Status da conta</div>
+          <div className="acct-eyebrow">Status da conta<span> · cobranças e saques liberados após a aprovação</span></div>
           <div className="acct-title">{TITLES[status] ?? 'Cadastro'}</div>
           <p className="acct-detail">{status === 'suspended' && reason ? reason : now?.detail}</p>
         </div>
@@ -45,7 +45,7 @@ export function AccountTrack({ status, steps, reason }: { status: string; steps:
           </li>
         ))}
       </ol>
-      <p className="acct-foot">Cobranças e saques são liberados após a aprovação.</p>
+      <p className="acct-now">Etapa {at + 1} de {steps.length} · {now?.label}</p>
     </section>
   );
 }
