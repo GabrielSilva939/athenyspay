@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { onProductPaymentPaid } from './products';
 import { buildPixCode } from '../pix';
 import { getPixProvider } from '../providers';
 import { assertProviderReady, newTxid } from './provider';
@@ -229,6 +230,7 @@ export async function markPaid(paymentId: string, source: 'simulation' | 'provid
     [now, now, p.id],
   );
   if (result.changes === 0) return false;
+  await onProductPaymentPaid(p.payment_link_id);
 
   // Prazo de liberação: o líquido só entra no saldo disponível depois de N dias.
   const terms = await resolveTerms(p.merchant_id, 'pix');

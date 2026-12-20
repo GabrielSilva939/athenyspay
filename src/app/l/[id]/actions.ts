@@ -4,16 +4,46 @@ import { redirect } from 'next/navigation';
 import { db } from '@/lib/db';
 import { getActivePaymentLink } from '@/lib/domain/links';
 import { createPayment } from '@/lib/domain/payments';
-import { consumeCoupon, getOrderBump, previewCoupon } from '@/lib/domain/growth';
+import { consumeCoupon, getOrderBump, previewCoupon, type OrderBumpRow } from '@/lib/domain/growth';
+import { getCheckoutExtras } from '@/lib/domain/checkout';
+import { cleanShippingInput, getProductByLink, isSoldOut, saveShipping } from '@/lib/domain/products';
 import { getMerchantById } from '@/lib/domain/users';
-import { errorMessage } from '@/lib/util';
+import { errorMessage, formatBRL } from '@/lib/util';
 import type { MerchantRow } from '@/lib/types';
 
+const str = (fd: FormData, key: string) => String(fd.get(key) ?? '').trim();
+
+async function loadBumps(linkId: string, ids: string[]): Promise<OrderBumpRow[]> {
+  const unique = [...new Set(ids.filter(Boolean))].slice(0, 5);
+  const found = await Promise.all(unique.map((id) => getOrderBump(linkId, id)));
+  return found.filter((b): b is OrderBumpRow => !!b);
+}
+
+/** Prévia do cupom no checkout, antes de gerar o Pix. Não consome o uso. */
+export async function previewCouponAction(
+  linkId: string,
+  code: string,
+  bumpIds: string[],
+): Promise<{ ok: true; code: string; discountCents: number; label: string } | { ok: false; error: string }> {
+  try {
+    const link = await getActivePaymentLink(linkId);
+    if (!link) throw new Error('Este checkout não está disponível.');
+    const bumps = await loadBumps(link.id, bumpIds);
+    const subtotal = link.amount_cents + bumps.reduce((s, b) => s + b.amount_cents, 0);
+    const c = await previewCoupon(link.merchant_id, code, subtotal);
+    if (!c.id) throw new Error('Digite o código do cupom.');
+    return { ok: true, code: c.code, discountCents: c.discountCents, label: `-${formatBRL(c.discountCents)}` };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
 /**
- * Checkout público de um link: calcula o total no servidor (produto + order bump - cupom),
- * cria a cobrança e redireciona para a página de pagamento.
+ * Checkout público de um link (ou produto): calcula o total no servidor
+ * (produto + order bumps - cupom + frete), cria a cobrança e redireciona para a página do Pix.
+ * Em caso de erro devolve a mensagem, sem recarregar a página.
  */
-export async function payLinkAction(linkId: string, formData: FormData) {
+export async function payLinkAction(linkId: string, formData: FormData): Promise<{ error: string }> {
   let paymentId: string;
   let couponId: string | null = null;
   try {
@@ -21,41 +51,72 @@ export async function payLinkAction(linkId: string, formData: FormData) {
     if (!link) throw new Error('Este link de pagamento não está disponível.');
     const merchant = await getMerchantById(link.merchant_id);
     if (!merchant) throw new Error('Loja não encontrada.');
+    const product = await getProductByLink(link.id);
+    if (product && !product.active) throw new Error('Este produto não está à venda no momento.');
+    if (product && isSoldOut(product)) throw new Error('Produto esgotado.');
+    const extras = await getCheckoutExtras(link.id);
 
-    const bumpId = String(formData.get('bump') ?? '');
-    const bump = bumpId ? await getOrderBump(link.id, bumpId) : undefined;
-    const subtotal = link.amount_cents + (bump?.amount_cents ?? 0);
+    const phone = str(formData, 'phone').replace(/\D/g, '');
+    const document = str(formData, 'document').replace(/\D/g, '');
+    if ((extras.require_phone || product?.kind === 'physical') && phone.length < 10) throw new Error('Informe um celular com DDD.');
+    if (extras.require_document && document.length !== 11 && document.length !== 14) throw new Error('Informe um CPF ou CNPJ válido.');
 
-    const coupon = await previewCoupon(link.merchant_id, String(formData.get('coupon') ?? ''), subtotal);
+    const shipping =
+      product?.kind === 'physical'
+        ? cleanShippingInput({
+            phone,
+            zip: str(formData, 'zip'),
+            street: str(formData, 'street'),
+            number: str(formData, 'number'),
+            complement: str(formData, 'complement'),
+            district: str(formData, 'district'),
+            city: str(formData, 'city'),
+            state: str(formData, 'state'),
+          })
+        : null;
+    const shippingCents = shipping && product ? product.shipping_cents : 0;
+
+    const bumps = await loadBumps(link.id, formData.getAll('bump').map(String));
+    const subtotal = link.amount_cents + bumps.reduce((s, b) => s + b.amount_cents, 0);
+
+    const coupon = await previewCoupon(link.merchant_id, str(formData, 'coupon'), subtotal);
     if (coupon.id) {
       const ok = await consumeCoupon(coupon.id);
       if (!ok) throw new Error('Este cupom atingiu o limite de usos.');
       couponId = coupon.id;
     }
 
-    const description = bump ? `${link.name} + ${bump.title}` : link.name;
+    const description = [link.name, ...bumps.map((b) => b.title)].join(' + ');
     const metadata: Record<string, string> = { subtotal_cents: String(subtotal) };
     if (coupon.id) metadata.coupon = coupon.code;
-    if (bump) metadata.order_bump = bump.id;
+    if (bumps.length) metadata.order_bump = bumps.map((b) => b.id).join(',');
+    if (product) {
+      metadata.product_id = product.id;
+      metadata.product_kind = product.kind;
+    }
+    if (shippingCents) metadata.shipping_cents = String(shippingCents);
+    if (phone) metadata.phone = phone;
 
     try {
       const { payment } = await createPayment(merchant as MerchantRow, {
-        amountCents: subtotal - coupon.discountCents,
+        amountCents: subtotal - coupon.discountCents + shippingCents,
         description,
-        customerName: String(formData.get('name') ?? ''),
-        customerEmail: String(formData.get('email') ?? '') || null,
-        customerDocument: String(formData.get('document') ?? '') || null,
+        customerName: str(formData, 'name'),
+        customerEmail: str(formData, 'email') || null,
+        customerDocument: document || null,
         metadata,
         paymentLinkId: link.id,
         actor: { type: 'public' },
       });
       paymentId = payment.id;
+      if (shipping && product) await saveShipping(payment.id, product, shipping);
     } catch (err) {
       if (couponId) await db().run('UPDATE coupons SET uses = uses - 1 WHERE id = ? AND uses > 0', [couponId]);
       throw err;
     }
   } catch (err) {
-    redirect(`/l/${linkId}?erro=${encodeURIComponent(errorMessage(err))}`);
+    // Erro volta para o formulário, que mantém o que o comprador já digitou.
+    return { error: errorMessage(err) };
   }
   redirect(`/pay/${paymentId}`);
 }

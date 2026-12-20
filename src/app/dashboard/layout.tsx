@@ -18,6 +18,7 @@ const GROUPS: NavGroup[] = [
     items: [
       { href: '/dashboard', label: 'Visão geral', icon: 'home' },
       { href: '/dashboard/cobrancas', label: 'Cobranças', icon: 'receipt' },
+      { href: '/dashboard/produtos', label: 'Produtos', icon: 'box' },
       { href: '/dashboard/links', label: 'Links de pagamento', icon: 'link' },
       { href: '/dashboard/clientes', label: 'Clientes', icon: 'users' },
       { href: '/dashboard/cupons', label: 'Cupons', icon: 'tag' },
@@ -29,6 +30,7 @@ const GROUPS: NavGroup[] = [
   {
     title: 'Desenvolvedores',
     items: [
+      { href: '/dashboard/integracoes', label: 'Integrações', icon: 'plug' },
       { href: '/dashboard/api-keys', label: 'Chaves de API', icon: 'key' },
       { href: '/dashboard/webhooks', label: 'Webhooks', icon: 'webhook' },
       { href: '/dashboard/docs', label: 'Documentação da API', icon: 'book' },
