@@ -29,6 +29,7 @@ export interface CheckoutProps {
   confirmEmail?: boolean;
   couponField?: boolean;
   exitPopup?: { title: string; code: string } | null;
+  bumpStyle?: 'destaque' | 'classico' | 'brasa' | 'bolha';
   pay: (formData: FormData) => Promise<{ error: string }>;
   previewCoupon: (code: string, bumpIds: string[]) => Promise<{ ok: true; code: string; discountCents: number; label: string } | { ok: false; error: string }>;
 }
@@ -282,7 +283,7 @@ export function CheckoutForm(props: CheckoutProps) {
           <p className="ck-pix-note">Ao continuar, geramos o QR Code e o Pix copia e cola. O código vale {props.pixMinutes} minutos e a confirmação chega em segundos.</p>
 
           {props.bumps.map((b) => (
-            <label key={b.id} className={`ck-bump${selected.includes(b.id) ? ' on' : ''}`}>
+            <label key={b.id} className={`ck-bump b-${props.bumpStyle ?? 'destaque'}${selected.includes(b.id) ? ' on' : ''}`}>
               <input type="checkbox" name="bump" value={b.id} checked={selected.includes(b.id)} onChange={() => toggleBump(b.id)} />
               <span className="ck-bump-tag">Oferta especial</span>
               <span className="ck-bump-body">

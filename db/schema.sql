@@ -460,3 +460,10 @@ CREATE TABLE IF NOT EXISTS product_offers (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_product_offers_product ON product_offers(product_id);
+
+-- Construtor de checkout: blocos (linhas e componentes) e tema de cada checkout, em JSON validado.
+CREATE TABLE IF NOT EXISTS checkout_layouts (
+  link_id TEXT PRIMARY KEY REFERENCES payment_links(id),
+  layout TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);

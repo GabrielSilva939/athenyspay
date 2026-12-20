@@ -43,7 +43,8 @@ export default async function CheckoutEditorPage({
         description={product ? `Produto ${PRODUCT_KIND_LABELS[product.kind].toLowerCase()} · ${(link.amount_cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}` : 'Link de pagamento'}
         actions={
           <div className="row">
-            <a className="btn btn-primary" href={`/l/${link.id}`} target="_blank" rel="noreferrer">Ver checkout</a>
+            <Link className="btn btn-primary" href={`/dashboard/checkout/${link.id}/construtor`}>Personalizar (arrastar componentes)</Link>
+            <a className="btn" href={`/l/${link.id}`} target="_blank" rel="noreferrer">Ver checkout</a>
             <CopyButton text={url} label="Copiar link" className="btn" />
           </div>
         }

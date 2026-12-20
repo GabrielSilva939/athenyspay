@@ -144,30 +144,7 @@ export function cleanHttpsUrl(raw: string, label: string): string | null {
   }
 }
 
-/** Aceita link do YouTube, Vimeo ou arquivo .mp4 e devolve como deve ser exibido no checkout. */
-export function videoEmbed(url: string | null): { type: 'iframe' | 'video'; src: string } | null {
-  if (!url) return null;
-  try {
-    const u = new URL(url);
-    const host = u.hostname.replace(/^www\./, '');
-    if (host === 'youtube.com' || host === 'm.youtube.com') {
-      const id = u.searchParams.get('v') ?? u.pathname.match(/\/(?:shorts|embed)\/([\w-]{6,})/)?.[1];
-      if (id && /^[\w-]{6,20}$/.test(id)) return { type: 'iframe', src: `https://www.youtube-nocookie.com/embed/${id}?rel=0` };
-    }
-    if (host === 'youtu.be') {
-      const id = u.pathname.slice(1);
-      if (/^[\w-]{6,20}$/.test(id)) return { type: 'iframe', src: `https://www.youtube-nocookie.com/embed/${id}?rel=0` };
-    }
-    if (host === 'vimeo.com') {
-      const id = u.pathname.match(/^\/(\d+)/)?.[1];
-      if (id) return { type: 'iframe', src: `https://player.vimeo.com/video/${id}` };
-    }
-    if (u.protocol === 'https:' && /\.mp4$/i.test(u.pathname)) return { type: 'video', src: u.toString() };
-  } catch {
-    /* inválido */
-  }
-  return null;
-}
+export { videoEmbed } from '../checkout-layout';
 
 export function cleanWhatsapp(raw: string): string | null {
   const d = raw.replace(/\D/g, '');
