@@ -2,6 +2,7 @@ import { AppError } from './util';
 import { authenticateApiRequest } from './auth';
 import { getMerchantById } from './domain/users';
 import type { MerchantRow } from './types';
+import { hasScope, scopeLabel, type ApiScope } from './api-scopes';
 
 export function ok(data: unknown, status = 200): Response {
   return Response.json(data, { status });
@@ -37,9 +38,12 @@ export interface ApiContext {
 }
 
 /** Envolve um handler da API: autentica a chave, carrega o lojista e trata erros no formato padrão. */
-export async function withApiAuth(req: Request, handler: (ctx: ApiContext) => Promise<Response>): Promise<Response> {
+export async function withApiAuth(req: Request, handler: (ctx: ApiContext) => Promise<Response>, scope?: ApiScope): Promise<Response> {
   try {
     const auth = await authenticateApiRequest(req);
+    if (scope && !hasScope(auth.scopes, scope)) {
+      throw new AppError(`Esta chave não tem o escopo ${scope} (${scopeLabel(scope)}).`, 403, 'insufficient_scope');
+    }
     const merchant = await getMerchantById(auth.merchantId);
     if (!merchant) throw new AppError('Conta não encontrada.', 401, 'unauthorized');
     return await handler({ merchant, keyId: auth.keyId });

@@ -5,6 +5,8 @@ import { CopyButton } from '@/components/client-ui';
 import { Empty, Flash, PageHead } from '@/components/ui';
 import { formatDateTime } from '@/lib/util';
 import { canOperate } from '@/lib/domain/users';
+import { API_RESOURCES, scopeLabel } from '@/lib/api-scopes';
+import Link from 'next/link';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +18,17 @@ export default async function ApiKeysPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
-      <PageHead title="Chaves de API" description="Use a chave no cabeçalho Authorization: Bearer <chave>. Mantenha-a apenas no servidor." />
+      <PageHead title="Athenys API" description="Crie chaves com escopos de leitura e escrita por recurso. Envie a chave no cabeçalho Authorization: Bearer <chave>, sempre do seu servidor." />
+      <div className="api-cards">
+        <div>
+          <h3>Documentação</h3>
+          <p className="small muted" style={{ margin: 0 }}>Todos os endpoints, exemplos e o formato dos webhooks. <Link href="/dashboard/docs">Abrir documentação</Link></p>
+        </div>
+        <div>
+          <h3>Webhooks</h3>
+          <p className="small muted" style={{ margin: 0 }}>Receba vendas, Pix gerado, Pix expirado e reembolsos no formato da Cakto. <Link href="/dashboard/webhooks">Configurar webhooks</Link></p>
+        </div>
+      </div>
       <Flash ok={sp.ok} erro={sp.erro} />
 
       {revealed ? (
@@ -36,10 +48,24 @@ export default async function ApiKeysPage({ searchParams }: { searchParams: Prom
           <h2>Criar chave</h2>
           <form action={createApiKeyAction}>
             <label>
-              Nome de referência
-              <input name="label" maxLength={60} placeholder="Loja online — produção" />
+              Nome
+              <input name="label" maxLength={60} placeholder="Digite um nome para sua chave de API" />
             </label>
-            <button className="btn-primary" type="submit" disabled={!canOperate(merchant)}>Gerar chave secreta</button>
+            <div className="small muted">Selecionar escopo</div>
+            <table className="api-scopes">
+              <thead><tr><th>Recurso</th><th>Leitura</th><th>Escrita</th></tr></thead>
+              <tbody>
+                {API_RESOURCES.map((r) => (
+                  <tr key={r.id}>
+                    <td>{r.label}</td>
+                    <td>{r.read ? <input type="checkbox" name="scope" value={`${r.id}:read`} defaultChecked aria-label={`${r.label}: leitura`} /> : '—'}</td>
+                    <td>{r.write ? <input type="checkbox" name="scope" value={`${r.id}:write`} defaultChecked={r.id !== 'withdrawals'} aria-label={`${r.label}: escrita`} /> : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="small muted">Escrita inclui leitura. Saques (solicitar) vêm desmarcados por segurança.</p>
+            <button className="btn-primary" type="submit" disabled={!canOperate(merchant)}>Criar chave API</button>
           </form>
           {!canOperate(merchant) ? <p className="small muted" style={{ marginTop: 10 }}>Disponível após a aprovação do cadastro.</p> : null}
         </div>
@@ -56,6 +82,9 @@ export default async function ApiKeysPage({ searchParams }: { searchParams: Prom
                   <div className="small mono muted">{k.prefix}••••••••</div>
                   <div className="small muted">
                     Criada em {formatDateTime(k.created_at)} · último uso: {formatDateTime(k.last_used_at)}
+                  </div>
+                  <div className="small muted">
+                    Escopos: {k.scopes ? (JSON.parse(k.scopes) as string[]).map(scopeLabel).join(', ') : 'acesso total (chave antiga)'}
                   </div>
                 </div>
                 {k.revoked_at ? (

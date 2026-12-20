@@ -467,3 +467,19 @@ CREATE TABLE IF NOT EXISTS checkout_layouts (
   layout TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Webhooks no formato Cakto: nome, filtro de produtos e tipo de disparo de cada endpoint.
+-- Endpoint sem linha aqui usa o formato antigo da API (payment.*).
+CREATE TABLE IF NOT EXISTS webhook_settings (
+  endpoint_id TEXT PRIMARY KEY REFERENCES webhook_endpoints(id),
+  name TEXT NOT NULL,
+  product_ids TEXT NOT NULL DEFAULT '[]',
+  mode TEXT NOT NULL DEFAULT 'individual' CHECK (mode IN ('individual', 'grouped')),
+  created_at TEXT NOT NULL
+);
+
+-- Escopos de cada chave de API (leitura/escrita por recurso). Chave sem linha aqui tem acesso total.
+CREATE TABLE IF NOT EXISTS api_key_scopes (
+  key_id TEXT PRIMARY KEY REFERENCES api_keys(id),
+  scopes TEXT NOT NULL
+);

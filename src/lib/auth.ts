@@ -9,6 +9,7 @@ import type { ApiKeyRow, MerchantRow, Role } from './types';
 import { hasPermission, isMemberRole, type Permission, type TeamRole } from './permissions';
 import { listMerchantAccess, type MerchantAccess } from './domain/team';
 import { canOperate } from './domain/users';
+import { cleanScopes, type ApiScope } from './api-scopes';
 
 export const SESSION_COOKIE = 'cp_session';
 const SESSION_DAYS = 7;
@@ -173,11 +174,12 @@ export async function readOneTimeSecret(name: string): Promise<string | null> {
 
 const KEY_PATTERN = /^Bearer\s+(sk_test_[A-Za-z0-9_-]{20,})$/;
 
-export async function createApiKey(merchantId: string, label: string, actorId: string) {
+export async function createApiKey(merchantId: string, label: string, actorId: string, scopes?: string[]) {
   const merchant = await db().first<{ status: string }>('SELECT status FROM merchants WHERE id = ?', [merchantId]);
   if (!canOperate(merchant)) {
     throw new AppError('Seu cadastro precisa estar aprovado para criar chaves de API.', 403, 'merchant_not_approved');
   }
+  if (scopes && cleanScopes(scopes).length === 0) throw new AppError('Selecione pelo menos um escopo para a chave.', 400, 'invalid_scopes');
   const cleanLabel = label.trim().slice(0, 60) || 'Chave padrão';
   const secret = `sk_test_${randomToken(24)}`;
   const id = newId('key');
@@ -185,6 +187,11 @@ export async function createApiKey(merchantId: string, label: string, actorId: s
     'INSERT INTO api_keys (id, merchant_id, label, prefix, key_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     [id, merchantId, cleanLabel, secret.slice(0, 16), sha256(secret), nowIso()],
   );
+  if (scopes) {
+    const clean = cleanScopes(scopes);
+    if (clean.length === 0) throw new AppError('Selecione pelo menos um escopo para a chave.', 400, 'invalid_scopes');
+    await db().run('INSERT INTO api_key_scopes (key_id, scopes) VALUES (?, ?)', [id, JSON.stringify(clean)]);
+  }
   await audit({ merchantId, actorType: 'merchant', actorId, action: 'api_key.created', target: id });
   return secret;
 }
@@ -198,22 +205,27 @@ export async function revokeApiKey(merchantId: string, keyId: string, actorId: s
   await audit({ merchantId, actorType: 'merchant', actorId, action: 'api_key.revoked', target: keyId });
 }
 
-export async function listApiKeys(merchantId: string): Promise<ApiKeyRow[]> {
-  return db().all<ApiKeyRow>('SELECT * FROM api_keys WHERE merchant_id = ? ORDER BY created_at DESC', [merchantId]);
+export async function listApiKeys(merchantId: string): Promise<(ApiKeyRow & { scopes: string | null })[]> {
+  return db().all<ApiKeyRow & { scopes: string | null }>(
+    `SELECT k.*, s.scopes FROM api_keys k LEFT JOIN api_key_scopes s ON s.key_id = k.id
+     WHERE k.merchant_id = ? ORDER BY k.created_at DESC`,
+    [merchantId],
+  );
 }
 
 /** Autentica uma requisição da API pública pelo header Authorization: Bearer sk_test_... */
-export async function authenticateApiRequest(req: Request): Promise<{ merchantId: string; status: string; keyId: string }> {
+export async function authenticateApiRequest(req: Request): Promise<{ merchantId: string; status: string; keyId: string; scopes: ApiScope[] | null }> {
   const header = req.headers.get('authorization') ?? '';
   const match = KEY_PATTERN.exec(header);
   if (!match) throw new AppError('Chave de API ausente ou em formato inválido.', 401, 'unauthorized');
-  const row = await db().first<{ key_id: string; merchant_id: string; status: string }>(
-    `SELECT k.id AS key_id, k.merchant_id, m.status FROM api_keys k
+  const row = await db().first<{ key_id: string; merchant_id: string; status: string; scopes: string | null }>(
+    `SELECT k.id AS key_id, k.merchant_id, m.status, s.scopes FROM api_keys k
      JOIN merchants m ON m.id = k.merchant_id
+     LEFT JOIN api_key_scopes s ON s.key_id = k.id
      WHERE k.key_hash = ? AND k.revoked_at IS NULL`,
     [sha256(match[1])],
   );
   if (!row) throw new AppError('Chave de API inválida ou revogada.', 401, 'unauthorized');
   await db().run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', [nowIso(), row.key_id]);
-  return { merchantId: row.merchant_id, status: row.status, keyId: row.key_id };
+  return { merchantId: row.merchant_id, status: row.status, keyId: row.key_id, scopes: row.scopes ? (JSON.parse(row.scopes) as ApiScope[]) : null };
 }

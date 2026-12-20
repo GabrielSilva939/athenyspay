@@ -39,7 +39,8 @@ A API do Athenys Pay já está pronta para integração:
 • Criar cobrança Pix: POST ${base}/api/v1/payments (retorna QR Code e Pix copia e cola)
 • Consultar cobrança: GET ${base}/api/v1/payments/{id}
 • Estorno: POST ${base}/api/v1/payments/{id}/refund
-• Webhooks assinados (HMAC SHA-256) para payment.created, payment.paid, payment.expired e payment.refunded
+• Webhooks no mesmo formato da Cakto ({ secret, event, data }), com os eventos pix_gerado, purchase_approved, pix_expirado e refund, assinados com HMAC SHA-256
+• Produtos e links de pagamento: GET ${base}/api/v1/products e ${base}/api/v1/payment-links
 • Especificação OpenAPI: ${base}/api/v1/openapi.json
 
 Do lado do lojista, a configuração seria colar a chave secreta da API no painel da Zedy. Podemos ajudar com testes no ambiente de vocês.

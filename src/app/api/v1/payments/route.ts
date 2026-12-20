@@ -34,7 +34,7 @@ export async function POST(req: Request) {
       }),
     );
     return ok(serializePayment(payment), created ? 201 : 200);
-  });
+  }, 'payments:write');
 }
 
 /** GET /api/v1/payments?status=paid&limit=20&created_from=2026-12-01&created_to=2026-12-31 */
@@ -50,5 +50,5 @@ export async function GET(req: Request) {
     const createdTo = to ? parseDateParam(to, 'created_to', true) : undefined;
     const rows = await listPayments({ merchantId: merchant.id, status: status as PaymentStatus | '', limit, createdFrom, createdTo });
     return ok({ object: 'list', data: rows.map(serializePayment) });
-  });
+  }, 'payments:read');
 }

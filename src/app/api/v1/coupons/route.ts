@@ -25,7 +25,7 @@ export async function GET(req: Request) {
   return withApiAuth(req, async ({ merchant }) => {
     const rows = await listCoupons(merchant.id);
     return ok({ object: 'list', data: rows.map(present) });
-  });
+  }, 'coupons:read');
 }
 
 /**
@@ -58,5 +58,5 @@ export async function POST(req: Request) {
     );
     const created = (await listCoupons(merchant.id)).find((c) => c.id === id);
     return ok(created ? present(created) : { id }, 201);
-  });
+  }, 'coupons:write');
 }

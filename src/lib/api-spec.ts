@@ -30,6 +30,7 @@ export const API_VERSION = 'v1';
 export const API_GROUPS = [
   { id: 'intro', title: 'Introdução' },
   { id: 'payments', title: 'Cobranças Pix' },
+  { id: 'products', title: 'Produtos e links' },
   { id: 'coupons', title: 'Cupons' },
   { id: 'balance', title: 'Saldo e saques' },
   { id: 'webhooks', title: 'Webhooks' },
@@ -77,7 +78,82 @@ const COUPON_EXAMPLE = {
 const ERR_AUTH = { code: 'unauthorized', status: 401, meaning: 'Chave ausente, inválida ou revogada.' };
 const ERR_VALIDATION = { code: 'invalid_request_error', status: 400, meaning: 'Campo inválido. A mensagem explica qual.' };
 
+const PRODUCT_EXAMPLE = {
+  id: 'prd_61dd994c40ef5ea6bc9e7ea4',
+  object: 'product',
+  name: 'Mentoria Athenys Black',
+  description: 'Oito encontros ao vivo e comunidade fechada.',
+  kind: 'digital',
+  price_cents: 49700,
+  image_url: null,
+  stock: null,
+  active: true,
+  checkout_url: 'https://athenyspay.vercel.app/l/lnk_90d4f9d09802e60b6c2f736a',
+  payment_link_id: 'lnk_90d4f9d09802e60b6c2f736a',
+  created_at: '2026-12-20T15:00:00.000Z',
+};
+const LINK_EXAMPLE = {
+  id: 'lnk_90d4f9d09802e60b6c2f736a',
+  object: 'payment_link',
+  name: 'Mentoria Athenys Black',
+  description: null,
+  amount_cents: 49700,
+  active: true,
+  url: 'https://athenyspay.vercel.app/l/lnk_90d4f9d09802e60b6c2f736a',
+  created_at: '2026-12-20T15:00:00.000Z',
+};
+const ERR_SCOPE = { code: 'insufficient_scope', status: 403, meaning: 'A chave não tem o escopo necessário. Crie outra chave com o escopo.' };
+
 export const API_ENDPOINTS: SpecEndpoint[] = [
+  {
+    id: 'list-products',
+    group: 'products',
+    method: 'GET',
+    path: '/api/v1/products',
+    summary: 'Listar produtos',
+    description: 'Lista os produtos da conta com o link do checkout de cada um. Escopo: products:read.',
+    params: [],
+    responseExample: { object: 'list', data: [PRODUCT_EXAMPLE] },
+    errors: [ERR_SCOPE],
+  },
+  {
+    id: 'get-product',
+    group: 'products',
+    method: 'GET',
+    path: '/api/v1/products/{id}',
+    summary: 'Consultar produto',
+    description: 'Retorna um produto. Escopo: products:read.',
+    params: [{ name: 'id', in: 'path', type: 'string', required: true, description: 'ID do produto (prd_...).' }],
+    responseExample: PRODUCT_EXAMPLE,
+    errors: [ERR_SCOPE],
+  },
+  {
+    id: 'list-links',
+    group: 'products',
+    method: 'GET',
+    path: '/api/v1/payment-links',
+    summary: 'Listar links de pagamento',
+    description: 'Lista os links de pagamento (checkouts). Escopo: links:read.',
+    params: [],
+    responseExample: { object: 'list', data: [LINK_EXAMPLE] },
+    errors: [ERR_SCOPE],
+  },
+  {
+    id: 'create-link',
+    group: 'products',
+    method: 'POST',
+    path: '/api/v1/payment-links',
+    summary: 'Criar link de pagamento',
+    description: 'Cria um checkout com valor fixo. Escopo: links:write.',
+    params: [
+      { name: 'name', in: 'body', type: 'string', required: true, description: '2 a 100 caracteres.' },
+      { name: 'amount_cents', in: 'body', type: 'integer', required: true, description: 'Valor em centavos.' },
+      { name: 'description', in: 'body', type: 'string', required: false, description: 'Até 300 caracteres.' },
+    ],
+    requestExample: { name: 'Mentoria Athenys Black', amount_cents: 49700 },
+    responseExample: LINK_EXAMPLE,
+    errors: [ERR_SCOPE],
+  },
   {
     id: 'create-payment',
     group: 'payments',
@@ -276,11 +352,16 @@ export const WEBHOOK_EVENTS_DOC = [
   { type: 'payment.expired', when: 'Cobrança venceu sem pagamento.' },
   { type: 'payment.refunded', when: 'Reembolso concluído.' },
   { type: 'withdrawal.updated', when: 'Saque mudou de status.' },
+  { type: 'pix_gerado', when: 'Formato Cakto: Pix gerado, aguardando pagamento.' },
+  { type: 'purchase_approved', when: 'Formato Cakto: compra aprovada (Pix pago).' },
+  { type: 'pix_expirado', when: 'Formato Cakto: o Pix venceu sem pagamento.' },
+  { type: 'refund', when: 'Formato Cakto: compra reembolsada.' },
 ];
 
 export const ERROR_DOC = [
   { code: 'invalid_request_error', status: 400, meaning: 'Dados inválidos. A mensagem diz o que corrigir.' },
   { code: 'unauthorized', status: 401, meaning: 'Chave ausente, inválida ou revogada.' },
+  { code: 'insufficient_scope', status: 403, meaning: 'A chave não tem o escopo de leitura ou escrita deste recurso.' },
   { code: 'not_found', status: 404, meaning: 'Recurso não existe nesta conta.' },
   { code: 'invalid_state', status: 409, meaning: 'Ação não permitida no estado atual.' },
   { code: 'internal_error', status: 500, meaning: 'Erro interno. Repita com backoff; se persistir, contate o suporte.' },

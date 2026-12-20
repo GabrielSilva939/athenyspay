@@ -146,7 +146,7 @@ export async function createApiKeyAction(fd: FormData) {
   let secret: string;
   try {
     const { merchant, user } = await requirePermission('api_keys.manage');
-    secret = await createApiKey(merchant.id, str(fd, 'label'), user.id);
+    secret = await createApiKey(merchant.id, str(fd, 'label'), user.id, fd.getAll('scope').map(String));
   } catch (err) {
     fail(path, err);
   }

@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     const id = await requestWithdrawal(merchant, body.amount, String(body.pix_key ?? ''));
     const row = await db().first<WithdrawalRow>('SELECT * FROM withdrawals WHERE id = ?', [id]);
     return ok(present(row!), 201);
-  });
+  }, 'withdrawals:write');
 }
 
 /** GET /api/v1/withdrawals */
@@ -35,5 +35,5 @@ export async function GET(req: Request) {
       [merchant.id],
     );
     return ok({ object: 'list', data: rows.map(present) });
-  });
+  }, 'withdrawals:read');
 }

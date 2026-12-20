@@ -28,11 +28,11 @@ const GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: 'Desenvolvedores',
+    title: 'Integrações',
     items: [
-      { href: '/dashboard/integracoes', label: 'Integrações', icon: 'plug' },
-      { href: '/dashboard/api-keys', label: 'Chaves de API', icon: 'key' },
+      { href: '/dashboard/integracoes', label: 'Apps', icon: 'plug' },
       { href: '/dashboard/webhooks', label: 'Webhooks', icon: 'webhook' },
+      { href: '/dashboard/api-keys', label: 'Athenys API', icon: 'key' },
       { href: '/dashboard/docs', label: 'Documentação da API', icon: 'book' },
     ],
   },

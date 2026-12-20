@@ -2,6 +2,7 @@ import { db } from '../db';
 import { AppError, addMinutes, newId, nowIso, randomToken, signPayload } from '../util';
 import { audit } from './audit';
 import type { DeliveryRow, EndpointRow } from '../types';
+import { ORDER_EVENTS, loadOrderContext, orderBodies, orderEventFromLegacy, sampleBody, type OrderEvent } from './webhook-orders';
 
 export const WEBHOOK_EVENTS = [
   'payment.created',
@@ -87,11 +88,29 @@ export async function emitEvent(merchantId: string, type: string, data: unknown,
     'SELECT * FROM webhook_endpoints WHERE merchant_id = ? AND active = 1',
     [merchantId],
   );
-  const targets = endpoints.filter((e) => (JSON.parse(e.events) as string[]).includes(type));
-  if (targets.length === 0) return;
-
+  const settings = await settingsFor(endpoints.map((e) => e.id));
+  const legacyTargets = endpoints.filter((e) => !settings.has(e.id) && (JSON.parse(e.events) as string[]).includes(type));
   const created: string[] = [];
-  for (const endpoint of targets) {
+
+  // Formato Cakto: { secret, event, data } com o pedido; individual (um por item) ou agrupado.
+  const orderEvent = orderEventFromLegacy(type);
+  const orderTargets = orderEvent && paymentId
+    ? endpoints.filter((e) => settings.has(e.id) && (JSON.parse(e.events) as string[]).includes(orderEvent))
+    : [];
+  if (orderTargets.length && orderEvent && paymentId) {
+    const ctx = await loadOrderContext(paymentId);
+    if (ctx) {
+      for (const endpoint of orderTargets) {
+        const cfg = settings.get(endpoint.id)!;
+        if (cfg.productIds.length && (!ctx.productId || !cfg.productIds.includes(ctx.productId))) continue;
+        for (const body of orderBodies(ctx, orderEvent, endpoint.secret, cfg.mode)) {
+          created.push(await insertDelivery(endpoint.id, merchantId, paymentId, orderEvent, body));
+        }
+      }
+    }
+  }
+
+  for (const endpoint of legacyTargets) {
     const deliveryId = newId('whd');
     const payload = JSON.stringify({ id: newId('evt'), object: 'event', type, created: nowIso(), data });
     const now = nowIso();
@@ -102,13 +121,125 @@ export async function emitEvent(merchantId: string, type: string, data: unknown,
     );
     created.push(deliveryId);
   }
-  await Promise.allSettled(created.map((id) => deliverOne(id)));
+  if (created.length) await Promise.allSettled(created.map((id) => deliverOne(id)));
+}
+
+async function insertDelivery(endpointId: string, merchantId: string, paymentId: string | null, event: string, payload: string): Promise<string> {
+  const id = newId('whd');
+  const now = nowIso();
+  await db().run(
+    `INSERT INTO webhook_deliveries (id, endpoint_id, merchant_id, payment_id, event, payload, status, attempts, next_attempt_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`,
+    [id, endpointId, merchantId, paymentId, event, payload, now, now],
+  );
+  return id;
+}
+
+/* ------------------------------------------------------------------ */
+/* Webhooks no formato Cakto                                           */
+/* ------------------------------------------------------------------ */
+
+export type WebhookMode = 'individual' | 'grouped';
+export type WebhookConfig = { name: string; productIds: string[]; mode: WebhookMode };
+
+async function settingsFor(endpointIds: string[]): Promise<Map<string, WebhookConfig>> {
+  const map = new Map<string, WebhookConfig>();
+  if (!endpointIds.length) return map;
+  const rows = await db().all<{ endpoint_id: string; name: string; product_ids: string; mode: WebhookMode }>(
+    `SELECT endpoint_id, name, product_ids, mode FROM webhook_settings WHERE endpoint_id IN (${endpointIds.map(() => '?').join(',')})`,
+    endpointIds,
+  );
+  for (const r of rows) map.set(r.endpoint_id, { name: r.name, productIds: JSON.parse(r.product_ids) as string[], mode: r.mode });
+  return map;
+}
+
+export type WebhookInput = { name: string; url: string; events: string[]; productIds: string[]; mode: string; secret: string };
+
+/** Cria um webhook como na Cakto: nome, URL, produtos, eventos, tipo de disparo e chave secreta. */
+export async function createOrderWebhook(merchantId: string, input: WebhookInput, actorId: string) {
+  const name = input.name.trim().slice(0, 60);
+  if (!name) throw new AppError('Dê um nome ao webhook.');
+  const url = assertSafeWebhookUrl(input.url);
+  const valid = ORDER_EVENTS.map((e) => e.id as string);
+  const events = [...new Set(input.events)].filter((e) => valid.includes(e));
+  if (events.length === 0) throw new AppError('Selecione pelo menos um evento.');
+  const mode: WebhookMode = input.mode === 'grouped' ? 'grouped' : 'individual';
+  const wanted = [...new Set(input.productIds.filter(Boolean))].slice(0, 100);
+  const owned = wanted.length
+    ? await db().all<{ id: string }>(
+        `SELECT id FROM products WHERE merchant_id = ? AND id IN (${wanted.map(() => '?').join(',')})`,
+        [merchantId, ...wanted],
+      )
+    : [];
+  if (owned.length !== wanted.length) throw new AppError('Produto inválido no filtro do webhook.');
+  const custom = input.secret.trim();
+  if (custom && (custom.length < 16 || custom.length > 100 || /\s/.test(custom))) {
+    throw new AppError('A chave secreta precisa ter de 16 a 100 caracteres, sem espaços. Deixe em branco para gerar uma.');
+  }
+  const count = await db().first<{ c: number }>('SELECT COUNT(*) AS c FROM webhook_endpoints WHERE merchant_id = ? AND active = 1', [merchantId]);
+  if ((count?.c ?? 0) >= 10) throw new AppError('Limite de 10 webhooks ativos por conta.');
+
+  const id = newId('we');
+  const secret = custom || crypto.randomUUID();
+  const now = nowIso();
+  await db().run(
+    'INSERT INTO webhook_endpoints (id, merchant_id, url, events, secret, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)',
+    [id, merchantId, url, JSON.stringify(events), secret, now],
+  );
+  await db().run('INSERT INTO webhook_settings (endpoint_id, name, product_ids, mode, created_at) VALUES (?, ?, ?, ?, ?)', [
+    id,
+    name,
+    JSON.stringify(wanted),
+    mode,
+    now,
+  ]);
+  await audit({ merchantId, actorType: 'merchant', actorId, action: 'webhook.created', target: id, details: { url, events, mode } });
+  return { id, secret };
+}
+
+export type WebhookListItem = EndpointRow & { name: string | null; product_ids: string | null; mode: WebhookMode | null };
+
+export async function listWebhooks(merchantId: string): Promise<WebhookListItem[]> {
+  return db().all<WebhookListItem>(
+    `SELECT e.*, s.name, s.product_ids, s.mode FROM webhook_endpoints e
+     LEFT JOIN webhook_settings s ON s.endpoint_id = e.id
+     WHERE e.merchant_id = ? AND e.active = 1 ORDER BY e.created_at DESC`,
+    [merchantId],
+  );
+}
+
+/** Envia um exemplo fixo do evento para a URL do webhook (não é uma venda real). */
+export async function sendTestEvent(merchantId: string, endpointId: string, rawEvent: string): Promise<boolean> {
+  const e = await db().first<EndpointRow>('SELECT * FROM webhook_endpoints WHERE id = ? AND merchant_id = ? AND active = 1', [endpointId, merchantId]);
+  if (!e) throw new AppError('Webhook não encontrado.', 404, 'not_found');
+  const cfg = (await settingsFor([e.id])).get(e.id);
+  const event = (ORDER_EVENTS.find((x) => x.id === rawEvent)?.id ?? 'purchase_approved') as OrderEvent;
+  const body = cfg
+    ? JSON.stringify(JSON.parse(sampleBody(event, e.secret, cfg.mode)))
+    : JSON.stringify({ id: newId('evt'), object: 'event', type: 'test', created: nowIso(), data: { message: 'Evento de teste' } });
+  const id = await insertDelivery(e.id, merchantId, null, cfg ? event : 'test', body);
+  return deliverOne(id);
+}
+
+/** Números das últimas 24 horas, como no topo da tela de Webhooks da Cakto. */
+export async function deliveryStats24h(merchantId: string) {
+  const since = new Date(Date.now() - 86_400_000).toISOString();
+  const rows = await db().all<{ status: string; n: number }>(
+    'SELECT status, COUNT(*) AS n FROM webhook_deliveries WHERE merchant_id = ? AND created_at >= ? GROUP BY status',
+    [merchantId, since],
+  );
+  const by = Object.fromEntries(rows.map((r) => [r.status, r.n])) as Record<string, number>;
+  const delivered = by.delivered ?? 0;
+  const pending = by.pending ?? 0;
+  const failed = by.failed ?? 0;
+  return { sent: delivered + pending + failed, delivered, pending, failed };
 }
 
 export async function deliverOne(deliveryId: string): Promise<boolean> {
-  const d = await db().first<DeliveryRow & { url: string; secret: string; active: number }>(
-    `SELECT d.*, e.url, e.secret, e.active FROM webhook_deliveries d
-     JOIN webhook_endpoints e ON e.id = d.endpoint_id WHERE d.id = ?`,
+  const d = await db().first<DeliveryRow & { url: string; secret: string; active: number; order_format: string | null }>(
+    `SELECT d.*, e.url, e.secret, e.active, s.endpoint_id AS order_format FROM webhook_deliveries d
+     JOIN webhook_endpoints e ON e.id = d.endpoint_id
+     LEFT JOIN webhook_settings s ON s.endpoint_id = e.id WHERE d.id = ?`,
     [deliveryId],
   );
   if (!d || d.status === 'delivered') return d?.status === 'delivered';
@@ -128,13 +259,22 @@ export async function deliverOne(deliveryId: string): Promise<boolean> {
     const target = assertSafeWebhookUrl(d.url);
     const res = await fetch(target, {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'user-agent': 'ChacalPay-Webhooks/1.0',
-        'chacalpay-event': d.event,
-        'chacalpay-delivery': d.id,
-        'chacalpay-signature': `t=${timestamp},v1=${signature}`,
-      },
+      headers: d.order_format
+        ? {
+            'content-type': 'application/json',
+            'user-agent': 'AthenysBot/1.0',
+            'x-athenys-event': d.event,
+            'x-athenys-delivery': d.id,
+            'x-athenys-timestamp': String(timestamp),
+            'x-athenys-signature': `v1=${signature}`,
+          }
+        : {
+            'content-type': 'application/json',
+            'user-agent': 'ChacalPay-Webhooks/1.0',
+            'chacalpay-event': d.event,
+            'chacalpay-delivery': d.id,
+            'chacalpay-signature': `t=${timestamp},v1=${signature}`,
+          },
       body: d.payload,
       redirect: 'manual',
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -201,7 +341,7 @@ export async function listDeliveries(f: DeliveryFilter) {
     where.push('d.status = ?');
     params.push(f.status);
   }
-  if (f.event && (WEBHOOK_EVENTS as readonly string[]).includes(f.event)) {
+  if (f.event && ([...WEBHOOK_EVENTS, ...ORDER_EVENTS.map((e) => e.id), 'test'] as string[]).includes(f.event)) {
     where.push('d.event = ?');
     params.push(f.event);
   }

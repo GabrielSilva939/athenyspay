@@ -24,5 +24,5 @@ export async function GET(req: Request) {
         created_at: e.created_at,
       })),
     });
-  });
+  }, 'balance:read');
 }

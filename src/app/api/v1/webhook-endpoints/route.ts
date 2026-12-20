@@ -17,7 +17,7 @@ export async function GET(req: Request) {
       object: 'list',
       data: rows.map((r) => ({ id: r.id, object: 'webhook_endpoint', url: r.url, events: JSON.parse(r.events) })),
     });
-  });
+  }, 'webhooks:read');
 }
 
 /** POST /api/v1/webhook-endpoints — o secret é exibido somente nesta resposta. */
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     }
     const endpoint = await createEndpoint(merchant.id, body.url, events, keyId);
     return ok({ id: endpoint.id, object: 'webhook_endpoint', url: endpoint.url, events: endpoint.events, secret: endpoint.secret }, 201);
-  });
+  }, 'webhooks:write');
 }
 
 /** DELETE /api/v1/webhook-endpoints?id=we_... */
@@ -41,5 +41,5 @@ export async function DELETE(req: Request) {
     if (!id) throw new AppError('Informe o id do endpoint.');
     await deactivateEndpoint(merchant.id, id, keyId);
     return ok({ id, object: 'webhook_endpoint', deleted: true });
-  });
+  }, 'webhooks:write');
 }
