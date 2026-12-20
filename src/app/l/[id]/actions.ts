@@ -8,7 +8,8 @@ import { consumeCoupon, getOrderBump, previewCoupon, type OrderBumpRow } from '@
 import { getCheckoutExtras } from '@/lib/domain/checkout';
 import { cleanShippingInput, getProductByLink, isSoldOut, saveShipping } from '@/lib/domain/products';
 import { getMerchantById } from '@/lib/domain/users';
-import { errorMessage, formatBRL } from '@/lib/util';
+import { getProductSettings } from '@/lib/domain/product-shell';
+import { AppError, errorMessage, formatBRL } from '@/lib/util';
 import type { MerchantRow } from '@/lib/types';
 
 const str = (fd: FormData, key: string) => String(fd.get(key) ?? '').trim();
@@ -27,11 +28,11 @@ export async function previewCouponAction(
 ): Promise<{ ok: true; code: string; discountCents: number; label: string } | { ok: false; error: string }> {
   try {
     const link = await getActivePaymentLink(linkId);
-    if (!link) throw new Error('Este checkout não está disponível.');
+    if (!link) throw new AppError('Este checkout não está disponível.');
     const bumps = await loadBumps(link.id, bumpIds);
     const subtotal = link.amount_cents + bumps.reduce((s, b) => s + b.amount_cents, 0);
     const c = await previewCoupon(link.merchant_id, code, subtotal);
-    if (!c.id) throw new Error('Digite o código do cupom.');
+    if (!c.id) throw new AppError('Digite o código do cupom.');
     return { ok: true, code: c.code, discountCents: c.discountCents, label: `-${formatBRL(c.discountCents)}` };
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
@@ -48,21 +49,27 @@ export async function payLinkAction(linkId: string, formData: FormData): Promise
   let couponId: string | null = null;
   try {
     const link = await getActivePaymentLink(linkId);
-    if (!link) throw new Error('Este link de pagamento não está disponível.');
+    if (!link) throw new AppError('Este link de pagamento não está disponível.');
     const merchant = await getMerchantById(link.merchant_id);
-    if (!merchant) throw new Error('Loja não encontrada.');
+    if (!merchant) throw new AppError('Loja não encontrada.');
     const product = await getProductByLink(link.id);
-    if (product && !product.active) throw new Error('Este produto não está à venda no momento.');
-    if (product && isSoldOut(product)) throw new Error('Produto esgotado.');
+    if (product && !product.active) throw new AppError('Este produto não está à venda no momento.');
+    if (product && isSoldOut(product)) throw new AppError('Produto esgotado.');
     const extras = await getCheckoutExtras(link.id);
+    const ps = product ? await getProductSettings(product.id, product.kind) : null;
+    const needsAddress = product?.kind === 'physical' || !!ps?.request_address;
+    if (ps?.confirm_email && str(formData, 'email').toLowerCase() !== str(formData, 'emailConfirm').toLowerCase()) {
+      throw new AppError('Os e-mails informados não são iguais.');
+    }
+    if (ps && !ps.coupon_field) formData.set('coupon', '');
 
     const phone = str(formData, 'phone').replace(/\D/g, '');
     const document = str(formData, 'document').replace(/\D/g, '');
-    if ((extras.require_phone || product?.kind === 'physical') && phone.length < 10) throw new Error('Informe um celular com DDD.');
-    if (extras.require_document && document.length !== 11 && document.length !== 14) throw new Error('Informe um CPF ou CNPJ válido.');
+    if ((extras.require_phone || needsAddress) && phone.length < 10) throw new AppError('Informe um celular com DDD.');
+    if (extras.require_document && document.length !== 11 && document.length !== 14) throw new AppError('Informe um CPF ou CNPJ válido.');
 
     const shipping =
-      product?.kind === 'physical'
+      needsAddress
         ? cleanShippingInput({
             phone,
             zip: str(formData, 'zip'),
@@ -74,7 +81,7 @@ export async function payLinkAction(linkId: string, formData: FormData): Promise
             state: str(formData, 'state'),
           })
         : null;
-    const shippingCents = shipping && product ? product.shipping_cents : 0;
+    const shippingCents = shipping && product?.kind === 'physical' ? product.shipping_cents : 0;
 
     const bumps = await loadBumps(link.id, formData.getAll('bump').map(String));
     const subtotal = link.amount_cents + bumps.reduce((s, b) => s + b.amount_cents, 0);
@@ -82,7 +89,7 @@ export async function payLinkAction(linkId: string, formData: FormData): Promise
     const coupon = await previewCoupon(link.merchant_id, str(formData, 'coupon'), subtotal);
     if (coupon.id) {
       const ok = await consumeCoupon(coupon.id);
-      if (!ok) throw new Error('Este cupom atingiu o limite de usos.');
+      if (!ok) throw new AppError('Este cupom atingiu o limite de usos.');
       couponId = coupon.id;
     }
 

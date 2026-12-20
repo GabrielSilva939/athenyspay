@@ -1,0 +1,68 @@
+import { notFound } from 'next/navigation';
+import { requireMerchant } from '@/lib/auth';
+import { db } from '@/lib/db';
+import { getCheckoutExtras, getCheckoutLayout, getCheckoutSettings } from '@/lib/domain/checkout';
+import { listOrderBumps } from '@/lib/domain/growth';
+import { getProductByLink, isSoldOut } from '@/lib/domain/products';
+import { getProductSettings } from '@/lib/domain/product-shell';
+import { getSettings } from '@/lib/domain/settings';
+import { DEFAULT_LAYOUT } from '@/lib/checkout-layout';
+import { CheckoutBuilder } from '@/components/checkout/builder';
+import { saveLayoutAction } from './actions';
+import type { PaymentLinkRow } from '@/lib/types';
+
+export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Personalizar checkout' };
+
+export default async function CheckoutBuilderPage({ params }: { params: Promise<{ linkId: string }> }) {
+  const { merchant } = await requireMerchant();
+  const { linkId } = await params;
+  const link = await db().first<PaymentLinkRow>('SELECT * FROM payment_links WHERE id = ? AND merchant_id = ?', [linkId, merchant.id]);
+  if (!link) notFound();
+  const [custom, extras, bumps, product, layout, settings] = await Promise.all([
+    getCheckoutSettings(link.id),
+    getCheckoutExtras(link.id),
+    listOrderBumps(link.id),
+    getProductByLink(link.id),
+    getCheckoutLayout(link.id),
+    getSettings(),
+  ]);
+  const ps = product ? await getProductSettings(product.id, product.kind) : null;
+  const backHref = product ? `/dashboard/produtos/${product.id}/checkout` : `/dashboard/checkout/${link.id}`;
+  const initial = layout ?? DEFAULT_LAYOUT;
+
+  return (
+    <CheckoutBuilder
+      linkId={link.id}
+      name={product && product.link_id !== link.id ? `${product.name} · ${link.description || link.name}` : link.name}
+      backHref={backHref}
+      initial={initial}
+      hasWhatsapp={!!ps?.support_whatsapp}
+      save={saveLayoutAction.bind(null, link.id)}
+      preview={{
+        linkId: link.id,
+        accent: initial.theme.accent,
+        title: custom?.headline || link.name,
+        description: product?.description ?? link.description,
+        message: custom?.message ?? null,
+        imageUrl: product?.image_url ?? null,
+        priceCents: link.amount_cents,
+        kind: product?.kind ?? null,
+        shippingCents: product?.shipping_cents ?? 0,
+        soldOut: product ? isSoldOut(product) : false,
+        stockLeft: product?.kind === 'physical' ? product.stock : null,
+        bumps: bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents })),
+        guaranteeDays: extras.guarantee_days || ps?.guarantee_days || 0,
+        testimonials: extras.testimonials,
+        salesCount: null,
+        requirePhone: extras.require_phone,
+        requireDocument: extras.require_document,
+        pixMinutes: settings.paymentTtlMinutes,
+        needsAddress: !!ps?.request_address,
+        confirmEmail: !!ps?.confirm_email,
+        couponField: ps ? ps.coupon_field : true,
+        exitPopup: null,
+      }}
+    />
+  );
+}

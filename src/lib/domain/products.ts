@@ -195,13 +195,24 @@ export async function listProducts(merchantId: string): Promise<ProductRow[]> {
   return db().all<ProductRow>('SELECT * FROM products WHERE merchant_id = ? ORDER BY created_at DESC', [merchantId]);
 }
 
+/** Produto de um link: o link principal do produto ou o de uma oferta extra. */
 export async function getProductByLink(linkId: string): Promise<ProductRow | undefined> {
-  return db().first<ProductRow>('SELECT * FROM products WHERE link_id = ?', [linkId]);
+  return db().first<ProductRow>(
+    `SELECT * FROM products WHERE link_id = ?
+     UNION ALL
+     SELECT p.* FROM products p JOIN product_offers o ON o.product_id = p.id WHERE o.link_id = ?
+     LIMIT 1`,
+    [linkId, linkId],
+  );
 }
 
 /** IDs dos links que pertencem a produtos (para marcar na aba Links). */
 export async function productLinkIds(merchantId: string): Promise<Set<string>> {
-  const rows = await db().all<{ link_id: string }>('SELECT link_id FROM products WHERE merchant_id = ?', [merchantId]);
+  const rows = await db().all<{ link_id: string }>(
+    `SELECT link_id FROM products WHERE merchant_id = ?
+     UNION SELECT o.link_id FROM product_offers o JOIN products p ON p.id = o.product_id WHERE p.merchant_id = ?`,
+    [merchantId, merchantId],
+  );
   return new Set(rows.map((r) => r.link_id));
 }
 
@@ -292,5 +303,7 @@ export async function markShipped(merchantId: string, paymentId: string, trackin
 /** Chamado quando uma cobrança é paga: baixa uma unidade do estoque do produto, se ele controlar estoque. */
 export async function onProductPaymentPaid(paymentLinkId: string | null): Promise<void> {
   if (!paymentLinkId) return;
-  await db().run('UPDATE products SET stock = stock - 1 WHERE link_id = ? AND stock IS NOT NULL AND stock > 0', [paymentLinkId]);
+  const product = await getProductByLink(paymentLinkId);
+  if (!product) return;
+  await db().run('UPDATE products SET stock = stock - 1 WHERE id = ? AND stock IS NOT NULL AND stock > 0', [product.id]);
 }

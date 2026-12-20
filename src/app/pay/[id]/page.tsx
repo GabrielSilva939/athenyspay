@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { getCheckoutSettings } from '@/lib/domain/checkout';
 import { getPaymentPublic } from '@/lib/domain/payments';
 import { getProductByLink, getShipping } from '@/lib/domain/products';
+import { getProductSettings } from '@/lib/domain/product-shell';
 import { CopyButton, StatusPoller } from '@/components/client-ui';
 import { PixCountdown } from '@/components/checkout/checkout-form';
 import { PixelScripts, loadPixels } from '@/components/pixels';
@@ -29,6 +30,8 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
     getShipping(payment.id),
     loadPixels(payment.merchant_id),
   ]);
+  const ps = product ? await getProductSettings(product.id, product.kind) : null;
+  const upsell = ps?.upsell_link_id ? await db().first<{ id: string; name: string; amount_cents: number }>('SELECT id, name, amount_cents FROM payment_links WHERE id = ? AND active = 1 AND merchant_id = ?', [ps.upsell_link_id, payment.merchant_id]) : null;
   const merchantColor = merchant?.brand_color && merchant.brand_color !== '#ff7a00' ? merchant.brand_color : DEFAULT_ACCENT;
   const accent = custom?.accent_color ?? merchantColor;
   const brandName = merchant?.brand_name ?? 'Loja';
@@ -92,6 +95,18 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
               </div>
             ) : null}
 
+            {upsell ? (
+              <div className="ck-access" style={{ borderStyle: 'dashed' }}>
+                <div className="ck-kicker">Oferta especial</div>
+                <strong>{ps?.upsell_title || `Aproveite também: ${upsell.name}`}</strong>
+                <a className="ck-submit" href={`/l/${upsell.id}`}>Quero por {formatBRL(upsell.amount_cents)}</a>
+              </div>
+            ) : null}
+
+            {ps?.thankyou_url ? (
+              <a className="ck-link" style={{ display: 'inline-block', marginTop: 14 }} href={ps.thankyou_url} target="_blank" rel="noopener noreferrer">Continuar para a página do produtor</a>
+            ) : null}
+
             {shipping ? (
               <div className="ck-access">
                 <strong>{shipping.status === 'pending' ? 'Seu pedido está sendo preparado' : 'Seu pedido foi enviado'}</strong>
@@ -123,7 +138,15 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
             <div><dt>Comprador</dt><dd style={{ fontFamily: "inherit" }}>{payment.customer_name}</dd></div>
           </dl>
         </div>
-        <footer className="ck-foot">Pagamento processado com segurança via Pix.</footer>
+        <footer className="ck-foot">
+          Pagamento processado com segurança via Pix.
+          {ps?.support_email || ps?.support_whatsapp ? (
+            <div className="ck-support">
+              {ps.support_email ? <a href={`mailto:${ps.support_email}`}>Suporte: {ps.support_email}</a> : null}
+              {ps.support_whatsapp ? <a href={`https://wa.me/${ps.support_whatsapp}`} target="_blank" rel="noopener noreferrer">WhatsApp de suporte</a> : null}
+            </div>
+          ) : null}
+        </footer>
       </div>
       <PixelScripts
         pixels={pixels}

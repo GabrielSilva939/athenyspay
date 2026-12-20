@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { parseLayout, sanitizeLayout, type Layout } from '../checkout-layout';
 import { AppError, nowIso } from '../util';
 import { audit } from './audit';
 
@@ -196,4 +197,37 @@ export async function recentSalesCount(linkId: string): Promise<number> {
     [linkId, since],
   );
   return r?.n ?? 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Construtor de checkout                                               */
+/* ------------------------------------------------------------------ */
+
+export async function getCheckoutLayout(linkId: string): Promise<Layout | null> {
+  const r = await db().first<{ layout: string }>('SELECT layout FROM checkout_layouts WHERE link_id = ?', [linkId]);
+  return parseLayout(r?.layout);
+}
+
+export async function saveCheckoutLayout(merchantId: string, linkId: string, raw: unknown, actorId: string): Promise<Layout> {
+  const owned = await db().first<{ id: string }>('SELECT id FROM payment_links WHERE id = ? AND merchant_id = ?', [linkId, merchantId]);
+  if (!owned) throw new AppError('Checkout não encontrado.', 404, 'not_found');
+  const layout = sanitizeLayout(raw);
+  const json = JSON.stringify(layout);
+  if (json.length > 60_000) throw new AppError('O checkout ficou grande demais. Remova alguns componentes.', 400, 'invalid_checkout');
+  await db().run(
+    `INSERT INTO checkout_layouts (link_id, layout, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(link_id) DO UPDATE SET layout = excluded.layout, updated_at = excluded.updated_at`,
+    [linkId, json, nowIso()],
+  );
+  await audit({ merchantId, actorType: 'merchant', actorId, action: 'checkout.layout_saved', target: linkId });
+  return layout;
+}
+
+/** Primeiros nomes de compradores reais recentes, para a notificação de compra (nunca inventados). */
+export async function recentBuyers(linkId: string, limit = 8): Promise<{ name: string; at: string }[]> {
+  const rows = await db().all<{ customer_name: string; paid_at: string }>(
+    `SELECT customer_name, paid_at FROM payments WHERE payment_link_id = ? AND status = 'paid' AND paid_at >= ? ORDER BY paid_at DESC LIMIT ?`,
+    [linkId, new Date(Date.now() - 7 * 86_400_000).toISOString(), limit],
+  );
+  return rows.map((r) => ({ name: r.customer_name.trim().split(/\s+/)[0].slice(0, 20), at: r.paid_at }));
 }
