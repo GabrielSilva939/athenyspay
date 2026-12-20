@@ -60,3 +60,140 @@ export async function saveCheckoutSettings(
   );
   await audit({ merchantId, actorType: 'merchant', actorId, action: 'checkout.updated', target: linkId });
 }
+
+/* ------------------------------------------------------------------ */
+/* Recursos extras do checkout Athenys                                  */
+/* ------------------------------------------------------------------ */
+
+export type Testimonial = { name: string; text: string };
+
+export type CheckoutExtras = {
+  banner_url: string | null;
+  timer_minutes: number;
+  timer_text: string | null;
+  guarantee_days: number;
+  testimonials: Testimonial[];
+  show_sales_count: boolean;
+  require_phone: boolean;
+  require_document: boolean;
+};
+
+export const DEFAULT_EXTRAS: CheckoutExtras = {
+  banner_url: null,
+  timer_minutes: 0,
+  timer_text: null,
+  guarantee_days: 0,
+  testimonials: [],
+  show_sales_count: false,
+  require_phone: false,
+  require_document: false,
+};
+
+type ExtrasRow = {
+  link_id: string;
+  banner_url: string | null;
+  timer_minutes: number;
+  timer_text: string | null;
+  guarantee_days: number;
+  testimonials: string | null;
+  show_sales_count: number;
+  require_phone: number;
+  require_document: number;
+};
+
+function parseTestimonials(raw: string | null): Testimonial[] {
+  if (!raw) return [];
+  try {
+    const list = JSON.parse(raw);
+    return Array.isArray(list)
+      ? list.filter((t) => t && typeof t.name === 'string' && typeof t.text === 'string').slice(0, 3)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function getCheckoutExtras(linkId: string): Promise<CheckoutExtras> {
+  const r = await db().first<ExtrasRow>('SELECT * FROM checkout_extras WHERE link_id = ?', [linkId]);
+  if (!r) return { ...DEFAULT_EXTRAS };
+  return {
+    banner_url: r.banner_url,
+    timer_minutes: r.timer_minutes,
+    timer_text: r.timer_text,
+    guarantee_days: r.guarantee_days,
+    testimonials: parseTestimonials(r.testimonials),
+    show_sales_count: !!r.show_sales_count,
+    require_phone: !!r.require_phone,
+    require_document: !!r.require_document,
+  };
+}
+
+export type ExtrasInput = {
+  bannerUrl: string;
+  timerMinutes: string;
+  timerText: string;
+  guaranteeDays: string;
+  testimonials: Testimonial[];
+  showSalesCount: boolean;
+  requirePhone: boolean;
+  requireDocument: boolean;
+};
+
+export function cleanExtrasInput(input: ExtrasInput): CheckoutExtras {
+  let banner: string | null = null;
+  if (input.bannerUrl.trim()) {
+    try {
+      const u = new URL(input.bannerUrl.trim());
+      if (u.protocol !== 'https:') throw new Error();
+      banner = u.toString().slice(0, 500);
+    } catch {
+      throw new AppError('Banner: use um endereço de imagem começando com https://', 400, 'invalid_checkout');
+    }
+  }
+  const int = (v: string, max: number, label: string) => {
+    const t = v.trim();
+    if (!t) return 0;
+    if (!/^\d+$/.test(t) || Number(t) > max) throw new AppError(`${label}: informe um número de 0 a ${max}.`, 400, 'invalid_checkout');
+    return Number(t);
+  };
+  return {
+    banner_url: banner,
+    timer_minutes: int(input.timerMinutes, 120, 'Contador'),
+    timer_text: input.timerText.trim().slice(0, 80) || null,
+    guarantee_days: int(input.guaranteeDays, 90, 'Garantia'),
+    testimonials: input.testimonials
+      .map((t) => ({ name: t.name.trim().slice(0, 40), text: t.text.trim().slice(0, 240) }))
+      .filter((t) => t.name && t.text)
+      .slice(0, 3),
+    show_sales_count: input.showSalesCount,
+    require_phone: input.requirePhone,
+    require_document: input.requireDocument,
+  };
+}
+
+export async function saveCheckoutExtras(merchantId: string, linkId: string, input: ExtrasInput, actorId: string): Promise<void> {
+  const owned = await db().first<{ id: string }>('SELECT id FROM payment_links WHERE id = ? AND merchant_id = ?', [linkId, merchantId]);
+  if (!owned) throw new AppError('Link não encontrado.', 404, 'not_found');
+  const e = cleanExtrasInput(input);
+  await db().run(
+    `INSERT INTO checkout_extras (link_id, banner_url, timer_minutes, timer_text, guarantee_days, testimonials, show_sales_count, require_phone, require_document, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(link_id) DO UPDATE SET banner_url = excluded.banner_url, timer_minutes = excluded.timer_minutes,
+       timer_text = excluded.timer_text, guarantee_days = excluded.guarantee_days, testimonials = excluded.testimonials,
+       show_sales_count = excluded.show_sales_count, require_phone = excluded.require_phone,
+       require_document = excluded.require_document, updated_at = excluded.updated_at`,
+    [linkId, e.banner_url, e.timer_minutes, e.timer_text, e.guarantee_days, JSON.stringify(e.testimonials),
+      e.show_sales_count ? 1 : 0, e.require_phone ? 1 : 0, e.require_document ? 1 : 0, nowIso()],
+  );
+  await audit({ merchantId, actorType: 'merchant', actorId, action: 'checkout.extras_updated', target: linkId });
+}
+
+/** Vendas pagas do link nas últimas 24 horas (prova social real, nunca inventada). */
+export async function recentSalesCount(linkId: string): Promise<number> {
+  const since = new Date(Date.now() - 86_400_000).toISOString();
+  const r = await db().first<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM payments WHERE payment_link_id = ? AND status = 'paid' AND paid_at >= ?`,
+    [linkId, since],
+  );
+  return r?.n ?? 0;
+}

@@ -3,83 +3,81 @@ import type { CSSProperties } from 'react';
 import { db } from '@/lib/db';
 import { getActivePaymentLink } from '@/lib/domain/links';
 import { listOrderBumps } from '@/lib/domain/growth';
+import { getCheckoutExtras, getCheckoutSettings, recentSalesCount } from '@/lib/domain/checkout';
+import { getProductByLink, isSoldOut } from '@/lib/domain/products';
+import { getSettings } from '@/lib/domain/settings';
 import { PixelScripts, loadPixels } from '@/components/pixels';
-import { payLinkAction } from './actions';
-import { Flash } from '@/components/ui';
-import { formatBRL } from '@/lib/util';
+import { CheckoutForm, OfferTimer } from '@/components/checkout/checkout-form';
+import { payLinkAction, previewCouponAction } from './actions';
 import type { MerchantRow } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
-export const metadata = { robots: { index: false, follow: false } };
+export const metadata = { title: 'Checkout', robots: { index: false, follow: false } };
 
-export default async function PaymentLinkPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ erro?: string }>;
-}) {
+const DEFAULT_ACCENT = '#D9A84E';
+
+export default async function PaymentLinkPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const sp = await searchParams;
   const link = await getActivePaymentLink(id);
   if (!link) notFound();
-  const merchant = await db().first<MerchantRow>('SELECT * FROM merchants WHERE id = ?', [link.merchant_id]);
-  const brandColor = merchant?.brand_color ?? '#ff7a00';
+  const [merchant, custom, extras, bumps, pixels, product, settings] = await Promise.all([
+    db().first<MerchantRow>('SELECT * FROM merchants WHERE id = ?', [link.merchant_id]),
+    getCheckoutSettings(link.id),
+    getCheckoutExtras(link.id),
+    listOrderBumps(link.id),
+    loadPixels(link.merchant_id),
+    getProductByLink(link.id),
+    getSettings(),
+  ]);
+  if (product && !product.active) notFound();
+  const salesCount = extras.show_sales_count ? await recentSalesCount(link.id) : 0;
+
+  // Cor antiga padrão (laranja) dá lugar ao ouro Athenys; uma cor escolhida pelo lojista é mantida.
+  const merchantColor = merchant?.brand_color && merchant.brand_color !== '#ff7a00' ? merchant.brand_color : DEFAULT_ACCENT;
+  const accent = custom?.accent_color ?? merchantColor;
   const brandName = merchant?.brand_name ?? 'Loja';
-  const action = payLinkAction.bind(null, link.id);
-  const bumps = await listOrderBumps(link.id);
-  const pixels = await loadPixels(link.merchant_id);
 
   return (
-    <div className="public" style={{ '--orange': brandColor } as CSSProperties}>
-      <div className="public-card" style={{ maxWidth: 520 }}>
-        <div className="card" style={{ padding: 28 }}>
-          <div className="brand-head">
-            <div className="brand-mark" style={{ background: brandColor }}>
-              {merchant?.brand_logo_url ? <img src={merchant.brand_logo_url} alt="" /> : brandName.slice(0, 1).toUpperCase()}
-            </div>
-            <div>
-              <strong>{brandName}</strong>
-              <div className="small muted">Pagamento via Pix</div>
-            </div>
+    <div className="ck" style={{ '--ck-accent': accent, '--orange': accent } as CSSProperties}>
+      {extras.timer_minutes > 0 ? <OfferTimer linkId={link.id} minutes={extras.timer_minutes} text={extras.timer_text} /> : null}
+      <header className="ck-top">
+        <div className="ck-brand">
+          <div className="ck-logo" style={{ background: merchant?.brand_logo_url ? 'transparent' : accent }}>
+            {merchant?.brand_logo_url ? <img src={merchant.brand_logo_url} alt="" /> : brandName.slice(0, 1).toUpperCase()}
           </div>
-          <h1 style={{ fontSize: 22 }}>{link.name}</h1>
-          {link.description ? <p>{link.description}</p> : null}
-          <div className="amount-big" style={{ color: brandColor, marginBottom: 18 }}>{formatBRL(link.amount_cents)}</div>
-
-          <Flash erro={sp.erro} />
-          <form action={action}>
-            <label>
-              Nome completo
-              <input name="name" required minLength={2} maxLength={120} autoComplete="name" />
-            </label>
-            <label>
-              E-mail
-              <input name="email" type="email" required autoComplete="email" />
-            </label>
-            <label>
-              CPF (opcional)
-              <input name="document" inputMode="numeric" placeholder="Somente números" />
-            </label>
-            {bumps.map((b) => (
-              <label key={b.id} className="bump-option">
-                <input type="checkbox" name="bump" value={b.id} />
-                <span>
-                  <strong>{b.title}</strong> · <span style={{ color: brandColor }}>+{formatBRL(b.amount_cents)}</span>
-                  {b.description ? <span className="small muted" style={{ display: 'block' }}>{b.description}</span> : null}
-                </span>
-              </label>
-            ))}
-            <label>
-              Cupom de desconto (opcional)
-              <input name="coupon" maxLength={30} autoComplete="off" placeholder="CODIGO" style={{ textTransform: 'uppercase' }} />
-            </label>
-            <button className="btn-primary btn-block" type="submit" style={{ background: brandColor, borderColor: brandColor }}>
-              Gerar Pix de {formatBRL(link.amount_cents)}
-            </button>
-          </form>
+          <strong>{brandName}</strong>
         </div>
+        <span className="ck-secure">🔒 Ambiente seguro</span>
+      </header>
+
+      <div className="ck-wrap">
+        {extras.banner_url ? <img className="ck-banner" src={extras.banner_url} alt="" /> : null}
+        <CheckoutForm
+          linkId={link.id}
+          accent={accent}
+          title={custom?.headline || link.name}
+          description={product?.description ?? link.description}
+          message={custom?.message ?? null}
+          imageUrl={product?.image_url ?? null}
+          priceCents={link.amount_cents}
+          kind={product?.kind ?? null}
+          shippingCents={product?.shipping_cents ?? 0}
+          soldOut={product ? isSoldOut(product) : false}
+          stockLeft={product?.kind === 'physical' ? product.stock : null}
+          bumps={bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents }))}
+          guaranteeDays={extras.guarantee_days}
+          testimonials={extras.testimonials}
+          salesCount={salesCount || null}
+          requirePhone={extras.require_phone}
+          requireDocument={extras.require_document}
+          pixMinutes={settings.paymentTtlMinutes}
+          pay={payLinkAction.bind(null, link.id)}
+          previewCoupon={previewCouponAction.bind(null, link.id)}
+        />
+        <footer className="ck-foot">
+          Pagamento processado com segurança · Seus dados são usados apenas para esta compra.
+        </footer>
       </div>
       <PixelScripts pixels={pixels} />
     </div>

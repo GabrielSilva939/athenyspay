@@ -4,88 +4,126 @@ import type { CSSProperties } from 'react';
 import { db } from '@/lib/db';
 import { getCheckoutSettings } from '@/lib/domain/checkout';
 import { getPaymentPublic } from '@/lib/domain/payments';
+import { getProductByLink, getShipping } from '@/lib/domain/products';
 import { CopyButton, StatusPoller } from '@/components/client-ui';
+import { PixCountdown } from '@/components/checkout/checkout-form';
 import { PixelScripts, loadPixels } from '@/components/pixels';
 import { formatBRL, formatDateTime } from '@/lib/util';
 import type { MerchantRow } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
-export const metadata = { robots: { index: false, follow: false } };
+export const metadata = { title: 'Pagamento', robots: { index: false, follow: false } };
 
-const STATUS_TEXT: Record<string, { label: string; cls: string; help: string }> = {
-  pending: { label: 'Aguardando pagamento', cls: 'badge-warn', help: 'Escaneie o QR Code ou copie o código no app do seu banco.' },
-  paid: { label: 'Pagamento confirmado', cls: 'badge-success', help: 'Obrigado! Seu pagamento foi recebido.' },
-  expired: { label: 'Cobrança expirada', cls: 'badge-danger', help: 'Este código de pagamento venceu. Solicite um novo ao vendedor.' },
-  refunded: { label: 'Pagamento estornado', cls: 'badge-danger', help: 'Este pagamento foi devolvido ao comprador.' },
-};
+const DEFAULT_ACCENT = '#D9A84E';
 
 export default async function CheckoutPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const payment = await getPaymentPublic(id);
   if (!payment) notFound();
 
-  const merchant = await db().first<MerchantRow>('SELECT * FROM merchants WHERE id = ?', [payment.merchant_id]);
-  const custom = payment.payment_link_id ? await getCheckoutSettings(payment.payment_link_id) : null;
-  const brandColor = custom?.accent_color ?? merchant?.brand_color ?? '#ff7a00';
+  const [merchant, custom, product, shipping, pixels] = await Promise.all([
+    db().first<MerchantRow>('SELECT * FROM merchants WHERE id = ?', [payment.merchant_id]),
+    payment.payment_link_id ? getCheckoutSettings(payment.payment_link_id) : null,
+    payment.payment_link_id ? getProductByLink(payment.payment_link_id) : undefined,
+    getShipping(payment.id),
+    loadPixels(payment.merchant_id),
+  ]);
+  const merchantColor = merchant?.brand_color && merchant.brand_color !== '#ff7a00' ? merchant.brand_color : DEFAULT_ACCENT;
+  const accent = custom?.accent_color ?? merchantColor;
   const brandName = merchant?.brand_name ?? 'Loja';
-  const status = STATUS_TEXT[payment.status] ?? STATUS_TEXT.pending;
-  const pixels = await loadPixels(payment.merchant_id);
   const qr = payment.status === 'pending' ? await QRCode.toString(payment.pix_code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null;
+  const orderNo = payment.id.replace(/^pay_/, '').slice(0, 8).toUpperCase();
 
   return (
-    <div className="public" style={{ '--orange': brandColor } as CSSProperties}>
-      <div className="public-card">
-        <div className="card" style={{ padding: 28 }}>
-          <div className="spread" style={{ marginBottom: 18 }}>
-            <div className="brand-head" style={{ marginBottom: 0 }}>
-              <div className="brand-mark" style={{ background: brandColor }}>
-                {merchant?.brand_logo_url ? <img src={merchant.brand_logo_url} alt="" /> : brandName.slice(0, 1).toUpperCase()}
-              </div>
-              <div>
-                <strong>{brandName}</strong>
-                <div className="small muted">{payment.description ?? 'Pagamento'}</div>
-              </div>
-            </div>
-            <span className={`badge status-pill ${status.cls}`}>{status.label}</span>
+    <div className="ck" style={{ '--ck-accent': accent, '--orange': accent } as CSSProperties}>
+      <header className="ck-top">
+        <div className="ck-brand">
+          <div className="ck-logo" style={{ background: merchant?.brand_logo_url ? 'transparent' : accent }}>
+            {merchant?.brand_logo_url ? <img src={merchant.brand_logo_url} alt="" /> : brandName.slice(0, 1).toUpperCase()}
           </div>
-
-          {custom?.headline ? <h1 style={{ fontSize: 22, margin: '0 0 6px' }}>{custom.headline}</h1> : null}
-          <div className="amount-big" style={{ color: brandColor }}>{formatBRL(payment.amount_cents)}</div>
-          <p>{status.help}</p>
-          {custom?.message && payment.status === 'pending' ? <p className="small muted">{custom.message}</p> : null}
-
-          {qr ? (
-            <div className="pix-box" style={{ marginTop: 18 }}>
-              <div className="qr" dangerouslySetInnerHTML={{ __html: qr }} aria-label="QR Code Pix" />
-              <div>
-                <div className="small muted" style={{ marginBottom: 6 }}>Pix copia e cola</div>
-                <div className="code">{payment.pix_code}</div>
-                <div className="row" style={{ marginTop: 12 }}>
-                  <CopyButton text={payment.pix_code} label="Copiar código Pix" className="btn btn-primary" />
-                </div>
-                <p className="small" style={{ marginTop: 12 }}>
-                  Válido até {formatDateTime(payment.expires_at)}.
-                </p>
-                <StatusPoller active />
-              </div>
-            </div>
-          ) : null}
-
-          {payment.status === 'paid' ? (
-            <div className="alert-ok" style={{ marginTop: 18 }}>
-              Pago em {formatDateTime(payment.paid_at)}.
-              {custom?.success_message ? <div style={{ marginTop: 6 }}>{custom.success_message}</div> : null}
-            </div>
-          ) : null}
-
-          <hr />
-          <div className="small muted">
-            Comprador: {payment.customer_name}
-            {payment.customer_email ? ` · ${payment.customer_email}` : ''}
-          </div>
+          <strong>{brandName}</strong>
         </div>
-        <p className="small center" style={{ marginTop: 14 }}>Pagamento processado com segurança via Pix.</p>
+        <span className="ck-secure">Pedido #{orderNo}</span>
+      </header>
+
+      <div className="ck-wrap ck-narrow">
+        {payment.status === 'pending' && qr ? (
+          <section className="ck-card ck-pix">
+            <div className="ck-pix-head">
+              <div>
+                <div className="ck-kicker">Falta pouco</div>
+                <h1 className="ck-title">Pague com Pix para concluir</h1>
+              </div>
+              <div className="ck-pix-timer">
+                <small>Expira em</small>
+                <PixCountdown expiresAt={payment.expires_at} />
+              </div>
+            </div>
+            <div className="ck-pix-amount">{formatBRL(payment.amount_cents)}</div>
+            <div className="ck-pix-body">
+              <div className="ck-qr" dangerouslySetInnerHTML={{ __html: qr }} aria-label="QR Code Pix" />
+              <ol className="ck-howto">
+                <li>Abra o app do seu banco e escolha <b>Pix</b>.</li>
+                <li>Escaneie o QR Code ou use o <b>Pix copia e cola</b>.</li>
+                <li>Confirme o pagamento. Esta tela atualiza sozinha.</li>
+              </ol>
+            </div>
+            <div className="ck-code">
+              <code>{payment.pix_code}</code>
+            </div>
+            <CopyButton text={payment.pix_code} label="Copiar código Pix" className="ck-submit" />
+            {custom?.message ? <p className="ck-desc ck-note" style={{ marginTop: 14 }}>{custom.message}</p> : null}
+            <div className="ck-waiting"><span className="ck-dot" aria-hidden="true" /> Aguardando pagamento <StatusPoller active intervalMs={4000} /></div>
+          </section>
+        ) : null}
+
+        {payment.status === 'paid' ? (
+          <section className="ck-card ck-success">
+            <div className="ck-check" aria-hidden="true">✓</div>
+            <h1 className="ck-title">Pagamento confirmado!</h1>
+            <p>{custom?.success_message || `Obrigado, ${payment.customer_name.split(' ')[0]}. Recebemos ${formatBRL(payment.amount_cents)} em ${formatDateTime(payment.paid_at)}.`}</p>
+
+            {product?.kind === 'digital' && product.access_url ? (
+              <div className="ck-access">
+                <strong>Seu acesso está liberado</strong>
+                {product.access_note ? <p>{product.access_note}</p> : null}
+                <a className="ck-submit" href={product.access_url} target="_blank" rel="noopener noreferrer">Acessar {product.name}</a>
+              </div>
+            ) : null}
+
+            {shipping ? (
+              <div className="ck-access">
+                <strong>{shipping.status === 'pending' ? 'Seu pedido está sendo preparado' : 'Seu pedido foi enviado'}</strong>
+                <p>
+                  Entrega em {shipping.street}, {shipping.number}{shipping.complement ? ` (${shipping.complement})` : ''}, {shipping.district}, {shipping.city}/{shipping.state}.
+                </p>
+                {shipping.tracking_code ? <p>Código de rastreio: <b className="mono">{shipping.tracking_code}</b></p> : null}
+              </div>
+            ) : null}
+
+          </section>
+        ) : null}
+
+        {payment.status === 'expired' || payment.status === 'refunded' ? (
+          <section className="ck-card ck-success">
+            <div className="ck-check ck-check-off" aria-hidden="true">!</div>
+            <h1 className="ck-title">{payment.status === 'expired' ? 'Este Pix expirou' : 'Pagamento estornado'}</h1>
+            <p>{payment.status === 'expired' ? 'O código venceu antes do pagamento.' : 'O valor foi devolvido ao comprador.'}</p>
+            {payment.status === 'expired' && payment.payment_link_id ? (
+              <a className="ck-submit" href={`/l/${payment.payment_link_id}`}>Gerar um novo Pix</a>
+            ) : null}
+          </section>
+        ) : null}
+
+        <div className="ck-card ck-order">
+          <div className="ck-kicker">Resumo</div>
+          <dl className="ck-lines">
+            <div><dt>{payment.description ?? 'Pedido'}</dt><dd>{formatBRL(payment.amount_cents)}</dd></div>
+            <div><dt>Comprador</dt><dd style={{ fontFamily: "inherit" }}>{payment.customer_name}</dd></div>
+          </dl>
+        </div>
+        <footer className="ck-foot">Pagamento processado com segurança via Pix.</footer>
       </div>
       <PixelScripts
         pixels={pixels}

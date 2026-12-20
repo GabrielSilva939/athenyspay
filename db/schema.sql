@@ -364,3 +364,59 @@ CREATE TABLE IF NOT EXISTS password_resets (
   used_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id, created_at);
+
+-- Produtos (físico ou digital). Cada produto tem um link de pagamento próprio: o checkout do Athenys.
+CREATE TABLE IF NOT EXISTS products (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  link_id TEXT NOT NULL UNIQUE REFERENCES payment_links(id),
+  kind TEXT NOT NULL CHECK (kind IN ('digital', 'physical')),
+  name TEXT NOT NULL,
+  description TEXT,
+  price_cents INTEGER NOT NULL CHECK (price_cents > 0),
+  image_url TEXT,
+  access_url TEXT,
+  access_note TEXT,
+  sku TEXT,
+  stock INTEGER,
+  shipping_cents INTEGER NOT NULL DEFAULT 0,
+  weight_grams INTEGER,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_products_merchant ON products(merchant_id, created_at);
+
+-- Entrega de pedidos de produtos físicos.
+CREATE TABLE IF NOT EXISTS order_shipping (
+  payment_id TEXT PRIMARY KEY REFERENCES payments(id),
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  product_id TEXT NOT NULL REFERENCES products(id),
+  phone TEXT,
+  zip TEXT NOT NULL,
+  street TEXT NOT NULL,
+  number TEXT NOT NULL,
+  complement TEXT,
+  district TEXT NOT NULL,
+  city TEXT NOT NULL,
+  state TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'shipped', 'delivered')),
+  tracking_code TEXT,
+  shipped_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_order_shipping_merchant ON order_shipping(merchant_id, created_at);
+
+-- Recursos extras do checkout Athenys por link: banner, contador de oferta, garantia, depoimentos e prova social.
+CREATE TABLE IF NOT EXISTS checkout_extras (
+  link_id TEXT PRIMARY KEY REFERENCES payment_links(id),
+  banner_url TEXT,
+  timer_minutes INTEGER NOT NULL DEFAULT 0,
+  timer_text TEXT,
+  guarantee_days INTEGER NOT NULL DEFAULT 0,
+  testimonials TEXT,
+  show_sales_count INTEGER NOT NULL DEFAULT 0,
+  require_phone INTEGER NOT NULL DEFAULT 0,
+  require_document INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
