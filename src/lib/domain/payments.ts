@@ -9,6 +9,7 @@ import { addLedgerEntry, getBalanceCents } from './ledger';
 import { resolveTerms } from './terms';
 import { getSettings } from './settings';
 import { emitEvent } from './webhooks';
+import { sendPurchaseToMeta } from './tracking';
 import { notifyMerchantUsers, pushMessages } from './push';
 import { queueCustomerNotification } from './notifications';
 import { assertApproved } from './users';
@@ -251,6 +252,7 @@ export async function markPaid(paymentId: string, source: 'simulation' | 'provid
     details: { source },
   });
   await emitEvent(p.merchant_id, 'payment.paid', serializePayment(updated), p.id);
+  await sendPurchaseToMeta(p.id);
   await notifyMerchantUsers(p.merchant_id, pushMessages.paymentApproved(updated));
   await notifyCustomer(p.merchant_id, updated, 'payment_paid');
   return true;

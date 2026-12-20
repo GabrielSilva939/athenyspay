@@ -1,6 +1,8 @@
 'use server';
 
 import { redirect } from 'next/navigation';
+import { headers } from 'next/headers';
+import { savePaymentTracking, trackingFromForm } from '@/lib/domain/tracking';
 import { db } from '@/lib/db';
 import { getActivePaymentLink } from '@/lib/domain/links';
 import { createPayment } from '@/lib/domain/payments';
@@ -103,6 +105,14 @@ export async function payLinkAction(linkId: string, formData: FormData): Promise
     }
     if (shippingCents) metadata.shipping_cents = String(shippingCents);
     if (phone) metadata.phone = phone;
+    const tracking = trackingFromForm(formData);
+    for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'src', 'sck'] as const) {
+      const v = tracking[k];
+      if (v) metadata[k] = v;
+    }
+    const h = await headers();
+    tracking.clientIp = (h.get('x-forwarded-for') ?? h.get('x-real-ip') ?? '').split(',')[0].trim() || null;
+    tracking.userAgent = h.get('user-agent');
 
     try {
       const { payment } = await createPayment(merchant as MerchantRow, {
@@ -117,6 +127,7 @@ export async function payLinkAction(linkId: string, formData: FormData): Promise
       });
       paymentId = payment.id;
       if (shipping && product) await saveShipping(payment.id, product, shipping);
+      await savePaymentTracking(payment.id, link.merchant_id, tracking);
     } catch (err) {
       if (couponId) await db().run('UPDATE coupons SET uses = uses - 1 WHERE id = ? AND uses > 0', [couponId]);
       throw err;

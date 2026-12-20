@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { AddressFields } from '@/components/address-fields';
+import { TrackingFields } from './tracking-fields';
 
 export type CheckoutBump = { id: string; title: string; description: string | null; amountCents: number };
 export type CheckoutTestimonial = { name: string; text: string };
@@ -230,6 +231,7 @@ export function CheckoutForm(props: CheckoutProps) {
       </aside>
 
       <form className="ck-main" onSubmit={submit} noValidate={false}>
+        <TrackingFields linkId={props.linkId} />
         <ol className="ck-steps" aria-label="Etapas">
           {steps.map((s, i) => (
             <li key={s}><span>{i + 1}</span>{s}</li>
