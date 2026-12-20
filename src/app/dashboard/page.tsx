@@ -5,6 +5,7 @@ import { getAvailableBalanceCents, pendingIncomingCents } from '@/lib/domain/led
 import { isDemoEmail } from '@/lib/demo';
 import { Bars, Empty, Kpi, Money, PageHead, PaymentBadge } from '@/components/ui';
 import { formatDateTime, formatBRL } from '@/lib/util';
+import { PlaquesBelt } from '@/components/plaques-belt';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,14 +31,7 @@ export default async function DashboardHome() {
         }
       />
 
-      <div className="ath-banner">
-        <img src="/img/conquistas-banner.webp" width={1600} height={583} alt="As seis placas de conquista Athenys, de Hermes (R$ 10 mil) a Zeus (R$ 10 milhões), num palco iluminado." />
-        <div className="txt">
-          <small>Conquistas Athenys</small>
-          <b>Cada meta, uma placa.</b>
-          <span>De Hermes, nos R$ 10 mil, a Zeus, nos R$ 10 milhões em faturamento.</span>
-        </div>
-      </div>
+      <PlaquesBelt paidCents={stats.paidCents} />
 
       <div className="grid grid-4">
         <Kpi label="Recebido (pago)" value={formatBRL(stats.paidCents)} sub={`${stats.paidCount} cobranças pagas`} />

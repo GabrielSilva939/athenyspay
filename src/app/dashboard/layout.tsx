@@ -9,7 +9,9 @@ import { MerchantBadge } from '@/components/ui';
 import { SideNav, type NavGroup } from '@/components/side-nav';
 import { DemoPopup } from '@/components/demo-popup';
 import { isDemoEmail } from '@/lib/demo';
-import { autoSubmitIfComplete } from '@/lib/domain/profile';
+import { autoSubmitIfComplete, cadastroProgress, getProfile, type ProfileRow } from '@/lib/domain/profile';
+import { getKycItems } from '@/lib/domain/kyc';
+import { AccountTrack } from '@/components/account-track';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,24 +53,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const merchant = sentNow ? { ...loaded, status: 'under_review' as const } : loaded;
 
   const notice =
-    merchant.status === 'approved' ? null : merchant.status === 'under_review' ? (
-      <div className="notice">
-        <strong>Cadastro em análise.</strong> Sua conta será liberada para cobranças e saques assim que a equipe aprovar.
-      </div>
-    ) : merchant.status === 'rejected' ? (
-      <div className="notice">
-        <strong>Cadastro rejeitado.</strong> {merchant.status_reason ?? 'Revise os dados e envie novamente.'}{' '}
-        <Link href="/dashboard/cadastro">Corrigir cadastro</Link>
-      </div>
-    ) : merchant.status === 'suspended' ? (
-      <div className="notice">
-        <strong>Conta suspensa.</strong> {merchant.status_reason ?? 'Entre em contato com o suporte.'}
-      </div>
-    ) : (
-      <div className="notice">
-        <strong>Cadastro incompleto.</strong> Preencha os dados e envie os documentos em <Link href="/dashboard/cadastro">Minha conta</Link>.
-        O cadastro vai para análise assim que estiver completo, e cobranças e saques são liberados após a aprovação.
-      </div>
+    merchant.status === 'approved' ? null : (
+      <AccountTrack
+        status={merchant.status}
+        reason={merchant.status_reason}
+        steps={cadastroProgress(merchant, (await getProfile(merchant.id)) as ProfileRow | null, await getKycItems(merchant))}
+      />
     );
 
   return (
