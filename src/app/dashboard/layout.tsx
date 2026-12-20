@@ -9,9 +9,7 @@ import { MerchantBadge } from '@/components/ui';
 import { SideNav, type NavGroup } from '@/components/side-nav';
 import { DemoPopup } from '@/components/demo-popup';
 import { isDemoEmail } from '@/lib/demo';
-import { autoSubmitIfComplete, cadastroProgress, getProfile, type ProfileRow } from '@/lib/domain/profile';
-import { getKycItems } from '@/lib/domain/kyc';
-import { AccountTrack } from '@/components/account-track';
+import { autoSubmitIfComplete } from '@/lib/domain/profile';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,15 +50,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const sentNow = await autoSubmitIfComplete(loaded.id, ['incomplete']).catch(() => false);
   const merchant = sentNow ? { ...loaded, status: 'under_review' as const } : loaded;
 
-  const notice =
-    merchant.status === 'approved' ? null : (
-      <AccountTrack
-        status={merchant.status}
-        reason={merchant.status_reason}
-        steps={cadastroProgress(merchant, (await getProfile(merchant.id)) as ProfileRow | null, await getKycItems(merchant))}
-      />
-    );
-
   return (
     <AppShell
       sidebar={
@@ -98,12 +87,16 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <div className="row">
             <span className="muted small">Status:</span>
             <MerchantBadge status={merchant.status} seller />
+            {merchant.status === 'incomplete' || merchant.status === 'rejected' ? (
+              <Link href="/dashboard/cadastro" className="small topbar-link">
+                {merchant.status === 'rejected' ? 'Corrigir cadastro' : 'Continuar cadastro'}
+              </Link>
+            ) : null}
           </div>
           <ThemeToggle />
         </header>
         <main className="content">
           <DashboardEntrance />
-          {notice}
           {children}
           {isDemoEmail(user.email) ? <DemoPopup /> : null}
         </main>
