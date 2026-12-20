@@ -5,7 +5,7 @@ import { audit } from './audit';
 import { emitEvent } from './webhooks';
 import { notifyMerchantUsers, pushMessages } from './push';
 import type { MerchantRow, WithdrawalRow } from '../types';
-import { assertApproved } from './users';
+import { assertFullyApproved } from './users';
 import { WITHDRAWAL_FEE_CENTS, WITHDRAWAL_MIN_CENTS } from '../pricing';
 import { formatBRL } from '../util';
 
@@ -64,7 +64,7 @@ export async function listLedger(merchantId: string, limit = 50) {
 }
 
 export async function requestWithdrawal(merchant: MerchantRow, amountCents: number, pixKey: string) {
-  assertApproved(merchant);
+  assertFullyApproved(merchant);
   const provider = getPixProvider();
   if (provider && !provider.capabilities.payout) {
     throw new AppError('Saques ainda indisponíveis: aguardando a integração de saque com o parceiro.', 503, 'provider_unavailable');

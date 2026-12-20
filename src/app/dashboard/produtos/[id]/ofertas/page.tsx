@@ -4,6 +4,7 @@ import { Flash, Money } from '@/components/ui';
 import { appUrl } from '@/lib/util';
 import { createOfferAction, toggleOfferAction } from '../../shell-actions';
 import { loadProduct } from '../load';
+import { canOperate } from '@/lib/domain/users';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Ofertas' };
@@ -33,7 +34,7 @@ export default async function OffersPage({ params, searchParams }: { params: Pro
           <input type="hidden" name="back" value={`${base}/ofertas`} />
           <label>Nome da oferta<input name="name" required minLength={2} maxLength={100} placeholder="Oferta de lançamento" /></label>
           <label>Valor (R$)<input name="price" required inputMode="decimal" placeholder="97,00" /></label>
-          <button className="btn-primary" type="submit" disabled={merchant.status !== 'approved'} style={{ marginBottom: 14 }}>Adicionar oferta</button>
+          <button className="btn-primary" type="submit" disabled={!canOperate(merchant)} style={{ marginBottom: 14 }}>Adicionar oferta</button>
         </form>
         <table className="pd-table">
           <thead><tr><th>Nome</th><th>Valor</th><th>Status</th><th>Link</th><th /></tr></thead>

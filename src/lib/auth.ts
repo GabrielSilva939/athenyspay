@@ -8,6 +8,7 @@ import { audit } from './domain/audit';
 import type { ApiKeyRow, MerchantRow, Role } from './types';
 import { hasPermission, isMemberRole, type Permission, type TeamRole } from './permissions';
 import { listMerchantAccess, type MerchantAccess } from './domain/team';
+import { canOperate } from './domain/users';
 
 export const SESSION_COOKIE = 'cp_session';
 const SESSION_DAYS = 7;
@@ -174,7 +175,7 @@ const KEY_PATTERN = /^Bearer\s+(sk_test_[A-Za-z0-9_-]{20,})$/;
 
 export async function createApiKey(merchantId: string, label: string, actorId: string) {
   const merchant = await db().first<{ status: string }>('SELECT status FROM merchants WHERE id = ?', [merchantId]);
-  if (merchant?.status !== 'approved') {
+  if (!canOperate(merchant)) {
     throw new AppError('Seu cadastro precisa estar aprovado para criar chaves de API.', 403, 'merchant_not_approved');
   }
   const cleanLabel = label.trim().slice(0, 60) || 'Chave padrão';

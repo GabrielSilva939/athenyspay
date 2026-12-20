@@ -10,6 +10,7 @@ import { CopyButton } from '@/components/client-ui';
 import { Flash, Money, PageHead } from '@/components/ui';
 import { appUrl } from '@/lib/util';
 import type { PaymentLinkRow } from '@/lib/types';
+import { canOperate } from '@/lib/domain/users';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Editar checkout' };
@@ -33,7 +34,7 @@ export default async function CheckoutEditorPage({
     getProductByLink(link.id),
   ]);
   const url = `${appUrl()}/l/${link.id}`;
-  const approved = merchant.status === 'approved';
+  const approved = canOperate(merchant);
   const t = [0, 1, 2].map((i) => extras.testimonials[i] ?? { name: '', text: '' });
 
   return (

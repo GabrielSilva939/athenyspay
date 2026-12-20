@@ -5,6 +5,7 @@ import { CopyButton } from '@/components/client-ui';
 import { Empty, Flash, Kpi, Money, PageHead } from '@/components/ui';
 import { appUrl, formatBRL, formatDateTime } from '@/lib/util';
 import { recoverPaymentAction } from './actions';
+import { canOperate } from '@/lib/domain/users';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,7 +94,7 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
                       {!p.recovered_payment_id ? (
                         <form action={recoverPaymentAction}>
                           <input type="hidden" name="id" value={p.id} />
-                          <button className="btn-sm btn-primary" type="submit" disabled={merchant.status !== 'approved'}>
+                          <button className="btn-sm btn-primary" type="submit" disabled={!canOperate(merchant)}>
                             Gerar novo Pix
                           </button>
                         </form>

@@ -9,6 +9,7 @@ import { PlaquesBelt } from '@/components/plaques-belt';
 import { AccountTrack } from '@/components/account-track';
 import { cadastroProgress, getProfile, type ProfileRow } from '@/lib/domain/profile';
 import { getKycItems } from '@/lib/domain/kyc';
+import { approvalRequired } from '@/lib/domain/users';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +30,11 @@ export default async function DashboardHome() {
 
   return (
     <div className="home">
+      {steps && !approvalRequired() && merchant.status !== 'rejected' && merchant.status !== 'suspended' ? (
+        <div className="notice" style={{ marginBottom: 14 }}>
+          <strong>Modo de teste:</strong> produtos, checkouts e cobranças estão liberados sem envio de documentos. Saques continuam exigindo o cadastro aprovado.
+        </div>
+      ) : null}
       {steps ? <AccountTrack status={merchant.status} reason={merchant.status_reason} steps={steps} /> : null}
       <PageHead
         title="Visão geral"

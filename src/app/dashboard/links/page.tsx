@@ -7,6 +7,7 @@ import { createLinkAction, toggleLinkAction } from '../actions';
 import { Empty, Flash, Money, PageHead } from '@/components/ui';
 import { CopyButton } from '@/components/client-ui';
 import { appUrl, formatDateTime } from '@/lib/util';
+import { canOperate } from '@/lib/domain/users';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,10 +40,10 @@ export default async function LinksPage({ searchParams }: { searchParams: Promis
               Preço (R$)
               <input name="amount" required inputMode="decimal" placeholder="297,00" />
             </label>
-            <button className="btn-primary" type="submit" disabled={merchant.status !== 'approved'}>
+            <button className="btn-primary" type="submit" disabled={!canOperate(merchant)}>
               Criar link
             </button>
-            {merchant.status !== 'approved' ? <p className="small" style={{ marginTop: 10 }}>Disponível após a aprovação do cadastro.</p> : null}
+            {!canOperate(merchant) ? <p className="small" style={{ marginTop: 10 }}>Disponível após a aprovação do cadastro.</p> : null}
           </form>
         </div>
 

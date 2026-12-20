@@ -3,6 +3,7 @@ import { listCoupons } from '@/lib/domain/growth';
 import { createCouponAction, toggleCouponAction } from '../growth-actions';
 import { Empty, Flash, PageHead } from '@/components/ui';
 import { formatBRL, formatDateTime } from '@/lib/util';
+import { canOperate } from '@/lib/domain/users';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,10 +49,10 @@ export default async function CuponsPage({ searchParams }: { searchParams: Promi
                 <input name="expiresAt" type="date" />
               </label>
             </div>
-            <button className="btn-primary" type="submit" disabled={merchant.status !== 'approved'}>
+            <button className="btn-primary" type="submit" disabled={!canOperate(merchant)}>
               Criar cupom
             </button>
-            {merchant.status !== 'approved' ? <p className="small">Disponível após a aprovação do cadastro.</p> : null}
+            {!canOperate(merchant) ? <p className="small">Disponível após a aprovação do cadastro.</p> : null}
           </form>
         </div>
 

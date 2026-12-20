@@ -2,13 +2,14 @@ import Link from 'next/link';
 import { requireMerchant } from '@/lib/auth';
 import { createChargeAction } from '../../actions';
 import { Flash, PageHead } from '@/components/ui';
+import { canOperate } from '@/lib/domain/users';
 
 export const dynamic = 'force-dynamic';
 
 export default async function NewChargePage({ searchParams }: { searchParams: Promise<{ erro?: string }> }) {
   const { merchant } = await requireMerchant();
   const sp = await searchParams;
-  const approved = merchant.status === 'approved';
+  const approved = canOperate(merchant);
 
   return (
     <>

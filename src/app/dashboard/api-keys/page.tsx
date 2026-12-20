@@ -4,6 +4,7 @@ import { createApiKeyAction, revokeApiKeyAction } from '../actions';
 import { CopyButton } from '@/components/client-ui';
 import { Empty, Flash, PageHead } from '@/components/ui';
 import { formatDateTime } from '@/lib/util';
+import { canOperate } from '@/lib/domain/users';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,9 +39,9 @@ export default async function ApiKeysPage({ searchParams }: { searchParams: Prom
               Nome de referência
               <input name="label" maxLength={60} placeholder="Loja online — produção" />
             </label>
-            <button className="btn-primary" type="submit" disabled={merchant.status !== 'approved'}>Gerar chave secreta</button>
+            <button className="btn-primary" type="submit" disabled={!canOperate(merchant)}>Gerar chave secreta</button>
           </form>
-          {merchant.status !== 'approved' ? <p className="small muted" style={{ marginTop: 10 }}>Disponível após a aprovação do cadastro.</p> : null}
+          {!canOperate(merchant) ? <p className="small muted" style={{ marginTop: 10 }}>Disponível após a aprovação do cadastro.</p> : null}
         </div>
 
         <div className="card">
