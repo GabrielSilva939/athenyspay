@@ -25,6 +25,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               Senha
               <input name="password" type="password" required autoComplete="current-password" />
             </label>
+            <p className="small" style={{ margin: '-6px 0 14px', textAlign: 'right' }}>
+              <Link href="/esqueci-senha">Esqueci a senha</Link>
+            </p>
             <button className="btn-primary btn-block" type="submit">
               Entrar
             </button>

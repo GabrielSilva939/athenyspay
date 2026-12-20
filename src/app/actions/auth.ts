@@ -74,3 +74,30 @@ export async function logoutAction() {
   await destroySession();
   redirect('/login');
 }
+
+export async function forgotPasswordAction(formData: FormData) {
+  const { emailProviderStatus } = await import('@/lib/email');
+  if (!emailProviderStatus().configured) {
+    redirect('/esqueci-senha?erro=' + encodeURIComponent('O envio de e-mails ainda não está configurado. Fale com o suporte.'));
+  }
+  let erro = '';
+  try {
+    const { requestPasswordReset } = await import('@/lib/domain/password-reset');
+    await requestPasswordReset(str(formData, 'email'));
+  } catch (err) {
+    erro = errorMessage(err);
+  }
+  redirect(erro ? `/esqueci-senha?erro=${encodeURIComponent(erro)}` : '/esqueci-senha?enviado=1');
+}
+
+export async function resetPasswordAction(formData: FormData) {
+  const token = str(formData, 't');
+  let role: 'admin' | 'merchant';
+  try {
+    const { resetPassword } = await import('@/lib/domain/password-reset');
+    role = await resetPassword(token, str(formData, 'password'), str(formData, 'password_confirm'));
+  } catch (err) {
+    redirect(`/redefinir-senha?t=${encodeURIComponent(token)}&erro=${encodeURIComponent(errorMessage(err))}`);
+  }
+  redirect((role === 'admin' ? '/admin/entrar' : '/login') + '?ok=' + encodeURIComponent('Senha nova criada. Entre com ela.'));
+}
