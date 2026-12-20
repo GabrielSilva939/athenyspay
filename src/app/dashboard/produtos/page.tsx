@@ -1,131 +1,104 @@
 import Link from 'next/link';
 import { requireMerchant } from '@/lib/auth';
-import { listPaidShippingOrders, listProducts, PRODUCT_KIND_LABELS, isSoldOut } from '@/lib/domain/products';
-import { createProductAction, markShippedAction, toggleProductAction, updateProductAction } from './actions';
-import { ProductForm } from '@/components/product-form';
-import { CopyButton } from '@/components/client-ui';
-import { Empty, Flash, Money, PageHead } from '@/components/ui';
-import { appUrl, formatDateTime } from '@/lib/util';
+import { db } from '@/lib/db';
+import { isSoldOut, type ProductRow } from '@/lib/domain/products';
+import { Flash, Money, PageHead } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Produtos' };
 
-const cents = (v: number) => (v / 100).toFixed(2).replace('.', ',');
+type Row = ProductRow & { internal_name: string | null; delivery: string | null; sales: number };
 
-export default async function ProductsPage({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
+export default async function ProductsPage({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string; q?: string; status?: string; ordem?: string }> }) {
   const { merchant } = await requireMerchant();
   const sp = await searchParams;
-  const [products, orders] = await Promise.all([listProducts(merchant.id), listPaidShippingOrders(merchant.id)]);
-  const base = appUrl();
-  const approved = merchant.status === 'approved';
-  const toShip = orders.filter((o) => o.status === 'pending');
+  const status = sp.status === 'pausado' ? 'pausado' : sp.status === 'todos' ? 'todos' : 'ativo';
+  const ordem = sp.ordem === 'recentes' ? 'recentes' : sp.ordem === 'preco' ? 'preco' : 'vendidos';
+  const q = (sp.q ?? '').trim().slice(0, 60);
+
+  const order = ordem === 'recentes' ? 'p.created_at DESC' : ordem === 'preco' ? 'p.price_cents DESC' : 'sales DESC, p.created_at DESC';
+  const rows = await db().all<Row>(
+    `SELECT p.*, s.internal_name, s.delivery,
+            (SELECT COUNT(*) FROM payments pay WHERE pay.status = 'paid' AND (pay.payment_link_id = p.link_id
+              OR pay.payment_link_id IN (SELECT link_id FROM product_offers WHERE product_id = p.id))) AS sales
+       FROM products p LEFT JOIN product_settings s ON s.product_id = p.id
+      WHERE p.merchant_id = ?
+        ${status === 'ativo' ? 'AND p.active = 1' : status === 'pausado' ? 'AND p.active = 0' : ''}
+        ${q ? "AND (p.name LIKE ? OR IFNULL(s.internal_name, '') LIKE ?)" : ''}
+      ORDER BY ${order}`,
+    q ? [merchant.id, `%${q}%`, `%${q}%`] : [merchant.id],
+  );
+  const toShip = await db().first<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM order_shipping s JOIN payments p ON p.id = s.payment_id WHERE s.merchant_id = ? AND s.status = 'pending' AND p.status = 'paid'`,
+    [merchant.id],
+  );
 
   return (
     <>
       <PageHead
         title="Produtos"
-        description="Cadastre produtos físicos ou digitais. Cada produto ganha um checkout próprio, pronto para divulgar."
+        description="Cada produto tem checkout próprio, ofertas, order bump e upsell."
+        actions={
+          <div className="row">
+            <Link className="btn" href="/dashboard/produtos/pedidos">Pedidos para enviar{toShip?.n ? <span className="badge badge-warn" style={{ marginLeft: 6 }}>{toShip.n}</span> : null}</Link>
+            <Link className="btn btn-primary" href="/dashboard/produtos/novo">Adicionar produto</Link>
+          </div>
+        }
       />
       <Flash ok={sp.ok} erro={sp.erro} />
 
-      <div className="grid grid-2">
-        <div className="card">
-          <h2>Novo produto</h2>
-          <ProductForm action={createProductAction} submitLabel="Criar produto e checkout" disabled={!approved} />
-          {!approved ? <p className="small" style={{ marginTop: 10 }}>Disponível após a aprovação do cadastro.</p> : null}
-        </div>
+      <form className="pl-filters" method="get">
+        <input name="q" defaultValue={q} placeholder="Pesquisar" aria-label="Pesquisar produtos" />
+        <label>Ordenar por
+          <select name="ordem" defaultValue={ordem}>
+            <option value="vendidos">Mais vendidos</option>
+            <option value="recentes">Mais recentes</option>
+            <option value="preco">Maior preço</option>
+          </select>
+        </label>
+        <label>Status
+          <select name="status" defaultValue={status}>
+            <option value="ativo">Ativo</option>
+            <option value="pausado">Pausado</option>
+            <option value="todos">Todos</option>
+          </select>
+        </label>
+        <button className="btn" type="submit">Filtrar</button>
+      </form>
 
-        <div className="card">
-          <h2>Seus produtos</h2>
-          {products.length === 0 ? (
-            <Empty>Nenhum produto ainda. Crie o primeiro ao lado.</Empty>
-          ) : (
-            products.map((p) => {
-              const url = `${base}/l/${p.link_id}`;
-              return (
-                <div className="list-item product-item" key={p.id}>
-                  {p.image_url ? <img src={p.image_url} alt="" className="product-thumb" /> : <div className="product-thumb product-thumb-empty" aria-hidden="true">{p.name.slice(0, 1).toUpperCase()}</div>}
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <strong>{p.name}</strong>{' '}
-                    <span className="badge">{PRODUCT_KIND_LABELS[p.kind]}</span>{' '}
-                    {!p.active ? <span className="badge">Pausado</span> : null}
-                    {isSoldOut(p) ? <span className="badge badge-danger">Esgotado</span> : null}
-                    <div className="small muted">
-                      <Money cents={p.price_cents} />
-                      {p.kind === 'physical' ? <> · frete {p.shipping_cents ? <Money cents={p.shipping_cents} /> : 'grátis'} · estoque {p.stock ?? 'ilimitado'}</> : null}
-                      {p.kind === 'digital' && !p.access_url ? <> · <span style={{ color: 'var(--warn)' }}>sem link de acesso</span></> : null}
-                    </div>
-                    <div className="row" style={{ marginTop: 8 }}>
-                      <Link className="btn btn-sm btn-primary" href={`/dashboard/checkout/${p.link_id}`}>Editar checkout</Link>
-                      <CopyButton text={url} label="Copiar link do checkout" />
-                      <a className="btn btn-sm" href={`/l/${p.link_id}`} target="_blank" rel="noreferrer">Ver checkout</a>
-                      <form action={toggleProductAction}>
-                        <input type="hidden" name="id" value={p.id} />
-                        <input type="hidden" name="active" value={p.active ? '1' : '0'} />
-                        <button className="btn-sm" type="submit">{p.active ? 'Pausar vendas' : 'Retomar vendas'}</button>
-                      </form>
-                    </div>
-                    <details className="bump-details">
-                      <summary>Editar produto</summary>
-                      <div style={{ marginTop: 10 }}>
-                        <ProductForm
-                          action={updateProductAction}
-                          submitLabel="Salvar produto"
-                          defaults={{
-                            id: p.id,
-                            kind: p.kind,
-                            name: p.name,
-                            description: p.description,
-                            price: cents(p.price_cents),
-                            imageUrl: p.image_url,
-                            accessUrl: p.access_url,
-                            accessNote: p.access_note,
-                            sku: p.sku,
-                            stock: p.stock,
-                            shipping: p.shipping_cents ? cents(p.shipping_cents) : '',
-                            weight: p.weight_grams,
-                          }}
-                        />
-                      </div>
-                    </details>
-                  </div>
-                </div>
-              );
-            })
-          )}
+      {rows.length === 0 ? (
+        <div className="pl-empty">
+          <strong>{q || status !== 'ativo' ? 'Nenhum produto encontrado.' : 'Você ainda não tem produtos.'}</strong>
+          <p className="small muted">Cadastre em 3 passos e o checkout já fica no ar.</p>
+          <Link className="btn btn-primary" href="/dashboard/produtos/novo">Adicionar produto</Link>
         </div>
-      </div>
-
-      <div className="card">
-        <h2>Pedidos para enviar {toShip.length ? <span className="badge badge-warn">{toShip.length}</span> : null}</h2>
-        <p className="small muted">Vendas pagas de produtos físicos. Informe o rastreio ao despachar: o comprador vê na página do pedido.</p>
-        {orders.length === 0 ? (
-          <Empty>Nenhum pedido físico pago ainda.</Empty>
-        ) : (
-          orders.map((o) => (
-            <div className="list-item" key={o.payment_id} style={{ alignItems: 'flex-start' }}>
-              <div style={{ minWidth: 0 }}>
-                <strong>{o.product_name}</strong> · <Money cents={o.amount_cents} />{' '}
-                <span className={`badge ${o.status === 'pending' ? 'badge-warn' : 'badge-success'}`}>{o.status === 'pending' ? 'A enviar' : 'Enviado'}</span>
-                <div className="small muted">
-                  {o.customer_name}{o.customer_email ? ` · ${o.customer_email}` : ''}{o.phone ? ` · ${o.phone}` : ''} · pago em {formatDateTime(o.paid_at)}
+      ) : (
+        <div className="pl-grid">
+          {rows.map((p) => (
+            <article className="pl-card" key={p.id}>
+              <Link href={`/dashboard/produtos/${p.id}`} className="pl-img" aria-label={`Abrir ${p.name}`}>
+                {p.image_url ? <img src={p.image_url} alt="" /> : <span className="pl-noimg">Sem imagem</span>}
+                <span className="pl-cur">BRL</span>
+              </Link>
+              <div className="pl-body">
+                <div className="spread">
+                  <strong className="pl-name" title={p.internal_name || p.name}>{p.internal_name || p.name}</strong>
+                  <span className={`badge ${p.active ? 'badge-success' : ''}`}>{p.active ? 'Ativo' : 'Pausado'}</span>
                 </div>
-                <div className="small">
-                  {o.street}, {o.number}{o.complement ? ` (${o.complement})` : ''} · {o.district} · {o.city}/{o.state} · CEP {o.zip}
+                <p className="pl-desc">{p.description || 'Sem descrição'}</p>
+                <div className="row" style={{ gap: 6 }}>
+                  <span className="badge badge-orange">Pagamento único</span>
+                  <span className="badge">{p.kind === 'physical' ? 'Físico' : 'Digital'}</span>
+                  {isSoldOut(p) ? <span className="badge badge-danger">Esgotado</span> : null}
                 </div>
-                {o.tracking_code ? <div className="small mono">Rastreio: {o.tracking_code}</div> : null}
+                <div className="pl-price"><Money cents={p.price_cents} /></div>
+                <div className="small muted">{p.sales} {p.sales === 1 ? 'venda' : 'vendas'}</div>
+                <Link className="btn btn-primary btn-block" href={`/dashboard/produtos/${p.id}`}>Editar produto</Link>
               </div>
-              {o.status === 'pending' ? (
-                <form action={markShippedAction} className="row">
-                  <input type="hidden" name="paymentId" value={o.payment_id} />
-                  <input name="tracking" maxLength={40} placeholder="Código de rastreio" aria-label="Código de rastreio" style={{ width: 170 }} />
-                  <button className="btn-sm" type="submit">Marcar enviado</button>
-                </form>
-              ) : null}
-            </div>
-          ))
-        )}
-      </div>
+            </article>
+          ))}
+        </div>
+      )}
     </>
   );
 }

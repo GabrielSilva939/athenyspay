@@ -50,7 +50,7 @@ export default async function CheckoutEditorPage({
       />
       <Flash ok={sp.ok} erro={sp.erro} />
       <p className="small muted">
-        <Link href={product ? '/dashboard/produtos' : '/dashboard/links'}>← Voltar para {product ? 'Produtos' : 'Links de pagamento'}</Link>
+        <Link href={product ? `/dashboard/produtos/${product.id}/checkout` : '/dashboard/links'}>← Voltar para {product ? product.name : 'Links de pagamento'}</Link>
       </p>
 
       <form action={saveCheckoutEditorAction}>

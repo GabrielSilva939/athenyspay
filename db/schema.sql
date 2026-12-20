@@ -420,3 +420,43 @@ CREATE TABLE IF NOT EXISTS checkout_extras (
   require_document INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL
 );
+
+-- Configurações do produto no estilo da página de produto (nome interno, garantia, vídeo, entrega, suporte, upsell, exit popup).
+CREATE TABLE IF NOT EXISTS product_settings (
+  product_id TEXT PRIMARY KEY REFERENCES products(id),
+  internal_name TEXT,
+  category TEXT,
+  guarantee_days INTEGER NOT NULL DEFAULT 7,
+  video_url TEXT,
+  delivery TEXT NOT NULL DEFAULT 'email' CHECK (delivery IN ('external', 'email', 'physical')),
+  confirm_email INTEGER NOT NULL DEFAULT 0,
+  coupon_field INTEGER NOT NULL DEFAULT 1,
+  request_address INTEGER NOT NULL DEFAULT 0,
+  support_email TEXT,
+  support_whatsapp TEXT,
+  producer_name TEXT,
+  sales_page_url TEXT,
+  upsell_link_id TEXT,
+  upsell_title TEXT,
+  thankyou_url TEXT,
+  exit_enabled INTEGER NOT NULL DEFAULT 0,
+  exit_title TEXT,
+  exit_coupon TEXT,
+  updated_at TEXT NOT NULL
+);
+
+-- Imagem do produto enviada pelo painel (JPEG reduzido no navegador, em base64).
+CREATE TABLE IF NOT EXISTS product_images (
+  product_id TEXT PRIMARY KEY REFERENCES products(id),
+  mime TEXT NOT NULL,
+  data TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- Ofertas extras de um produto: outro preço com checkout e link próprios.
+CREATE TABLE IF NOT EXISTS product_offers (
+  link_id TEXT PRIMARY KEY REFERENCES payment_links(id),
+  product_id TEXT NOT NULL REFERENCES products(id),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_product_offers_product ON product_offers(product_id);

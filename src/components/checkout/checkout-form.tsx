@@ -25,6 +25,10 @@ export interface CheckoutProps {
   requirePhone: boolean;
   requireDocument: boolean;
   pixMinutes: number;
+  needsAddress?: boolean;
+  confirmEmail?: boolean;
+  couponField?: boolean;
+  exitPopup?: { title: string; code: string } | null;
   pay: (formData: FormData) => Promise<{ error: string }>;
   previewCoupon: (code: string, bumpIds: string[]) => Promise<{ ok: true; code: string; discountCents: number; label: string } | { ok: false; error: string }>;
 }
@@ -60,6 +64,52 @@ export function CheckoutForm(props: CheckoutProps) {
   const errorRef = useRef<HTMLDivElement>(null);
 
   const physical = props.kind === 'physical';
+  const askAddress = physical || !!props.needsAddress;
+  const [exitOpen, setExitOpen] = useState(false);
+
+  // Promoção de saída: abre uma vez por visita quando o mouse sai pela parte de cima da página.
+  useEffect(() => {
+    const promo = props.exitPopup;
+    if (!promo) return;
+    const key = `ath_exit_${props.linkId}`;
+    let shown = false;
+    try {
+      shown = sessionStorage.getItem(key) === '1';
+    } catch {
+      /* sem armazenamento */
+    }
+    if (shown) return;
+    const open = () => {
+      if (shown) return;
+      shown = true;
+      try {
+        sessionStorage.setItem(key, '1');
+      } catch {
+        /* sem armazenamento */
+      }
+      setExitOpen(true);
+    };
+    const onLeave = (e: MouseEvent) => {
+      if (e.clientY <= 0) open();
+    };
+    document.addEventListener('mouseout', onLeave);
+    return () => document.removeEventListener('mouseout', onLeave);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function acceptExit() {
+    const promo = props.exitPopup;
+    setExitOpen(false);
+    if (!promo) return;
+    setCoupon(promo.code);
+    startCheck(async () => {
+      const r = await props.previewCoupon(promo.code, selected);
+      if (r.ok) {
+        setApplied({ code: r.code, discountCents: r.discountCents });
+        setCouponMsg(`Cupom ${r.code} aplicado.`);
+      } else setCouponMsg(r.error);
+    });
+  }
   const bumpTotal = props.bumps.filter((b) => selected.includes(b.id)).reduce((s, b) => s + b.amountCents, 0);
   const subtotal = props.priceCents + bumpTotal;
   const discount = applied ? Math.min(applied.discountCents, subtotal - 100) : 0;
@@ -120,7 +170,7 @@ export function CheckoutForm(props: CheckoutProps) {
     });
   }
 
-  const steps = useMemo(() => (physical ? ['Seus dados', 'Entrega', 'Pagamento'] : ['Seus dados', 'Pagamento']), [physical]);
+  const steps = useMemo(() => (askAddress ? ['Seus dados', 'Entrega', 'Pagamento'] : ['Seus dados', 'Pagamento']), [askAddress]);
 
   return (
     <div className="ck-grid">
@@ -189,10 +239,13 @@ export function CheckoutForm(props: CheckoutProps) {
           <h2 className="ck-h"><span>1</span> Seus dados</h2>
           <label>Nome completo<input name="name" required minLength={2} maxLength={120} autoComplete="name" placeholder="Como está no documento" /></label>
           <label>E-mail<input name="email" type="email" required autoComplete="email" placeholder="voce@email.com" /></label>
+          {props.confirmEmail ? (
+            <label>Confirme o e-mail<input name="emailConfirm" type="email" required autoComplete="off" placeholder="Digite o e-mail de novo" onPaste={(e) => e.preventDefault()} /></label>
+          ) : null}
           <div className="form-row">
             <label>
-              Celular{props.requirePhone || physical ? '' : ' (opcional)'}
-              <input name="phone" inputMode="tel" autoComplete="tel" required={props.requirePhone || physical} value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} placeholder="(11) 90000-0000" />
+              Celular{props.requirePhone || askAddress ? '' : ' (opcional)'}
+              <input name="phone" inputMode="tel" autoComplete="tel" required={props.requirePhone || askAddress} value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} placeholder="(11) 90000-0000" />
             </label>
             <label>
               CPF{props.requireDocument ? '' : ' (opcional)'}
@@ -201,11 +254,11 @@ export function CheckoutForm(props: CheckoutProps) {
           </div>
         </section>
 
-        {physical ? (
+        {askAddress ? (
           <section className="ck-card">
             <h2 className="ck-h"><span>2</span> Entrega</h2>
             <AddressFields defaults={{}} />
-            <p className="small muted" style={{ margin: '12px 0 0' }}>Frete: <strong style={{ color: 'var(--text)' }}>{shipping ? brl(shipping) : 'grátis'}</strong></p>
+            {physical ? <p className="small muted" style={{ margin: '12px 0 0' }}>Frete: <strong style={{ color: 'var(--text)' }}>{shipping ? brl(shipping) : 'grátis'}</strong></p> : null}
           </section>
         ) : null}
 
@@ -240,10 +293,12 @@ export function CheckoutForm(props: CheckoutProps) {
             </label>
           ))}
 
+          {props.couponField === false ? null : (<>
           <div className="ck-coupon">
             <input aria-label="Cupom de desconto" maxLength={30} autoComplete="off" placeholder="Cupom de desconto" value={coupon} onChange={(e) => { setCoupon(e.target.value.toUpperCase()); if (applied) setApplied(null); }} />
             <button type="button" className="btn" onClick={applyCoupon} disabled={!coupon.trim() || checking}>{checking ? 'Conferindo…' : 'Aplicar'}</button>
           </div>
+          </>)}
           {couponMsg ? <p className={`small ${applied ? 'ck-ok' : 'ck-err'}`} aria-live="polite">{couponMsg}</p> : null}
 
           {error ? <div ref={errorRef} className="alert-error" role="alert" style={{ marginTop: 14 }}>{error}</div> : null}
@@ -259,6 +314,18 @@ export function CheckoutForm(props: CheckoutProps) {
           </ul>
         </section>
       </form>
+
+      {exitOpen && props.exitPopup ? (
+        <div className="ck-modal" role="dialog" aria-modal="true" aria-labelledby="ck-exit-title">
+          <div className="ck-modal-box">
+            <div className="ck-kicker">Antes de sair</div>
+            <h2 id="ck-exit-title" className="ck-title">{props.exitPopup.title}</h2>
+            <p className="ck-desc">Use o cupom <b className="mono">{props.exitPopup.code}</b> e garanta o desconto agora.</p>
+            <button type="button" className="ck-submit" onClick={acceptExit}>Quero o desconto</button>
+            <button type="button" className="ck-link" onClick={() => setExitOpen(false)}>Não, obrigado</button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

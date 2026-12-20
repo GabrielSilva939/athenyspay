@@ -65,7 +65,7 @@ export async function toggleProductAction(fd: FormData) {
 }
 
 export async function markShippedAction(fd: FormData) {
-  const path = '/dashboard/produtos';
+  const path = '/dashboard/produtos/pedidos';
   try {
     const { merchant, user } = await requirePermission('links.manage');
     await markShipped(merchant.id, str(fd, 'paymentId'), str(fd, 'tracking'), user.id);
