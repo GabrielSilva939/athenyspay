@@ -1,0 +1,356 @@
+-- ChacalPay schema. Compatível com SQLite (local) e Cloudflare D1 (produção).
+-- Valores monetários são sempre inteiros em centavos.
+
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'merchant' CHECK (role IN ('merchant', 'admin')),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS merchants (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL UNIQUE REFERENCES users(id),
+  brand_name TEXT NOT NULL,
+  legal_name TEXT,
+  document TEXT,
+  website TEXT,
+  phone TEXT,
+  withdrawal_pix_key TEXT,
+  status TEXT NOT NULL DEFAULT 'incomplete' CHECK (status IN ('incomplete', 'under_review', 'approved', 'rejected', 'suspended')),
+  status_reason TEXT,
+  fee_bps INTEGER NOT NULL DEFAULT 777,
+  fixed_fee_cents INTEGER NOT NULL DEFAULT 380,
+  brand_color TEXT NOT NULL DEFAULT '#ff7a00',
+  brand_logo_url TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_email ON login_attempts(email, created_at);
+
+CREATE TABLE IF NOT EXISTS api_keys (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  label TEXT NOT NULL,
+  prefix TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT,
+  revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_api_keys_merchant ON api_keys(merchant_id);
+
+CREATE TABLE IF NOT EXISTS payment_links (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  name TEXT NOT NULL,
+  description TEXT,
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_links_merchant ON payment_links(merchant_id);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  payment_link_id TEXT REFERENCES payment_links(id),
+  status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'expired', 'refunded')),
+  method TEXT NOT NULL DEFAULT 'pix',
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  fee_cents INTEGER NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'BRL',
+  description TEXT,
+  customer_name TEXT NOT NULL,
+  customer_email TEXT,
+  customer_document TEXT,
+  metadata TEXT,
+  pix_txid TEXT NOT NULL,
+  pix_code TEXT NOT NULL,
+  idempotency_key TEXT,
+  expires_at TEXT NOT NULL,
+  paid_at TEXT,
+  refunded_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_idempotency ON payments(merchant_id, idempotency_key);
+CREATE INDEX IF NOT EXISTS idx_payments_merchant_created ON payments(merchant_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_payments_status_expires ON payments(status, expires_at);
+
+-- Razão financeira. Saldo = SUM(amount_cents). (type, ref_id) é único: toda operação é idempotente.
+CREATE TABLE IF NOT EXISTS ledger_entries (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  type TEXT NOT NULL CHECK (type IN ('payment', 'fee', 'refund', 'withdrawal_hold', 'withdrawal_release', 'adjustment')),
+  ref_id TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  description TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (type, ref_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ledger_merchant ON ledger_entries(merchant_id, created_at);
+
+CREATE TABLE IF NOT EXISTS withdrawals (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  pix_key TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('requested', 'approved', 'paid', 'rejected')),
+  review_note TEXT,
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_withdrawals_merchant ON withdrawals(merchant_id, created_at);
+
+CREATE TABLE IF NOT EXISTS webhook_endpoints (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  url TEXT NOT NULL,
+  events TEXT NOT NULL,
+  secret TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_endpoints_merchant ON webhook_endpoints(merchant_id);
+
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+  id TEXT PRIMARY KEY,
+  endpoint_id TEXT NOT NULL REFERENCES webhook_endpoints(id),
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  payment_id TEXT,
+  event TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'delivered', 'failed')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_status_code INTEGER,
+  last_error TEXT,
+  next_attempt_at TEXT,
+  delivered_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_deliveries_due ON webhook_deliveries(status, next_attempt_at);
+CREATE INDEX IF NOT EXISTS idx_deliveries_merchant ON webhook_deliveries(merchant_id, created_at);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT,
+  actor_type TEXT NOT NULL,
+  actor_id TEXT,
+  action TEXT NOT NULL,
+  target TEXT,
+  details TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_merchant ON audit_logs(merchant_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_target ON audit_logs(target);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- Crescimento: cupons, order bump e pixels de conversão.
+CREATE TABLE IF NOT EXISTS coupons (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  code TEXT NOT NULL,
+  percent_off INTEGER,
+  amount_off_cents INTEGER,
+  max_uses INTEGER,
+  uses INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  UNIQUE (merchant_id, code)
+);
+
+CREATE TABLE IF NOT EXISTS order_bumps (
+  id TEXT PRIMARY KEY,
+  link_id TEXT NOT NULL REFERENCES payment_links(id),
+  title TEXT NOT NULL,
+  description TEXT,
+  amount_cents INTEGER NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_order_bumps_link ON order_bumps(link_id);
+
+CREATE TABLE IF NOT EXISTS merchant_pixels (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  provider TEXT NOT NULL CHECK (provider IN ('meta', 'google', 'tiktok')),
+  pixel_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (merchant_id, provider)
+);
+
+CREATE TABLE IF NOT EXISTS checkout_settings (
+  link_id TEXT PRIMARY KEY REFERENCES payment_links(id),
+  headline TEXT,
+  message TEXT,
+  accent_color TEXT,
+  success_message TEXT,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS payment_recoveries (
+  original_payment_id TEXT PRIMARY KEY REFERENCES payments(id),
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  new_payment_id TEXT NOT NULL REFERENCES payments(id),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_recoveries_merchant ON payment_recoveries(merchant_id, created_at);
+
+CREATE TABLE IF NOT EXISTS notification_settings (
+  merchant_id TEXT PRIMARY KEY REFERENCES merchants(id),
+  email_paid INTEGER NOT NULL DEFAULT 1,
+  email_expired INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS email_outbox (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  payment_id TEXT,
+  kind TEXT NOT NULL,
+  to_email TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  body_html TEXT NOT NULL,
+  body_text TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('queued', 'sent', 'failed')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  sent_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_outbox_status ON email_outbox(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_outbox_merchant ON email_outbox(merchant_id, created_at);
+
+CREATE TABLE IF NOT EXISTS merchant_members (
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  role TEXT NOT NULL CHECK (role IN ('admin', 'finance', 'developer', 'support')),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (merchant_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_members_user ON merchant_members(user_id);
+
+CREATE TABLE IF NOT EXISTS merchant_method_terms (
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  method TEXT NOT NULL CHECK (method IN ('pix', 'cartao', 'boleto')),
+  fee_bps INTEGER NOT NULL DEFAULT 0,
+  fixed_fee_cents INTEGER NOT NULL DEFAULT 0,
+  release_days INTEGER NOT NULL DEFAULT 0 CHECK (release_days BETWEEN 0 AND 60),
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (merchant_id, method)
+);
+
+CREATE TABLE IF NOT EXISTS payment_releases (
+  payment_id TEXT PRIMARY KEY REFERENCES payments(id),
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  net_cents INTEGER NOT NULL,
+  available_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_releases_merchant ON payment_releases(merchant_id, available_at);
+
+CREATE TABLE IF NOT EXISTS kyc_files (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  kind TEXT NOT NULL CHECK (kind IN ('identidade', 'selfie', 'cartao_cnpj', 'contrato_social', 'comprovante_endereco', 'doc_frente', 'doc_verso', 'selfie_documento')),
+  filename TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  chunks INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  review_note TEXT,
+  uploaded_by TEXT,
+  reviewed_by TEXT,
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_kyc_merchant ON kyc_files(merchant_id, kind, created_at);
+
+CREATE TABLE IF NOT EXISTS kyc_chunks (
+  file_id TEXT NOT NULL REFERENCES kyc_files(id),
+  seq INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  PRIMARY KEY (file_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  user_agent TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
+
+-- Dados do cadastro além dos campos da loja (CPF ou CNPJ, responsável, endereço).
+CREATE TABLE IF NOT EXISTS merchant_profiles (
+  merchant_id TEXT PRIMARY KEY REFERENCES merchants(id),
+  person_type TEXT NOT NULL CHECK (person_type IN ('pf', 'pj')),
+  responsible_name TEXT,
+  birth_date TEXT,
+  mother_name TEXT,
+  zip TEXT,
+  street TEXT,
+  number TEXT,
+  complement TEXT,
+  district TEXT,
+  city TEXT,
+  state TEXT,
+  updated_at TEXT NOT NULL
+);
+
+-- Parceiro de Pix (ex.: Efí). Uma conta de recebimento por lojista, criada no parceiro após a aprovação.
+CREATE TABLE IF NOT EXISTS provider_accounts (
+  merchant_id TEXT PRIMARY KEY REFERENCES merchants(id),
+  provider TEXT NOT NULL,
+  subaccount_ref TEXT,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'blocked')),
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- Cobrança criada no parceiro, para conciliação por consulta (não depende só de webhook).
+CREATE TABLE IF NOT EXISTS payment_provider_refs (
+  payment_id TEXT PRIMARY KEY REFERENCES payments(id),
+  provider TEXT NOT NULL,
+  provider_charge_id TEXT NOT NULL,
+  end_to_end_id TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_provider_refs_provider ON payment_provider_refs(provider, provider_charge_id);
+
+-- Permissões das contas administrativas. Só o administrador raiz gerencia a equipe.
+CREATE TABLE IF NOT EXISTS admin_access (
+  user_id TEXT PRIMARY KEY REFERENCES users(id),
+  is_root INTEGER NOT NULL DEFAULT 0,
+  restricted INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT,
+  restricted_at TEXT,
+  created_at TEXT NOT NULL
+);

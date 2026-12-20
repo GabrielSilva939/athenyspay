@@ -1,6 +1,14 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": null,
-  "buildCommand": "",
-  "installCommand": ""
+  "framework": "nextjs",
+  "buildCommand": "npm run db:migrate && npm run build",
+  "installCommand": "npm install",
+  "crons": [
+    {
+      "path": "/api/cron/maintenance",
+      "schedule": "0 3 * * *"
+    }
+  ],
+  "regions": [
+    "sfo1"
+  ]
 }

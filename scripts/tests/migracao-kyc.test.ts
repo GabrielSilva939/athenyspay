@@ -1,0 +1,31 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mig-')), 'old.db');
+process.env.DATABASE_PATH = file;
+test('migra KYC antigo com dados preservando arquivos e pedaços', async () => {
+  const Database = require('better-sqlite3');
+  const raw = new Database(file);
+  raw.exec(`CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'merchant', created_at TEXT NOT NULL);
+  CREATE TABLE merchants (id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE REFERENCES users(id), brand_name TEXT NOT NULL, legal_name TEXT, document TEXT, website TEXT, phone TEXT, withdrawal_pix_key TEXT, status TEXT NOT NULL DEFAULT 'incomplete', status_reason TEXT, fee_bps INTEGER NOT NULL DEFAULT 399, fixed_fee_cents INTEGER NOT NULL DEFAULT 100, brand_color TEXT NOT NULL DEFAULT '#ff7a00', brand_logo_url TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE kyc_files (id TEXT PRIMARY KEY, merchant_id TEXT NOT NULL REFERENCES merchants(id), kind TEXT NOT NULL CHECK (kind IN ('identidade', 'selfie', 'cartao_cnpj', 'contrato_social', 'comprovante_endereco')), filename TEXT NOT NULL, mime TEXT NOT NULL, size_bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, chunks INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')), review_note TEXT, uploaded_by TEXT, reviewed_by TEXT, reviewed_at TEXT, created_at TEXT NOT NULL);
+  CREATE TABLE kyc_chunks (file_id TEXT NOT NULL REFERENCES kyc_files(id), seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (file_id, seq));
+  INSERT INTO users VALUES ('u1','a@a.a','A','x','merchant','2026-01-01');
+  INSERT INTO merchants (id,user_id,brand_name,created_at,updated_at) VALUES ('m1','u1','L','2026-01-01','2026-01-01');
+  INSERT INTO kyc_files (id,merchant_id,kind,filename,mime,size_bytes,sha256,chunks,status,created_at) VALUES ('f1','m1','identidade','rg.pdf','application/pdf',3,'h',2,'approved','2026-01-02');
+  INSERT INTO kyc_chunks VALUES ('f1',0,'AAA'),('f1',1,'BBB');`);
+  raw.close();
+  const db = require('../../src/lib/db');
+  await db.migrate();
+  const c = await db.db().first('SELECT COUNT(*) AS n FROM kyc_chunks');
+  const f = await db.db().first("SELECT kind, status FROM kyc_files WHERE id='f1'");
+  assert.equal(c.n, 2); assert.equal(f.kind, 'identidade'); assert.equal(f.status, 'approved');
+  await db.db().run("INSERT INTO kyc_files (id,merchant_id,kind,filename,mime,size_bytes,sha256,chunks,status,created_at) VALUES ('f2','m1','doc_frente','x.pdf','application/pdf',1,'h',1,'pending','2026-01-03')");
+  const pragma = await db.db().first("SELECT sql FROM sqlite_master WHERE name='kyc_files'");
+  assert.ok(pragma.sql.includes('selfie_documento'));
+  // segunda execução é idempotente
+  await db.migrate();
+  assert.equal((await db.db().first('SELECT COUNT(*) AS n FROM kyc_files')).n, 2);
+});

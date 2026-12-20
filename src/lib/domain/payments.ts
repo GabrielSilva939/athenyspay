@@ -1,0 +1,421 @@
+import { db } from '../db';
+import { buildPixCode } from '../pix';
+import { getPixProvider } from '../providers';
+import { assertProviderReady, newTxid } from './provider';
+import { AppError, addMinutes, assertAmountCents, isValidEmail, newId, nowIso } from '../util';
+import { audit } from './audit';
+import { addLedgerEntry, getBalanceCents } from './ledger';
+import { resolveTerms } from './terms';
+import { getSettings } from './settings';
+import { emitEvent } from './webhooks';
+import { notifyMerchantUsers, pushMessages } from './push';
+import { queueCustomerNotification } from './notifications';
+import { assertApproved } from './users';
+import type { MerchantRow, PaymentRow, PaymentStatus } from '../types';
+
+export function computeFeeCents(amountCents: number, feeBps: number, fixedFeeCents: number): number {
+  const fee = Math.round((amountCents * feeBps) / 10_000) + fixedFeeCents;
+  return Math.min(fee, amountCents);
+}
+
+/** Formato público de uma cobrança (API e webhooks). Valores em centavos. */
+export function serializePayment(p: PaymentRow) {
+  return {
+    id: p.id,
+    object: 'payment',
+    status: p.status,
+    method: p.method,
+    amount_cents: p.amount_cents,
+    fee_cents: p.fee_cents,
+    net_cents: p.amount_cents - p.fee_cents,
+    currency: p.currency,
+    description: p.description,
+    customer: {
+      name: p.customer_name,
+      email: p.customer_email,
+      document: p.customer_document,
+    },
+    metadata: p.metadata ? JSON.parse(p.metadata) : {},
+    payment_link_id: p.payment_link_id,
+    pix: {
+      txid: p.pix_txid,
+      copy_paste_code: p.pix_code,
+      expires_at: p.expires_at,
+    },
+    created_at: p.created_at,
+    paid_at: p.paid_at,
+    refunded_at: p.refunded_at,
+    expires_at: p.expires_at,
+  };
+}
+
+export interface CreatePaymentInput {
+  amountCents: number;
+  description?: string | null;
+  customerName: string;
+  customerEmail?: string | null;
+  customerDocument?: string | null;
+  metadata?: Record<string, string> | null;
+  paymentLinkId?: string | null;
+  idempotencyKey?: string | null;
+  actor: { type: 'api' | 'merchant' | 'public'; id?: string | null };
+}
+
+export async function createPayment(
+  merchant: MerchantRow,
+  input: CreatePaymentInput,
+): Promise<{ payment: PaymentRow; created: boolean }> {
+  assertApproved(merchant);
+
+  if (input.idempotencyKey) {
+    const existing = await db().first<PaymentRow>(
+      'SELECT * FROM payments WHERE merchant_id = ? AND idempotency_key = ?',
+      [merchant.id, input.idempotencyKey],
+    );
+    if (existing) return { payment: existing, created: false };
+  }
+
+  assertAmountCents(input.amountCents);
+  const customerName = input.customerName.trim();
+  if (customerName.length < 2 || customerName.length > 120) {
+    throw new AppError('Informe o nome do comprador.', 400, 'invalid_customer');
+  }
+  const email = input.customerEmail?.trim().toLowerCase() || null;
+  if (email && !isValidEmail(email)) throw new AppError('E-mail do comprador inválido.', 400, 'invalid_customer');
+
+  const settings = await getSettings();
+  const id = newId('pay');
+  const now = nowIso();
+  const expiresAt = addMinutes(settings.paymentTtlMinutes);
+  // Modo atual: chave Pix estática da plataforma. Modo parceiro: cobrança criada no parceiro, dividida para a subconta.
+  const provider = getPixProvider();
+  const txid = provider ? newTxid() : id.replace(/_/g, '').slice(0, 25);
+  let pixCode: string;
+  let providerChargeId: string | null = null;
+  let subaccountRef: string | null = null;
+  if (provider) {
+    subaccountRef = await assertProviderReady(merchant.id, provider);
+    const charge = await provider.createCharge({
+      txid,
+      amountCents: input.amountCents,
+      description: input.description?.trim() || `Cobrança ${id}`,
+      expiresInSeconds: settings.paymentTtlMinutes * 60,
+      subaccountRef,
+    });
+    pixCode = charge.copyPaste;
+    providerChargeId = charge.providerChargeId;
+  } else {
+    pixCode = buildPixCode({
+      key: settings.pixKey,
+      merchantName: merchant.brand_name,
+      city: settings.pixCity,
+      amountCents: input.amountCents,
+      txid,
+      description: input.description,
+    });
+  }
+  const terms = await resolveTerms(merchant.id, 'pix');
+  const fee = computeFeeCents(input.amountCents, terms.feeBps, terms.fixedFeeCents);
+
+  try {
+    await db().run(
+      `INSERT INTO payments (id, merchant_id, payment_link_id, status, method, amount_cents, fee_cents, currency,
+         description, customer_name, customer_email, customer_document, metadata, pix_txid, pix_code,
+         idempotency_key, expires_at, created_at, updated_at)
+       VALUES (?, ?, ?, 'pending', 'pix', ?, ?, 'BRL', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        merchant.id,
+        input.paymentLinkId ?? null,
+        input.amountCents,
+        fee,
+        input.description?.trim() || null,
+        customerName,
+        email,
+        input.customerDocument?.replace(/\D/g, '') || null,
+        input.metadata ? JSON.stringify(input.metadata) : null,
+        txid,
+        pixCode,
+        input.idempotencyKey ?? null,
+        expiresAt,
+        now,
+        now,
+      ],
+    );
+  } catch (err) {
+    // Corrida em requisições com a mesma Idempotency-Key: devolve a cobrança já criada.
+    if (input.idempotencyKey) {
+      const existing = await db().first<PaymentRow>(
+        'SELECT * FROM payments WHERE merchant_id = ? AND idempotency_key = ?',
+        [merchant.id, input.idempotencyKey],
+      );
+      if (existing) return { payment: existing, created: false };
+    }
+    throw err;
+  }
+
+  if (provider && providerChargeId) {
+    await db().run(
+      'INSERT INTO payment_provider_refs (payment_id, provider, provider_charge_id, created_at) VALUES (?, ?, ?, ?)',
+      [id, provider.name, providerChargeId, nowIso()],
+    );
+  }
+
+  const payment = (await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ?', [id]))!;
+  await audit({
+    merchantId: merchant.id,
+    actorType: input.actor.type === 'api' ? 'api' : input.actor.type === 'public' ? 'public' : 'merchant',
+    actorId: input.actor.id ?? null,
+    action: 'payment.created',
+    target: id,
+    details: { amountCents: input.amountCents },
+  });
+  await emitEvent(merchant.id, 'payment.created', serializePayment(payment), id);
+  await notifyMerchantUsers(merchant.id, pushMessages.paymentPending(payment));
+  return { payment, created: true };
+}
+
+export async function getPaymentForMerchant(merchantId: string, paymentId: string): Promise<PaymentRow | null> {
+  const row = await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ? AND merchant_id = ?', [
+    paymentId,
+    merchantId,
+  ]);
+  if (!row) return null;
+  return maybeExpire(row);
+}
+
+export async function getPaymentPublic(paymentId: string): Promise<PaymentRow | null> {
+  const row = await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ?', [paymentId]);
+  if (!row) return null;
+  return maybeExpire(row);
+}
+
+async function maybeExpire(row: PaymentRow): Promise<PaymentRow> {
+  if (row.status === 'pending' && row.expires_at < nowIso()) {
+    await expirePayment(row.id);
+    return (await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ?', [row.id])) ?? row;
+  }
+  return row;
+}
+
+export async function expirePayment(paymentId: string): Promise<void> {
+  const result = await db().run(
+    `UPDATE payments SET status = 'expired', updated_at = ? WHERE id = ? AND status = 'pending'`,
+    [nowIso(), paymentId],
+  );
+  if (result.changes === 0) return;
+  const p = (await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ?', [paymentId]))!;
+  await audit({ merchantId: p.merchant_id, actorType: 'system', action: 'payment.expired', target: p.id });
+  await emitEvent(p.merchant_id, 'payment.expired', serializePayment(p), p.id);
+  await notifyCustomer(p.merchant_id, p, 'payment_expired');
+}
+
+/** Confirma o pagamento de uma cobrança pendente. Idempotente. */
+export async function markPaid(paymentId: string, source: 'simulation' | 'provider'): Promise<boolean> {
+  const p = await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ?', [paymentId]);
+  if (!p || p.status !== 'pending') return false;
+  if (p.expires_at < nowIso()) {
+    await expirePayment(p.id);
+    return false;
+  }
+
+  const netDesc = `Cobrança ${p.id}`;
+  await addLedgerEntry(p.merchant_id, 'payment', p.id, p.amount_cents, netDesc);
+  await addLedgerEntry(p.merchant_id, 'fee', p.id, -p.fee_cents, `Taxa ${p.id}`);
+
+  const now = nowIso();
+  const result = await db().run(
+    `UPDATE payments SET status = 'paid', paid_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'`,
+    [now, now, p.id],
+  );
+  if (result.changes === 0) return false;
+
+  // Prazo de liberação: o líquido só entra no saldo disponível depois de N dias.
+  const terms = await resolveTerms(p.merchant_id, 'pix');
+  if (terms.releaseDays > 0) {
+    const availableAt = new Date(Date.now() + terms.releaseDays * 86_400_000).toISOString();
+    await db().run(
+      'INSERT OR IGNORE INTO payment_releases (payment_id, merchant_id, net_cents, available_at) VALUES (?, ?, ?, ?)',
+      [p.id, p.merchant_id, p.amount_cents - p.fee_cents, availableAt],
+    );
+  }
+
+  const updated = (await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ?', [p.id]))!;
+  await audit({
+    merchantId: p.merchant_id,
+    actorType: 'system',
+    action: 'payment.paid',
+    target: p.id,
+    details: { source },
+  });
+  await emitEvent(p.merchant_id, 'payment.paid', serializePayment(updated), p.id);
+  await notifyMerchantUsers(p.merchant_id, pushMessages.paymentApproved(updated));
+  await notifyCustomer(p.merchant_id, updated, 'payment_paid');
+  return true;
+}
+
+/**
+ * Confirma no parceiro as cobranças pendentes criadas por ele. Não depende de webhook: consulta a cobrança.
+ * Só marca como paga quando o valor recebido é igual ao da cobrança.
+ */
+export async function reconcileProviderPayments(limit = 100): Promise<{ checked: number; paid: number; expired: number; failed: number }> {
+  const provider = getPixProvider();
+  if (!provider) return { checked: 0, paid: 0, expired: 0, failed: 0 };
+  const rows = await db().all<{ payment_id: string; provider_charge_id: string; amount_cents: number }>(
+    `SELECT r.payment_id, r.provider_charge_id, p.amount_cents
+       FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id
+      WHERE p.status = 'pending' AND r.provider = ?
+      ORDER BY p.created_at LIMIT ?`,
+    [provider.name, limit],
+  );
+  let paid = 0;
+  let expired = 0;
+  let failed = 0;
+  for (const r of rows) {
+    // Uma cobrança com erro na consulta não pode travar as demais.
+    let status;
+    try {
+      status = await provider.getCharge(r.provider_charge_id);
+    } catch {
+      failed++;
+      continue;
+    }
+    if (status.state === 'paid') {
+      if (status.amountCents !== r.amount_cents) continue; // valor divergente: revisão manual, não baixa automática
+      if (await markPaid(r.payment_id, 'provider')) paid++;
+    } else if (status.state === 'expired' || status.state === 'cancelled') {
+      await expirePayment(r.payment_id);
+      expired++;
+    }
+  }
+  return { checked: rows.length, paid, expired, failed };
+}
+
+export async function refundPayment(merchant: MerchantRow, paymentId: string, actor: { type: 'api' | 'merchant'; id?: string | null }) {
+  assertApproved(merchant);
+  const p = await getPaymentForMerchant(merchant.id, paymentId);
+  if (!p) throw new AppError('Cobrança não encontrada.', 404, 'not_found');
+  if (p.status !== 'paid') throw new AppError('Somente cobranças pagas podem ser reembolsadas.', 409, 'invalid_state');
+
+  const balance = await getBalanceCents(merchant.id);
+  if (balance < p.amount_cents) {
+    throw new AppError('Saldo disponível insuficiente para reembolsar esta cobrança.', 409, 'insufficient_balance');
+  }
+
+  await addLedgerEntry(merchant.id, 'refund', p.id, -p.amount_cents, `Reembolso ${p.id}`);
+  const now = nowIso();
+  const result = await db().run(
+    `UPDATE payments SET status = 'refunded', refunded_at = ?, updated_at = ? WHERE id = ? AND status = 'paid'`,
+    [now, now, p.id],
+  );
+  if (result.changes === 0) throw new AppError('A cobrança foi alterada por outra ação.', 409, 'conflict');
+
+  const updated = (await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ?', [p.id]))!;
+  await audit({ merchantId: merchant.id, actorType: actor.type === 'api' ? 'api' : 'merchant', actorId: actor.id ?? null, action: 'payment.refunded', target: p.id });
+  await emitEvent(merchant.id, 'payment.refunded', serializePayment(updated), p.id);
+  return updated;
+}
+
+export interface PaymentFilter {
+  status?: PaymentStatus | '';
+  search?: string;
+  merchantId?: string;
+  limit?: number;
+  createdFrom?: string; // ISO
+  createdTo?: string; // ISO
+}
+
+export async function listPayments(filter: PaymentFilter): Promise<PaymentRow[]> {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (filter.merchantId) {
+    where.push('merchant_id = ?');
+    params.push(filter.merchantId);
+  }
+  if (filter.status) {
+    where.push('status = ?');
+    params.push(filter.status);
+  }
+  if (filter.createdFrom) {
+    where.push('created_at >= ?');
+    params.push(filter.createdFrom);
+  }
+  if (filter.createdTo) {
+    where.push('created_at <= ?');
+    params.push(filter.createdTo);
+  }
+  if (filter.search?.trim()) {
+    where.push('(customer_name LIKE ? OR customer_email LIKE ? OR id LIKE ?)');
+    const like = `%${filter.search.trim()}%`;
+    params.push(like, like, like);
+  }
+  const sql = `SELECT * FROM payments ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC LIMIT ?`;
+  params.push(Math.min(filter.limit ?? 100, 500));
+  return db().all<PaymentRow>(sql, params);
+}
+
+export interface MerchantStats {
+  paidCents: number;
+  paidCount: number;
+  pendingCount: number;
+  totalCount: number;
+  conversionPct: number;
+  daily: { day: string; label: string; cents: number }[];
+}
+
+const SAO_PAULO_DAY = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+
+export async function getMerchantStats(merchantId: string): Promise<MerchantStats> {
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  // As duas consultas são independentes: rodam juntas.
+  const [rows, recent] = await Promise.all([
+    db().all<{ status: string; c: number; s: number }>(
+      'SELECT status, COUNT(*) AS c, COALESCE(SUM(amount_cents), 0) AS s FROM payments WHERE merchant_id = ? GROUP BY status',
+      [merchantId],
+    ),
+    db().all<{ paid_at: string; amount_cents: number }>(
+      `SELECT paid_at, amount_cents FROM payments WHERE merchant_id = ? AND status IN ('paid', 'refunded') AND paid_at >= ?`,
+      [merchantId, since],
+    ),
+  ]);
+  const by = Object.fromEntries(rows.map((r) => [r.status, r]));
+  const paidCount = Number(by.paid?.c ?? 0) + Number(by.refunded?.c ?? 0);
+  const totalCount = rows.reduce((acc, r) => acc + Number(r.c), 0);
+  const days: { day: string; label: string; cents: number }[] = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 86_400_000);
+    days.push({
+      day: SAO_PAULO_DAY(d),
+      label: d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }),
+      cents: 0,
+    });
+  }
+  for (const r of recent) {
+    const key = SAO_PAULO_DAY(new Date(r.paid_at));
+    const bucket = days.find((d) => d.day === key);
+    if (bucket) bucket.cents += Number(r.amount_cents);
+  }
+
+  return {
+    paidCents: Number(by.paid?.s ?? 0),
+    paidCount,
+    pendingCount: Number(by.pending?.c ?? 0),
+    totalCount,
+    conversionPct: totalCount ? (paidCount / totalCount) * 100 : 0,
+    daily: days,
+  };
+}
+
+export async function expireDuePayments(limit = 200): Promise<number> {
+  const due = await db().all<{ id: string }>(
+    `SELECT id FROM payments WHERE status = 'pending' AND expires_at < ? ORDER BY expires_at LIMIT ?`,
+    [nowIso(), limit],
+  );
+  for (const d of due) await expirePayment(d.id);
+  return due.length;
+}
+
+async function notifyCustomer(merchantId: string, p: PaymentRow, kind: 'payment_paid' | 'payment_expired'): Promise<void> {
+  const merchant = await db().first<MerchantRow>('SELECT * FROM merchants WHERE id = ?', [merchantId]);
+  if (merchant) await queueCustomerNotification(merchant, p, kind);
+}

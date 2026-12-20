@@ -1,0 +1,58 @@
+import Link from 'next/link';
+import { requireMerchant } from '@/lib/auth';
+import { createChargeAction } from '../../actions';
+import { Flash, PageHead } from '@/components/ui';
+
+export const dynamic = 'force-dynamic';
+
+export default async function NewChargePage({ searchParams }: { searchParams: Promise<{ erro?: string }> }) {
+  const { merchant } = await requireMerchant();
+  const sp = await searchParams;
+  const approved = merchant.status === 'approved';
+
+  return (
+    <>
+      <PageHead title="Nova cobrança Pix" description="Gere um QR Code e um código copia e cola para o seu cliente pagar." />
+      <Flash erro={sp.erro} />
+      {!approved ? (
+        <div className="notice">Sua conta ainda não está aprovada. Envie seu cadastro em <Link href="/dashboard/cadastro">Cadastro</Link>.</div>
+      ) : null}
+      <div className="card" style={{ maxWidth: 560 }}>
+        <form action={createChargeAction}>
+          <div className="form-row">
+            <label>
+              Valor (R$)
+              <input name="amount" required inputMode="decimal" placeholder="100,00" />
+            </label>
+            <label>
+              Nome do comprador
+              <input name="customer" required minLength={2} maxLength={120} placeholder="Ana Souza" />
+            </label>
+          </div>
+          <div className="form-row">
+            <label>
+              E-mail (opcional)
+              <input name="email" type="email" placeholder="cliente@email.com" />
+            </label>
+            <label>
+              CPF/CNPJ (opcional)
+              <input name="document" inputMode="numeric" placeholder="000.000.000-00" />
+            </label>
+          </div>
+          <label>
+            Descrição
+            <input name="description" maxLength={200} placeholder="Pedido 1234" />
+          </label>
+          <div className="row">
+            <button className="btn-primary" type="submit" disabled={!approved}>
+              Gerar cobrança
+            </button>
+            <Link className="btn" href="/dashboard/cobrancas">
+              Cancelar
+            </Link>
+          </div>
+        </form>
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,206 @@
+import { getPixProvider } from '../providers';
+import { db } from '../db';
+import { AppError, assertAmountCents, newId, nowIso } from '../util';
+import { audit } from './audit';
+import { emitEvent } from './webhooks';
+import { notifyMerchantUsers, pushMessages } from './push';
+import type { MerchantRow, WithdrawalRow } from '../types';
+import { assertApproved } from './users';
+import { WITHDRAWAL_FEE_CENTS, WITHDRAWAL_MIN_CENTS } from '../pricing';
+import { formatBRL } from '../util';
+
+export type LedgerType = 'payment' | 'fee' | 'refund' | 'withdrawal_hold' | 'withdrawal_release' | 'adjustment';
+
+/**
+ * Insere um lançamento. A unicidade (type, ref_id) torna a operação idempotente:
+ * repetir a mesma ação (ex.: webhook duplicado) não altera o saldo duas vezes.
+ */
+export async function addLedgerEntry(
+  merchantId: string,
+  type: LedgerType,
+  refId: string,
+  amountCents: number,
+  description: string,
+): Promise<boolean> {
+  const result = await db().run(
+    `INSERT OR IGNORE INTO ledger_entries (id, merchant_id, type, ref_id, amount_cents, description, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [newId('led'), merchantId, type, refId, amountCents, description, nowIso()],
+  );
+  return result.changes > 0;
+}
+
+export async function getBalanceCents(merchantId: string): Promise<number> {
+  const row = await db().first<{ balance: number }>(
+    'SELECT COALESCE(SUM(amount_cents), 0) AS balance FROM ledger_entries WHERE merchant_id = ?',
+    [merchantId],
+  );
+  return Number(row?.balance ?? 0);
+}
+
+/** Valor já pago que ainda está no prazo de liberação (não pode ser sacado). */
+export async function heldCents(merchantId: string): Promise<number> {
+  const row = await db().first<{ total: number | null }>(
+    `SELECT SUM(pr.net_cents) AS total FROM payment_releases pr
+     JOIN payments p ON p.id = pr.payment_id
+     WHERE pr.merchant_id = ? AND p.status = 'paid' AND pr.available_at > ?`,
+    [merchantId, nowIso()],
+  );
+  return Number(row?.total ?? 0);
+}
+
+/** Saldo que pode ser sacado agora: saldo total menos o que ainda está em prazo de liberação. */
+export async function getAvailableBalanceCents(merchantId: string): Promise<number> {
+  const [balance, held] = await Promise.all([getBalanceCents(merchantId), heldCents(merchantId)]);
+  return balance - held;
+}
+
+export async function listLedger(merchantId: string, limit = 50) {
+  return db().all<{ id: string; type: string; amount_cents: number; description: string; created_at: string }>(
+    `SELECT id, type, amount_cents, description, created_at FROM ledger_entries
+     WHERE merchant_id = ? ORDER BY created_at DESC LIMIT ?`,
+    [merchantId, limit],
+  );
+}
+
+export async function requestWithdrawal(merchant: MerchantRow, amountCents: number, pixKey: string) {
+  assertApproved(merchant);
+  const provider = getPixProvider();
+  if (provider && !provider.capabilities.payout) {
+    throw new AppError('Saques ainda indisponíveis: aguardando a integração de saque com o parceiro.', 503, 'provider_unavailable');
+  }
+  assertAmountCents(amountCents);
+  if (amountCents < WITHDRAWAL_MIN_CENTS) {
+    throw new AppError(`O saque mínimo é ${formatBRL(WITHDRAWAL_MIN_CENTS)}.`, 400, 'below_minimum');
+  }
+  const key = pixKey.trim();
+  if (!key || key.length > 77) throw new AppError('Informe uma chave Pix válida para o saque.');
+  // A taxa de saque é debitada além do valor solicitado.
+  const total = amountCents + WITHDRAWAL_FEE_CENTS;
+  const available = await getAvailableBalanceCents(merchant.id);
+  if (total > available) {
+    throw new AppError(
+      `Saldo disponível insuficiente. Este saque debita ${formatBRL(total)} (valor + taxa de ${formatBRL(WITHDRAWAL_FEE_CENTS)}).`,
+      409,
+      'insufficient_balance',
+    );
+  }
+  const id = newId('wd');
+  const now = nowIso();
+  await db().run(
+    `INSERT INTO withdrawals (id, merchant_id, amount_cents, pix_key, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'requested', ?, ?)`,
+    [id, merchant.id, amountCents, key, now, now],
+  );
+  // O valor e a taxa ficam retidos até a análise. Rejeição devolve os dois.
+  await addLedgerEntry(merchant.id, 'withdrawal_hold', id, -amountCents, 'Saque solicitado');
+  await addLedgerEntry(merchant.id, 'fee', `${id}:wfee`, -WITHDRAWAL_FEE_CENTS, 'Taxa de saque');
+  await audit({ merchantId: merchant.id, actorType: 'merchant', action: 'withdrawal.requested', target: id, details: { amountCents, feeCents: WITHDRAWAL_FEE_CENTS } });
+  await emitEvent(merchant.id, 'withdrawal.updated', { id, status: 'requested', amount_cents: amountCents });
+  await notifyMerchantUsers(merchant.id, pushMessages.withdrawalRequested(id, amountCents));
+  return id;
+}
+
+const WITHDRAWAL_TRANSITIONS = {
+  approve: { from: ['requested'], to: 'approved' },
+  reject: { from: ['requested', 'approved'], to: 'rejected' },
+  paid: { from: ['approved'], to: 'paid' },
+} as const;
+
+export type WithdrawalAction = keyof typeof WITHDRAWAL_TRANSITIONS;
+
+export async function reviewWithdrawal(
+  withdrawalId: string,
+  action: WithdrawalAction,
+  adminId: string,
+  note?: string,
+): Promise<void> {
+  const w = await db().first<WithdrawalRow>('SELECT * FROM withdrawals WHERE id = ?', [withdrawalId]);
+  if (!w) throw new AppError('Saque não encontrado.', 404, 'not_found');
+  const t = WITHDRAWAL_TRANSITIONS[action];
+  if (!(t.from as readonly string[]).includes(w.status)) {
+    throw new AppError('Transição inválida para o status atual do saque.', 409, 'invalid_state');
+  }
+
+  // Lançamento de devolução antes da mudança de status: se a operação for repetida, a unicidade impede duplicar.
+  if (action === 'reject') {
+    await addLedgerEntry(w.merchant_id, 'withdrawal_release', w.id, w.amount_cents, 'Saque rejeitado (devolvido)');
+    await addLedgerEntry(w.merchant_id, 'withdrawal_release', `${w.id}:wfee`, WITHDRAWAL_FEE_CENTS, 'Taxa de saque devolvida');
+  }
+
+  const result = await db().run(
+    'UPDATE withdrawals SET status = ?, review_note = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND status = ?',
+    [t.to, note?.trim() || null, nowIso(), nowIso(), w.id, w.status],
+  );
+  if (result.changes === 0) throw new AppError('Saque alterado por outra ação. Recarregue a página.', 409, 'conflict');
+
+  await audit({
+    merchantId: w.merchant_id,
+    actorType: 'admin',
+    actorId: adminId,
+    action: `withdrawal.${t.to}`,
+    target: w.id,
+    details: { note: note ?? null },
+  });
+  await emitEvent(w.merchant_id, 'withdrawal.updated', { id: w.id, status: t.to, amount_cents: w.amount_cents });
+  if (t.to === 'approved') await notifyMerchantUsers(w.merchant_id, pushMessages.withdrawalApproved(w.id, w.amount_cents));
+}
+
+export type LedgerFilter = {
+  merchantId: string;
+  type?: LedgerType | '';
+  createdFrom?: string;
+  createdTo?: string;
+  limit?: number;
+};
+
+const LEDGER_TYPES: readonly LedgerType[] = ['payment', 'fee', 'refund', 'withdrawal_hold', 'withdrawal_release', 'adjustment'];
+
+/** Extrato filtrável por tipo e período, com totais de entradas e saídas do mesmo recorte. */
+export async function ledgerStatement(f: LedgerFilter) {
+  const where = ['merchant_id = ?'];
+  const params: unknown[] = [f.merchantId];
+  if (f.type && (LEDGER_TYPES as readonly string[]).includes(f.type)) {
+    where.push('type = ?');
+    params.push(f.type);
+  }
+  if (f.createdFrom) {
+    where.push('created_at >= ?');
+    params.push(f.createdFrom);
+  }
+  if (f.createdTo) {
+    where.push('created_at <= ?');
+    params.push(f.createdTo);
+  }
+  const clause = where.join(' AND ');
+  const limit = Math.min(Math.max(f.limit ?? 100, 1), 300);
+  const [rows, totals] = await Promise.all([
+    db().all<{ id: string; type: string; ref_id: string; amount_cents: number; description: string; created_at: string }>(
+      `SELECT id, type, ref_id, amount_cents, description, created_at FROM ledger_entries WHERE ${clause} ORDER BY created_at DESC LIMIT ${limit}`,
+      params,
+    ),
+    db().first<{ credits: number | null; debits: number | null; count: number }>(
+      `SELECT SUM(CASE WHEN amount_cents > 0 THEN amount_cents ELSE 0 END) AS credits,
+              SUM(CASE WHEN amount_cents < 0 THEN amount_cents ELSE 0 END) AS debits,
+              COUNT(*) AS count
+       FROM ledger_entries WHERE ${clause}`,
+      params,
+    ),
+  ]);
+  return {
+    rows,
+    credits: totals?.credits ?? 0,
+    debits: totals?.debits ?? 0,
+    count: totals?.count ?? 0,
+  };
+}
+
+/** Previsão: valor líquido de cobranças pendentes que ainda podem ser pagas (aguardam o cliente). */
+export async function pendingIncomingCents(merchantId: string): Promise<number> {
+  const row = await db().first<{ total: number | null }>(
+    `SELECT SUM(amount_cents - fee_cents) AS total FROM payments
+     WHERE merchant_id = ? AND status = 'pending' AND expires_at > ?`,
+    [merchantId, new Date().toISOString()],
+  );
+  return row?.total ?? 0;
+}

@@ -1,0 +1,67 @@
+import { requireAdmin } from '@/lib/auth';
+import { getSettings, simulationEnabled } from '@/lib/domain/settings';
+import { saveSettingsAction } from '../../actions';
+import { Flash, PageHead } from '@/components/ui';
+
+export const dynamic = 'force-dynamic';
+
+export default async function AdminSettings({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
+  await requireAdmin();
+  const sp = await searchParams;
+  const s = await getSettings();
+  const feeBps = s.defaultFeeBps;
+
+  return (
+    <>
+      <PageHead title="Configurações da plataforma" description="Valores padrão aplicados a novos lojistas e parâmetros globais." />
+      <Flash ok={sp.ok} erro={sp.erro} />
+
+      <div className="grid grid-2">
+        <div className="card">
+          <h2>Geral</h2>
+          <form action={saveSettingsAction} className="stack">
+            <label>
+              Nome da plataforma
+              <input name="platform_name" required defaultValue={s.platformName} maxLength={60} />
+            </label>
+            <label>
+              Chave Pix da conta recebedora
+              <input name="pix_key" defaultValue={s.pixKey} maxLength={77} placeholder="Chave Pix (placeholder até o adquirente)" />
+              <span className="small muted">Usada no BR Code de todas as cobranças.</span>
+            </label>
+            <label>
+              Validade da cobrança Pix (minutos)
+              <input name="payment_ttl_minutes" required type="number" min={5} max={1440} defaultValue={s.paymentTtlMinutes} />
+            </label>
+            <div className="form-row">
+              <label>
+                Taxa padrão (%)
+                <input name="default_fee_percent" required defaultValue={(feeBps / 100).toFixed(2).replace('.', ',')} inputMode="decimal" />
+              </label>
+              <label>
+                Taxa fixa padrão (R$)
+                <input name="default_fixed_fee" required defaultValue={(s.defaultFixedFeeCents / 100).toFixed(2).replace('.', ',')} inputMode="decimal" />
+              </label>
+            </div>
+            <button className="btn-primary" type="submit">Salvar configurações</button>
+          </form>
+        </div>
+
+        <div className="card">
+          <h2>Ambiente</h2>
+          <table>
+            <tbody>
+              <tr><th>Simulação de Pix</th><td className="right">{simulationEnabled() ? 'Ativa' : 'Desativada'}</td></tr>
+              <tr><th>Banco</th><td className="right">{process.env.CLOUDFLARE_D1_DATABASE_ID ? 'Cloudflare D1' : 'SQLite (local)'}</td></tr>
+              <tr><th>Cron de manutenção</th><td className="right">{process.env.CRON_SECRET ? 'Protegido' : 'Sem CRON_SECRET'}</td></tr>
+              <tr><th>Webhooks locais</th><td className="right">{process.env.ALLOW_LOCAL_WEBHOOKS === 'true' ? 'Permitidos (dev)' : 'Bloqueados'}</td></tr>
+            </tbody>
+          </table>
+          <p className="small" style={{ marginTop: 14 }}>
+            Integrações com adquirentes e BaaS serão configuradas nesta área depois da fase de estrutura.
+          </p>
+        </div>
+      </div>
+    </>
+  );
+}

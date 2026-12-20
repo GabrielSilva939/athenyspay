@@ -1,0 +1,287 @@
+/**
+ * Fonte única da documentação da API ChacalPay.
+ * A página /dashboard/docs e o arquivo /api/v1/openapi.json são gerados a partir daqui,
+ * então a documentação nunca fica diferente do comportamento real.
+ */
+
+export interface SpecParam {
+  name: string;
+  in: 'path' | 'query' | 'header' | 'body';
+  type: string;
+  required: boolean;
+  description: string;
+}
+
+export interface SpecEndpoint {
+  id: string;
+  group: string;
+  method: 'GET' | 'POST' | 'DELETE';
+  path: string;
+  summary: string;
+  description: string;
+  params: SpecParam[];
+  requestExample?: unknown;
+  responseExample: unknown;
+  errors: { code: string; status: number; meaning: string }[];
+}
+
+export const API_VERSION = 'v1';
+
+export const API_GROUPS = [
+  { id: 'intro', title: 'Introdução' },
+  { id: 'payments', title: 'Cobranças Pix' },
+  { id: 'coupons', title: 'Cupons' },
+  { id: 'balance', title: 'Saldo e saques' },
+  { id: 'webhooks', title: 'Webhooks' },
+  { id: 'errors', title: 'Erros e limites' },
+] as const;
+
+const PAYMENT_EXAMPLE = {
+  id: 'pay_3bf4d7b7419a2e4005a54dae',
+  object: 'payment',
+  status: 'pending',
+  method: 'pix',
+  amount_cents: 28521,
+  fee_cents: 1140,
+  net_cents: 27381,
+  currency: 'BRL',
+  description: 'Curso online + Garantia estendida',
+  customer: { name: 'Ana Souza', email: 'ana@exemplo.com', document: null },
+  metadata: { coupon: 'GROWTH10', subtotal_cents: '31690' },
+  payment_link_id: null,
+  pix: {
+    txid: 'CHACALPAY0000000000000000000000001',
+    copy_paste_code: '00020126...6304ABCD',
+    expires_at: '2026-12-01T12:00:00.000Z',
+  },
+  created_at: '2026-12-01T11:00:00.000Z',
+  paid_at: null,
+  refunded_at: null,
+  expires_at: '2026-12-01T12:00:00.000Z',
+};
+
+const COUPON_EXAMPLE = {
+  id: 'cpn_8d1e2f3a4b5c6d7e8f9a0b1c',
+  object: 'coupon',
+  code: 'BEMVINDO10',
+  type: 'percent',
+  percent_off: 10,
+  amount_off_cents: null,
+  max_uses: 100,
+  uses: 0,
+  expires_at: null,
+  active: true,
+  created_at: '2026-12-01T11:00:00.000Z',
+};
+
+const ERR_AUTH = { code: 'unauthorized', status: 401, meaning: 'Chave ausente, inválida ou revogada.' };
+const ERR_VALIDATION = { code: 'invalid_request_error', status: 400, meaning: 'Campo inválido. A mensagem explica qual.' };
+
+export const API_ENDPOINTS: SpecEndpoint[] = [
+  {
+    id: 'create-payment',
+    group: 'payments',
+    method: 'POST',
+    path: '/api/v1/payments',
+    summary: 'Criar cobrança Pix',
+    description:
+      'Cria uma cobrança Pix com QR Code e código copia e cola. O valor é sempre em centavos inteiros. Se `coupon_code` for enviado, o desconto é calculado no servidor e o valor cobrado é o valor final. Envie `Idempotency-Key` para repetir a mesma requisição sem criar duplicatas: a segunda chamada devolve a cobrança existente com status 200.',
+    params: [
+      { name: 'Idempotency-Key', in: 'header', type: 'string', required: false, description: 'Até 255 caracteres. Repetições com a mesma chave devolvem a mesma cobrança.' },
+      { name: 'amount', in: 'body', type: 'integer', required: true, description: 'Valor em centavos, entre 100 e 100000000. Ex.: 1050 = R$ 10,50.' },
+      { name: 'description', in: 'body', type: 'string', required: false, description: 'Descrição exibida ao pagador.' },
+      { name: 'customer', in: 'body', type: 'object', required: true, description: 'Objeto com name (obrigatório), email e document (opcionais).' },
+      { name: 'coupon_code', in: 'body', type: 'string', required: false, description: 'Código de cupom ativo da sua conta.' },
+      { name: 'metadata', in: 'body', type: 'object', required: false, description: 'Pares chave/valor livres, devolvidos em todas as respostas.' },
+    ],
+    requestExample: {
+      amount: 31690,
+      description: 'Curso online',
+      customer: { name: 'Ana Souza', email: 'ana@exemplo.com' },
+      coupon_code: 'GROWTH10',
+      metadata: { pedido: '1234' },
+    },
+    responseExample: PAYMENT_EXAMPLE,
+    errors: [ERR_AUTH, ERR_VALIDATION, { code: 'coupon_exhausted', status: 400, meaning: 'O cupom atingiu o limite de usos.' }],
+  },
+  {
+    id: 'list-payments',
+    group: 'payments',
+    method: 'GET',
+    path: '/api/v1/payments',
+    summary: 'Listar cobranças',
+    description: 'Lista as cobranças mais recentes. Use os filtros para exportar um período. Máximo de 100 itens por página.',
+    params: [
+      { name: 'status', in: 'query', type: 'string', required: false, description: 'pending, paid, expired ou refunded.' },
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: 'De 1 a 100. Padrão: 20.' },
+      { name: 'created_from', in: 'query', type: 'date', required: false, description: 'AAAA-MM-DD (início, fuso de Brasília).' },
+      { name: 'created_to', in: 'query', type: 'date', required: false, description: 'AAAA-MM-DD (fim do dia, fuso de Brasília).' },
+    ],
+    responseExample: { object: 'list', data: [PAYMENT_EXAMPLE] },
+    errors: [ERR_AUTH, ERR_VALIDATION],
+  },
+  {
+    id: 'get-payment',
+    group: 'payments',
+    method: 'GET',
+    path: '/api/v1/payments/{id}',
+    summary: 'Consultar cobrança',
+    description: 'Retorna o estado atual de uma cobrança. Use para conciliação. Prefira os webhooks para reagir a mudanças em tempo real.',
+    params: [{ name: 'id', in: 'path', type: 'string', required: true, description: 'ID da cobrança (pay_...).' }],
+    responseExample: PAYMENT_EXAMPLE,
+    errors: [ERR_AUTH, { code: 'not_found', status: 404, meaning: 'Cobrança não existe nesta conta.' }],
+  },
+  {
+    id: 'refund-payment',
+    group: 'payments',
+    method: 'POST',
+    path: '/api/v1/payments/{id}/refund',
+    summary: 'Reembolsar cobrança paga',
+    description: 'Estorna uma cobrança paga e lança o reembolso no ledger. Só funciona uma vez por cobrança.',
+    params: [{ name: 'id', in: 'path', type: 'string', required: true, description: 'ID da cobrança paga.' }],
+    responseExample: { ...PAYMENT_EXAMPLE, status: 'refunded', paid_at: '2026-12-01T11:05:00.000Z', refunded_at: '2026-12-01T11:10:00.000Z' },
+    errors: [
+      ERR_AUTH,
+      { code: 'invalid_state', status: 409, meaning: 'A cobrança não está paga ou já foi reembolsada.' },
+      { code: 'insufficient_balance', status: 409, meaning: 'Saldo disponível insuficiente para devolver o valor ao pagador.' },
+    ],
+  },
+  {
+    id: 'simulate-payment',
+    group: 'payments',
+    method: 'POST',
+    path: '/api/v1/payments/{id}/simulate',
+    summary: 'Simular pagamento (ambiente de teste)',
+    description: 'Marca uma cobrança pendente como paga, sem Pix real. Disponível apenas quando a simulação está habilitada na plataforma.',
+    params: [{ name: 'id', in: 'path', type: 'string', required: true, description: 'ID da cobrança pendente.' }],
+    responseExample: { ...PAYMENT_EXAMPLE, status: 'paid', paid_at: '2026-12-01T11:05:00.000Z' },
+    errors: [ERR_AUTH, { code: 'simulation_disabled', status: 403, meaning: 'Simulação desligada neste ambiente.' }],
+  },
+  {
+    id: 'list-coupons',
+    group: 'coupons',
+    method: 'GET',
+    path: '/api/v1/coupons',
+    summary: 'Listar cupons',
+    description: 'Lista todos os cupons da sua conta, com usos e validade.',
+    params: [],
+    responseExample: { object: 'list', data: [COUPON_EXAMPLE] },
+    errors: [ERR_AUTH],
+  },
+  {
+    id: 'create-coupon',
+    group: 'coupons',
+    method: 'POST',
+    path: '/api/v1/coupons',
+    summary: 'Criar cupom',
+    description: 'Cria um cupom percentual (1 a 90%) ou de valor fixo (em centavos). O código é salvo em maiúsculas e deve ser único na sua conta.',
+    params: [
+      { name: 'code', in: 'body', type: 'string', required: true, description: '3 a 30 caracteres: letras, números, _ ou -.' },
+      { name: 'type', in: 'body', type: 'string', required: true, description: '"percent" ou "amount".' },
+      { name: 'percent_off', in: 'body', type: 'integer', required: false, description: 'Obrigatório se type = percent.' },
+      { name: 'amount_off_cents', in: 'body', type: 'integer', required: false, description: 'Obrigatório se type = amount. Mínimo 100.' },
+      { name: 'max_uses', in: 'body', type: 'integer', required: false, description: 'Limite total de usos.' },
+      { name: 'expires_at', in: 'body', type: 'date', required: false, description: 'AAAA-MM-DD. Válido até o fim do dia (horário de Brasília).' },
+    ],
+    requestExample: { code: 'BEMVINDO10', type: 'percent', percent_off: 10, max_uses: 100 },
+    responseExample: COUPON_EXAMPLE,
+    errors: [ERR_AUTH, ERR_VALIDATION, { code: 'duplicate_coupon', status: 409, meaning: 'Já existe um cupom com este código.' }],
+  },
+  {
+    id: 'balance',
+    group: 'balance',
+    method: 'GET',
+    path: '/api/v1/balance',
+    summary: 'Consultar saldo',
+    description: 'Saldo disponível para saque, já descontadas as taxas. Valores em centavos.',
+    params: [],
+    responseExample: { object: 'balance', currency: 'BRL', available_cents: 35717, entries: [{ id: 'led_1', type: 'payment', amount_cents: 28521, description: 'Cobrança pay_3bf4...', created_at: '2026-12-01T11:05:00.000Z' }] },
+    errors: [ERR_AUTH],
+  },
+  {
+    id: 'create-withdrawal',
+    group: 'balance',
+    method: 'POST',
+    path: '/api/v1/withdrawals',
+    summary: 'Solicitar saque via Pix',
+    description: 'Solicita um saque para a chave Pix informada. Fica em análise até a aprovação da equipe. Se o saque for rejeitado, o valor volta ao saldo.',
+    params: [
+      { name: 'amount', in: 'body', type: 'integer', required: true, description: 'Valor em centavos.' },
+      { name: 'pix_key', in: 'body', type: 'string', required: true, description: 'Chave Pix de destino (CPF, CNPJ, e-mail, telefone ou aleatória).' },
+    ],
+    requestExample: { amount: 10000, pix_key: 'financeiro@exemplo.com' },
+    responseExample: { id: 'wd_0a1b2c3d4e5f', object: 'withdrawal', amount_cents: 10000, pix_key: 'financeiro@exemplo.com', status: 'requested', created_at: '2026-12-01T11:00:00.000Z', reviewed_at: null },
+    errors: [ERR_AUTH, ERR_VALIDATION, { code: 'insufficient_balance', status: 409, meaning: 'Saldo disponível insuficiente.' }],
+  },
+  {
+    id: 'list-withdrawals',
+    group: 'balance',
+    method: 'GET',
+    path: '/api/v1/withdrawals',
+    summary: 'Listar saques',
+    description: 'Lista os saques solicitados pela sua conta.',
+    params: [],
+    responseExample: { object: 'list', data: [{ id: 'wd_0a1b2c3d4e5f', object: 'withdrawal', amount_cents: 10000, pix_key: 'financeiro@exemplo.com', status: 'paid', created_at: '2026-12-01T11:00:00.000Z', reviewed_at: '2026-12-01T12:00:00.000Z' }] },
+    errors: [ERR_AUTH],
+  },
+  {
+    id: 'list-webhooks',
+    group: 'webhooks',
+    method: 'GET',
+    path: '/api/v1/webhook-endpoints',
+    summary: 'Listar endpoints de webhook',
+    description: 'Lista os endpoints ativos. O segredo de assinatura não é exibido novamente.',
+    params: [],
+    responseExample: { object: 'list', data: [{ id: 'whe_123', url: 'https://seusite.com.br/webhooks/chacalpay', events: ['payment.paid'] }] },
+    errors: [ERR_AUTH],
+  },
+  {
+    id: 'create-webhook',
+    group: 'webhooks',
+    method: 'POST',
+    path: '/api/v1/webhook-endpoints',
+    summary: 'Criar endpoint de webhook',
+    description:
+      'Cadastra uma URL HTTPS para receber eventos. A resposta traz o segredo (`whsec_...`), mostrado uma única vez, usado para validar a assinatura HMAC-SHA256 de cada entrega.',
+    params: [
+      { name: 'url', in: 'body', type: 'string', required: true, description: 'URL HTTPS pública. Redes privadas e localhost são bloqueadas.' },
+      { name: 'events', in: 'body', type: 'string[]', required: true, description: 'Pelo menos um evento válido: payment.created, payment.paid, payment.expired, payment.refunded ou withdrawal.updated.' },
+    ],
+    requestExample: { url: 'https://seusite.com.br/webhooks/chacalpay', events: ['payment.paid', 'payment.refunded'] },
+    responseExample: { id: 'whe_123', object: 'webhook_endpoint', url: 'https://seusite.com.br/webhooks/chacalpay', events: ['payment.paid', 'payment.refunded'], secret: 'whsec_...' },
+    errors: [ERR_AUTH, ERR_VALIDATION],
+  },
+  {
+    id: 'delete-webhook',
+    group: 'webhooks',
+    method: 'DELETE',
+    path: '/api/v1/webhook-endpoints?id={id}',
+    summary: 'Desativar endpoint de webhook',
+    description: 'Desativa o endpoint. Entregas pendentes para ele deixam de ser feitas.',
+    params: [{ name: 'id', in: 'query', type: 'string', required: true, description: 'ID do endpoint (whe_...).' }],
+    responseExample: { id: 'whe_123', object: 'webhook_endpoint', deleted: true },
+    errors: [ERR_AUTH],
+  },
+];
+
+export const WEBHOOK_HEADERS_DOC = [
+  { header: 'chacalpay-event', meaning: 'Tipo do evento, ex.: payment.paid.' },
+  { header: 'chacalpay-delivery', meaning: 'ID único da entrega. Use para deduplicar.' },
+  { header: 'chacalpay-signature', meaning: 't=<timestamp>,v1=<hmac>. HMAC-SHA256 de "<timestamp>.<corpo bruto>" com o segredo whsec_.' },
+];
+
+export const WEBHOOK_EVENTS_DOC = [
+  { type: 'payment.created', when: 'Cobrança criada.' },
+  { type: 'payment.paid', when: 'Pix confirmado.' },
+  { type: 'payment.expired', when: 'Cobrança venceu sem pagamento.' },
+  { type: 'payment.refunded', when: 'Reembolso concluído.' },
+  { type: 'withdrawal.updated', when: 'Saque mudou de status.' },
+];
+
+export const ERROR_DOC = [
+  { code: 'invalid_request_error', status: 400, meaning: 'Dados inválidos. A mensagem diz o que corrigir.' },
+  { code: 'unauthorized', status: 401, meaning: 'Chave ausente, inválida ou revogada.' },
+  { code: 'not_found', status: 404, meaning: 'Recurso não existe nesta conta.' },
+  { code: 'invalid_state', status: 409, meaning: 'Ação não permitida no estado atual.' },
+  { code: 'internal_error', status: 500, meaning: 'Erro interno. Repita com backoff; se persistir, contate o suporte.' },
+];

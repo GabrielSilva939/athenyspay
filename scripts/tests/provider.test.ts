@@ -1,0 +1,148 @@
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'chacalpay-provider-')), 'provider.db');
+process.env.PIX_KEY = 'chacalpay@teste.com.br';
+delete process.env.PIX_PROVIDER;
+
+let d: any;
+let merchant: any;
+let efiEnvBackup: NodeJS.ProcessEnv;
+
+/** Parceiro falso, só para os testes: tudo habilitado, cobranças em memória. */
+function fakePartner(caps = { subaccount: true, split: true, payout: true }) {
+  const charges = new Map<string, { amountCents: number; state: string; endToEndId?: string }>();
+  return {
+    name: 'fake',
+    capabilities: caps,
+    charges,
+    async createSubaccount() { return { ref: 'sacc_test_1' }; },
+    async createCharge(input: any) {
+      charges.set(input.txid, { amountCents: input.amountCents, state: 'pending' });
+      return { providerChargeId: input.txid, copyPaste: `00020126FAKE${input.txid}` };
+    },
+    async getCharge(txid: string) {
+      const c = charges.get(txid)!;
+      return { state: c.state, amountCents: c.amountCents, endToEndId: c.endToEndId ?? null };
+    },
+    async payout() { return { ref: 'po_1' }; },
+  };
+}
+
+before(async () => {
+  d = {
+    db: require('../../src/lib/db'),
+    users: require('../../src/lib/domain/users'),
+    payments: require('../../src/lib/domain/payments'),
+    provider: require('../../src/lib/domain/provider'),
+    partners: require('../../src/lib/providers'),
+    efi: require('../../src/lib/providers/efi'),
+    ledger: require('../../src/lib/domain/ledger'),
+  };
+  await d.db.migrate();
+  const r = await d.users.registerMerchant({ name: 'Loja Provedor', email: 'prov@t.test', password: 'senha12345', personType: 'pj', document: '11222333000181', legalName: 'Loja Provedor Ltda', responsibleName: 'Ana Souza', phone: '31999990000' });
+  await d.db.db().run("UPDATE merchants SET status = 'approved' WHERE id = ?", [r.merchantId]);
+  merchant = await d.db.db().first('SELECT * FROM merchants WHERE id = ?', [r.merchantId]);
+  efiEnvBackup = { ...process.env };
+});
+
+test('sem parceiro configurado, o modo atual continua valendo', async () => {
+  d.partners.setPixProviderForTests(null);
+  const { payment } = await d.payments.createPayment(merchant, { amountCents: 1000, customerName: 'Comprador Teste', actor: { type: 'merchant' } });
+  assert.match(payment.pix_code, /PIX|BR\.GOV|0002/i);
+  assert.notEqual(payment.pix_txid.length, 32);
+});
+
+let partnerShared: ReturnType<typeof fakePartner>;
+test('com parceiro, a cobrança sai do parceiro e fica registrada para conciliação', async () => {
+  const partner = (partnerShared = fakePartner());
+  d.partners.setPixProviderForTests(partner);
+  await d.provider.ensureProviderAccount(merchant);
+  const { payment } = await d.payments.createPayment(merchant, { amountCents: 2500, customerName: 'Comprador Parceiro', actor: { type: 'merchant' } });
+  assert.equal(payment.pix_txid.length, 32);
+  assert.match(payment.pix_code, /^00020126FAKE/);
+  const ref = await d.db.db().first('SELECT provider_charge_id FROM payment_provider_refs WHERE payment_id = ?', [payment.id]);
+  assert.equal(ref.provider_charge_id, payment.pix_txid);
+});
+
+test('conciliação marca como paga só com valor igual ao da cobrança', async () => {
+  const partner = partnerShared;
+  d.partners.setPixProviderForTests(partner);
+  const { payment } = await d.payments.createPayment(merchant, { amountCents: 3000, customerName: 'Comprador Valor', actor: { type: 'merchant' } });
+  partner.charges.get(payment.pix_txid)!.state = 'paid';
+  partner.charges.get(payment.pix_txid)!.amountCents = 2999; // valor divergente
+  let r = await d.payments.reconcileProviderPayments();
+  assert.equal(r.paid, 0);
+  partner.charges.get(payment.pix_txid)!.amountCents = 3000;
+  r = await d.payments.reconcileProviderPayments();
+  assert.ok(r.paid >= 1);
+  const row = await d.db.db().first('SELECT status FROM payments WHERE id = ?', [payment.id]);
+  assert.equal(row.status, 'paid');
+});
+
+test('conciliação isola erro de uma cobrança e segue com as demais', async () => {
+  const partner = partnerShared;
+  d.partners.setPixProviderForTests(partner);
+  // cobrança que o parceiro não conhece (erro na consulta)
+  await d.db.db().run("INSERT INTO payment_provider_refs (payment_id, provider, provider_charge_id, created_at) SELECT id, 'fake', 'txid_inexistente_123456789012345', created_at FROM payments WHERE merchant_id = ? AND status = 'pending' LIMIT 1", [merchant.id]);
+  const r = await d.payments.reconcileProviderPayments();
+  assert.ok(r.failed >= 1);
+});
+
+test('sem split confirmado, o parceiro não cria cobrança (o dinheiro não pode ir inteiro para a plataforma)', async () => {
+  d.partners.setPixProviderForTests(fakePartner({ subaccount: true, split: false, payout: false }));
+  await assert.rejects(
+    d.payments.createPayment(merchant, { amountCents: 1000, customerName: 'Comprador Sem Split', actor: { type: 'merchant' } }),
+    /aguardando a integração/,
+  );
+});
+
+test('lojista sem subconta ativa não recebe cobrança pelo parceiro', async () => {
+  const other = await d.users.registerMerchant({ name: 'Loja Sem Conta', email: 'semconta@t.test', password: 'senha12345', personType: 'pf', document: '11144477735', responsibleName: 'Joao da Silva', phone: '31988887777' });
+  await d.db.db().run("UPDATE merchants SET status = 'approved' WHERE id = ?", [other.merchantId]);
+  const m = await d.db.db().first('SELECT * FROM merchants WHERE id = ?', [other.merchantId]);
+  d.partners.setPixProviderForTests(fakePartner());
+  await assert.rejects(
+    d.payments.createPayment(m, { amountCents: 1000, customerName: 'Comprador Sem Conta', actor: { type: 'merchant' } }),
+    /ainda não foi criada no parceiro/,
+  );
+});
+
+test('criar subconta: sem confirmação do parceiro, fica pendente sem derrubar a aprovação', async () => {
+  const pending = await d.users.registerMerchant({ name: 'Loja Pendente', email: 'pendente@t.test', password: 'senha12345', personType: 'pf', document: '11144477735', responsibleName: 'Maria Lima', phone: '31977776666' });
+  const m = await d.db.db().first('SELECT * FROM merchants WHERE id = ?', [pending.merchantId]);
+  d.partners.setPixProviderForTests(fakePartner({ subaccount: false, split: false, payout: false }));
+  assert.equal(await d.provider.ensureProviderAccount(m), 'pending');
+  const row = await d.db.db().first('SELECT status FROM provider_accounts WHERE merchant_id = ?', [m.id]);
+  assert.equal(row.status, 'pending');
+});
+
+test('saque é bloqueado enquanto o parceiro não confirmou saque por Pix', async () => {
+  d.partners.setPixProviderForTests(fakePartner({ subaccount: true, split: true, payout: false }));
+  await assert.rejects(d.ledger.requestWithdrawal(merchant, 10000, 'chave@teste.com'), /aguardando a integração de saque/);
+});
+
+test('Efí: capacidades começam tudo desligadas e a criação de subconta não é simulada', async () => {
+  const cfg = { clientId: 'x', clientSecret: 'y', pfx: Buffer.from('x'), passphrase: '', pixKey: 'k', sandbox: true };
+  const efi = new d.efi.EfiProvider(cfg);
+  assert.deepEqual(efi.capabilities, { subaccount: false, split: false, payout: false });
+  await assert.rejects(efi.createSubaccount({}), /aguardando confirmação da Efí/);
+  await assert.rejects(efi.payout({}), /aguardando confirmação da Efí/);
+  await assert.rejects(efi.createCharge({ txid: 'a'.repeat(32), amountCents: 100, description: 'x', expiresInSeconds: 60 }), /aguardando confirmação da Efí/);
+});
+
+test('Efí: configuração vem só do ambiente e falta de variável não ativa o parceiro', () => {
+  assert.equal(d.efi.efiConfigFromEnv({}), null);
+  const cfg = d.efi.efiConfigFromEnv({ EFI_CLIENT_ID: 'id', EFI_CLIENT_SECRET: 's', EFI_CERT_P12_BASE64: Buffer.from('pfx').toString('base64'), EFI_PIX_KEY: 'chave' });
+  assert.equal(cfg.sandbox, true);
+  assert.equal(cfg.passphrase, '');
+  assert.equal(cfg.pfx.toString(), 'pfx');
+});
+
+test('sem PIX_PROVIDER, nenhum parceiro é usado', () => {
+  d.partners.setPixProviderForTests(undefined);
+  assert.equal(d.partners.getPixProvider(), null);
+});

@@ -1,0 +1,54 @@
+import { withApiAuth, readJson, ok } from '@/lib/api';
+import { AppError, parseDateParam } from '@/lib/util';
+import { createPayment, listPayments, serializePayment } from '@/lib/domain/payments';
+import { chargeWithCoupon } from '@/lib/domain/growth';
+import type { PaymentStatus } from '@/lib/types';
+
+export const dynamic = 'force-dynamic';
+
+const STATUSES: PaymentStatus[] = ['pending', 'paid', 'expired', 'refunded'];
+
+/** POST /api/v1/payments — cria uma cobrança Pix. Aceita Idempotency-Key. */
+export async function POST(req: Request) {
+  return withApiAuth(req, async ({ merchant }) => {
+    const body = await readJson(req);
+    if (!Number.isInteger(body.amount)) {
+      throw new AppError('O campo "amount" deve ser um inteiro em centavos (ex.: 1050 = R$ 10,50).', 400, 'invalid_amount');
+    }
+    const customer = body.customer ?? {};
+    const metadata = body.metadata && typeof body.metadata === 'object' ? (body.metadata as Record<string, string>) : null;
+    const idempotencyKey = req.headers.get('idempotency-key');
+    if (idempotencyKey && idempotencyKey.length > 255) throw new AppError('Idempotency-Key muito longa.');
+
+    const couponCode = typeof body.coupon_code === 'string' ? body.coupon_code : null;
+    const { payment, created } = await chargeWithCoupon(merchant.id, body.amount, couponCode, (finalAmount, couponMeta) =>
+      createPayment(merchant, {
+        amountCents: finalAmount,
+        description: typeof body.description === 'string' ? body.description : null,
+        customerName: String(customer.name ?? ''),
+        customerEmail: customer.email ? String(customer.email) : null,
+        customerDocument: customer.document ? String(customer.document) : null,
+        metadata: { ...(metadata ?? {}), ...couponMeta },
+        idempotencyKey,
+        actor: { type: 'api' },
+      }),
+    );
+    return ok(serializePayment(payment), created ? 201 : 200);
+  });
+}
+
+/** GET /api/v1/payments?status=paid&limit=20&created_from=2026-12-01&created_to=2026-12-31 */
+export async function GET(req: Request) {
+  return withApiAuth(req, async ({ merchant }) => {
+    const url = new URL(req.url);
+    const status = url.searchParams.get('status') ?? '';
+    if (status && !STATUSES.includes(status as PaymentStatus)) throw new AppError('Status inválido.');
+    const limit = Math.min(Number(url.searchParams.get('limit') ?? 20) || 20, 100);
+    const from = url.searchParams.get('created_from');
+    const to = url.searchParams.get('created_to');
+    const createdFrom = from ? parseDateParam(from, 'created_from', false) : undefined;
+    const createdTo = to ? parseDateParam(to, 'created_to', true) : undefined;
+    const rows = await listPayments({ merchantId: merchant.id, status: status as PaymentStatus | '', limit, createdFrom, createdTo });
+    return ok({ object: 'list', data: rows.map(serializePayment) });
+  });
+}
