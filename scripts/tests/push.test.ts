@@ -52,24 +52,28 @@ test('venda pendente chega ao dono e à equipe, nunca a quem não é da loja', a
   await push.notifyMerchantUsers(merchantId, push.pushMessages.paymentPending({ id: 'pay_1', amount_cents: 10000, customer_name: 'Ana' }));
   const endpoints = sent.map((s) => s.endpoint).sort();
   assert.deepEqual(endpoints, ['https://push.example.test/dono', 'https://push.example.test/membro']);
-  assert.equal(sent[0].payload.title, 'Athenys Pay · Venda pendente');
-  assert.match(sent[0].payload.body, /R\$\s?100,00 · Ana/);
+  assert.equal(sent[0].payload.title, 'Pix gerado');
+  assert.match(sent[0].payload.body, /^Valor: R\$\s?100,00$/);
   assert.equal(sent[0].payload.url, '/dashboard/cobrancas');
 });
 
-test('os quatro eventos têm título com o nome Athenys Pay e destino correto', () => {
+test('notificações curtas no padrão das plataformas e destino correto', () => {
   const m = push.pushMessages;
   const cases = [
-    [m.paymentPending({ id: 'p', amount_cents: 5000, customer_name: 'X' }), 'Venda pendente', '/dashboard/cobrancas'],
-    [m.paymentApproved({ id: 'p', amount_cents: 5000, customer_name: 'X' }), 'Venda aprovada', '/dashboard/cobrancas'],
+    [m.paymentPending({ id: 'p', amount_cents: 5000, customer_name: 'X' }), 'Pix gerado', '/dashboard/cobrancas'],
+    [m.paymentApproved({ id: 'p', amount_cents: 5000, customer_name: 'X' }), 'Venda aprovada! 💰', '/dashboard/cobrancas'],
     [m.withdrawalRequested('wd_1', 5000), 'Saque solicitado', '/dashboard/financeiro'],
-    [m.withdrawalApproved('wd_1', 5000), 'Saque aprovado', '/dashboard/financeiro'],
+    [m.withdrawalApproved('wd_1', 5000), 'Saque aprovado ✅', '/dashboard/financeiro'],
   ];
   for (const [msg, label, url] of cases) {
-    assert.equal(msg.title, `Athenys Pay · ${label}`);
+    assert.equal(msg.title, label);
     assert.equal(msg.url, url);
-    assert.match(msg.body, /R\$\s?50,00/);
+    assert.match(msg.body, /R\$\s?50,00$/);
+    assert.ok(!msg.body.includes('X'), 'o nome do cliente não aparece na notificação');
   }
+  const sale = m.paymentApproved({ id: 'p', amount_cents: 9700, fee_cents: 466, customer_name: 'X' });
+  assert.match(sale.body, /^Sua comissão: R\$\s?92,34$/);
+  assert.equal(sale.sound, 'sale');
 });
 
 test('inscrição expirada (410) é removida e não quebra o envio', async () => {
