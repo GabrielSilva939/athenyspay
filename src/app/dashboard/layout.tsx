@@ -25,6 +25,7 @@ const GROUPS: NavGroup[] = [
       { href: '/dashboard/financeiro', label: 'Financeiro', icon: 'wallet' },
       { href: '/dashboard/taxas', label: 'Taxas e prazos', icon: 'receipt' },
       { href: '/dashboard/recuperacao', label: 'Recuperação', icon: 'chart' },
+      { href: '/dashboard/rastreamento', label: 'Rastreamento', icon: 'chart' },
     ],
   },
   {
