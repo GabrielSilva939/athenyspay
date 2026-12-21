@@ -554,3 +554,49 @@ CREATE TABLE IF NOT EXISTS meta_capi_events (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_meta_capi_events_merchant ON meta_capi_events(merchant_id, created_at);
+
+-- Conexão com o Meta Ads (token do próprio lojista) para puxar campanhas, gasto e orçamento.
+CREATE TABLE IF NOT EXISTS meta_ads_conn (
+  merchant_id TEXT PRIMARY KEY REFERENCES merchants(id),
+  access_token TEXT NOT NULL,
+  accounts TEXT NOT NULL DEFAULT '[]',
+  last_sync_at TEXT,
+  last_error TEXT,
+  updated_at TEXT NOT NULL
+);
+-- Objetos do Meta Ads (campanha, conjunto, anúncio) com status e orçamento atuais.
+CREATE TABLE IF NOT EXISTS meta_ads_objects (
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  level TEXT NOT NULL CHECK (level IN ('campaign', 'adset', 'ad')),
+  object_id TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  campaign_id TEXT,
+  adset_id TEXT,
+  name TEXT NOT NULL,
+  status TEXT,
+  effective_status TEXT,
+  daily_budget_cents INTEGER,
+  lifetime_budget_cents INTEGER,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (merchant_id, level, object_id)
+);
+-- Métricas diárias do Meta Ads por objeto (gasto, impressões, cliques).
+CREATE TABLE IF NOT EXISTS meta_ads_insights (
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  level TEXT NOT NULL CHECK (level IN ('campaign', 'adset', 'ad')),
+  object_id TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  spend_cents INTEGER NOT NULL DEFAULT 0,
+  impressions INTEGER NOT NULL DEFAULT 0,
+  clicks INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (merchant_id, level, object_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_meta_ads_insights_day ON meta_ads_insights(merchant_id, day);
+
+-- Ajustes do rastreamento: imposto sobre o faturamento e custo por venda, para o lucro real.
+CREATE TABLE IF NOT EXISTS tracking_settings (
+  merchant_id TEXT PRIMARY KEY REFERENCES merchants(id),
+  tax_bps INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
