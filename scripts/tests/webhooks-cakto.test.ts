@@ -136,7 +136,7 @@ test('webhook formato Cakto: agrupado manda a venda inteira numa lista e respeit
 test('webhook formato Cakto: validações e evento de teste', async () => {
   const base = { name: 'X', url: `http://127.0.0.1:${port}/c`, events: ['purchase_approved'], productIds: [], mode: 'individual', secret: '' };
   await assert.rejects(d.webhooks.createOrderWebhook(merchantId, { ...base, name: '' }, actor), /nome/);
-  await assert.rejects(d.webhooks.createOrderWebhook(merchantId, { ...base, events: ['boleto_gerado'] }, actor), /evento/);
+  await assert.rejects(d.webhooks.createOrderWebhook(merchantId, { ...base, events: ['evento_inventado'] }, actor), /evento/);
   await assert.rejects(d.webhooks.createOrderWebhook(merchantId, { ...base, productIds: ['prd_de_outra_loja'] }, actor), /Produto/);
   await assert.rejects(d.webhooks.createOrderWebhook(merchantId, { ...base, secret: 'curta' }, actor), /16 a 100/);
   const hook = await d.webhooks.createOrderWebhook(merchantId, base, actor);

@@ -16,16 +16,44 @@ export const ORDER_EVENTS: { id: OrderEvent; label: string; legacy: string }[] =
   { id: 'refund', label: 'Reembolso', legacy: 'payment.refunded' },
 ];
 
-/** Eventos que a Cakto tem e a Athenys ainda não gera (mostrados como "Em breve"). */
-export const SOON_EVENTS = [
-  'Boleto gerado',
-  'Compra recusada',
-  'Chargeback',
-  'Abandono de checkout',
-  'Reembolso solicitado',
-  'Assinatura criada, renovada e cancelada',
-  'Parcelamento',
+/** Todos os eventos da Cakto, na mesma ordem da tela de webhooks dela. `ready` = a Athenys já gera. */
+export const CAKTO_EVENTS: { id: string; label: string; ready: boolean }[] = [
+  { id: 'boleto_gerado', label: 'Boleto gerado', ready: false },
+  { id: 'pix_gerado', label: 'Pix gerado', ready: true },
+  { id: 'purchase_approved', label: 'Compra aprovada', ready: true },
+  { id: 'purchase_refused', label: 'Compra recusada', ready: false },
+  { id: 'refund', label: 'Reembolso', ready: true },
+  { id: 'chargeback', label: 'Chargeback', ready: false },
+  { id: 'subscription_canceled', label: 'Assinatura cancelada', ready: false },
+  { id: 'subscription_renewed', label: 'Assinatura renovada', ready: false },
+  { id: 'checkout_abandonment', label: 'Abandono de Checkout', ready: false },
+  { id: 'picpay_gerado', label: 'PicPay gerado', ready: false },
+  { id: 'nubank_gerado', label: 'Nubank gerado', ready: false },
+  { id: 'subscription_created', label: 'Assinatura criada', ready: false },
+  { id: 'subscription_renewal_refused', label: 'Renovação de assinatura recusada', ready: false },
+  { id: 'subscription_paused', label: 'Assinatura pausada', ready: false },
+  { id: 'subscription_reactivated', label: 'Assinatura reativada', ready: false },
+  { id: 'subscription_overdue', label: 'Assinatura atrasada', ready: false },
+  { id: 'subscription_recovered', label: 'Assinatura recuperada', ready: false },
+  { id: 'refund_requested', label: 'Reembolso solicitado', ready: false },
+  { id: 'chargeback_defense_available', label: 'Defesa de chargeback ou MED disponível', ready: false },
+  { id: 'purchase_email_not_delivered', label: 'E-mail de compra não entregue', ready: false },
+  { id: 'oxxo_gerado', label: 'OXXO gerado', ready: false },
+  { id: 'spei_gerado', label: 'SPEI gerado', ready: false },
+  { id: 'pse_gerado', label: 'PSE gerado', ready: false },
+  { id: 'nequi_gerado', label: 'Nequi gerado', ready: false },
+  { id: 'pix_expirado', label: 'Pix expirado', ready: true },
+  { id: 'installment_paid', label: 'Parcela paga — Parcelamento Inteligente', ready: false },
+  { id: 'installment_refused', label: 'Parcela recusada — Parcelamento Inteligente', ready: false },
+  { id: 'installments_overdue', label: 'Parcelamento em atraso', ready: false },
+  { id: 'installments_regularized', label: 'Parcelamento regularizado', ready: false },
+  { id: 'installments_completed', label: 'Parcelamento concluído', ready: false },
+  { id: 'installments_canceled', label: 'Parcelamento cancelado', ready: false },
+  { id: 'renewal_pending', label: 'Renovação pendente', ready: false },
 ];
+
+/** Eventos que a Cakto tem e a Athenys ainda não gera (mostrados como "Em breve"). */
+export const SOON_EVENTS = CAKTO_EVENTS.filter((e) => !e.ready).map((e) => e.label);
 
 export function orderEventFromLegacy(type: string): OrderEvent | null {
   return ORDER_EVENTS.find((e) => e.legacy === type)?.id ?? null;

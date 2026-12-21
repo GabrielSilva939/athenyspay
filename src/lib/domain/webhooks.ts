@@ -2,7 +2,8 @@ import { db } from '../db';
 import { AppError, addMinutes, newId, nowIso, randomToken, signPayload } from '../util';
 import { audit } from './audit';
 import type { DeliveryRow, EndpointRow } from '../types';
-import { ORDER_EVENTS, loadOrderContext, orderBodies, orderEventFromLegacy, sampleBody, type OrderEvent } from './webhook-orders';
+import { CAKTO_EVENTS, ORDER_EVENTS, loadOrderContext, orderBodies, orderData, orderEventFromLegacy, sampleBody, type OrderEvent } from './webhook-orders';
+import { adapterBody, adapterRequest, appSampleBody, appsForEndpoints } from './apps';
 
 export const WEBHOOK_EVENTS = [
   'payment.created',
@@ -99,11 +100,21 @@ export async function emitEvent(merchantId: string, type: string, data: unknown,
     : [];
   if (orderTargets.length && orderEvent && paymentId) {
     const ctx = await loadOrderContext(paymentId);
+    const apps = await appsForEndpoints(orderTargets.map((e) => e.id));
     if (ctx) {
       for (const endpoint of orderTargets) {
         const cfg = settings.get(endpoint.id)!;
         if (cfg.productIds.length && (!ctx.productId || !cfg.productIds.includes(ctx.productId))) continue;
-        for (const body of orderBodies(ctx, orderEvent, endpoint.secret, cfg.mode)) {
+        const app = apps.get(endpoint.id);
+        if (app && !app.app.url) {
+          // UTMify, Memberkit, Cademí: a chamada é na API do app, com o pedido inteiro.
+          const body = adapterBody(app.app, app.creds, orderEvent, ctx.items.map((i) => orderData(ctx, i)), false);
+          if (body) created.push(await insertDelivery(endpoint.id, merchantId, paymentId, orderEvent, body));
+          continue;
+        }
+        for (const raw of orderBodies(ctx, orderEvent, endpoint.secret, cfg.mode)) {
+          // Apps com URL e credenciais (TheMembers, Voxuy, ActiveCampaign, Spedy) recebem as credenciais junto.
+          const body = app && Object.keys(app.creds).length ? JSON.stringify({ ...JSON.parse(raw), integration: { app: app.app.id, ...app.creds } }) : raw;
           created.push(await insertDelivery(endpoint.id, merchantId, paymentId, orderEvent, body));
         }
       }
@@ -160,7 +171,7 @@ export async function createOrderWebhook(merchantId: string, input: WebhookInput
   const name = input.name.trim().slice(0, 60);
   if (!name) throw new AppError('Dê um nome ao webhook.');
   const url = assertSafeWebhookUrl(input.url);
-  const valid = ORDER_EVENTS.map((e) => e.id as string);
+  const valid = CAKTO_EVENTS.map((e) => e.id);
   const events = [...new Set(input.events)].filter((e) => valid.includes(e));
   if (events.length === 0) throw new AppError('Selecione pelo menos um evento.');
   const mode: WebhookMode = input.mode === 'grouped' ? 'grouped' : 'individual';
@@ -176,7 +187,10 @@ export async function createOrderWebhook(merchantId: string, input: WebhookInput
   if (custom && (custom.length < 16 || custom.length > 100 || /\s/.test(custom))) {
     throw new AppError('A chave secreta precisa ter de 16 a 100 caracteres, sem espaços. Deixe em branco para gerar uma.');
   }
-  const count = await db().first<{ c: number }>('SELECT COUNT(*) AS c FROM webhook_endpoints WHERE merchant_id = ? AND active = 1', [merchantId]);
+  const count = await db().first<{ c: number }>(
+    'SELECT COUNT(*) AS c FROM webhook_endpoints WHERE merchant_id = ? AND active = 1 AND id NOT IN (SELECT endpoint_id FROM app_integrations)',
+    [merchantId],
+  );
   if ((count?.c ?? 0) >= 10) throw new AppError('Limite de 10 webhooks ativos por conta.');
 
   const id = newId('we');
@@ -203,7 +217,8 @@ export async function listWebhooks(merchantId: string): Promise<WebhookListItem[
   return db().all<WebhookListItem>(
     `SELECT e.*, s.name, s.product_ids, s.mode FROM webhook_endpoints e
      LEFT JOIN webhook_settings s ON s.endpoint_id = e.id
-     WHERE e.merchant_id = ? AND e.active = 1 ORDER BY e.created_at DESC`,
+     WHERE e.merchant_id = ? AND e.active = 1 AND e.id NOT IN (SELECT endpoint_id FROM app_integrations)
+     ORDER BY e.created_at DESC`,
     [merchantId],
   );
 }
@@ -214,6 +229,12 @@ export async function sendTestEvent(merchantId: string, endpointId: string, rawE
   if (!e) throw new AppError('Webhook não encontrado.', 404, 'not_found');
   const cfg = (await settingsFor([e.id])).get(e.id);
   const event = (ORDER_EVENTS.find((x) => x.id === rawEvent)?.id ?? 'purchase_approved') as OrderEvent;
+  const app = (await appsForEndpoints([e.id])).get(e.id);
+  if (app) {
+    const appBody = appSampleBody(app.app, app.creds, event, e.secret);
+    if (!appBody) throw new AppError('Este app não usa esse evento.');
+    return deliverOne(await insertDelivery(e.id, merchantId, null, event, appBody));
+  }
   const body = cfg
     ? JSON.stringify(JSON.parse(sampleBody(event, e.secret, cfg.mode)))
     : JSON.stringify({ id: newId('evt'), object: 'event', type: 'test', created: nowIso(), data: { message: 'Evento de teste' } });
@@ -256,10 +277,14 @@ export async function deliverOne(deliveryId: string): Promise<boolean> {
   let ok = false;
 
   try {
-    const target = assertSafeWebhookUrl(d.url);
+    const app = (await appsForEndpoints([d.endpoint_id])).get(d.endpoint_id);
+    const viaApi = app && !app.app.url ? adapterRequest(app.app, app.creds) : null;
+    const target = assertSafeWebhookUrl(viaApi?.url ?? d.url);
     const res = await fetch(target, {
       method: 'POST',
-      headers: d.order_format
+      headers: viaApi
+        ? viaApi.headers
+        : d.order_format
         ? {
             'content-type': 'application/json',
             'user-agent': 'AthenysBot/1.0',

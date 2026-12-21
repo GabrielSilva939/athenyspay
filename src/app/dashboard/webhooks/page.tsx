@@ -2,7 +2,7 @@ import { ConsumeSecret } from '@/components/consume-secret';
 import { requireMerchant, readOneTimeSecret } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { WEBHOOK_EVENTS, deliveryStats24h, listDeliveries, listWebhooks } from '@/lib/domain/webhooks';
-import { ORDER_EVENTS, SOON_EVENTS, sampleBody } from '@/lib/domain/webhook-orders';
+import { CAKTO_EVENTS, ORDER_EVENTS, sampleBody } from '@/lib/domain/webhook-orders';
 import { listProducts } from '@/lib/domain/products';
 import { hasPermission } from '@/lib/permissions';
 import { WebhookForm } from '@/components/webhook-form';
@@ -21,7 +21,7 @@ const EVENT_HELP: Record<string, string> = {
   'payment.expired': 'Cobrança expirou',
   'payment.refunded': 'Reembolso',
   'withdrawal.updated': 'Saque mudou de status',
-  ...Object.fromEntries(ORDER_EVENTS.map((e) => [e.id, e.label])),
+  ...Object.fromEntries(CAKTO_EVENTS.map((e) => [e.id, e.label])),
   test: 'Evento de teste',
 };
 
@@ -87,8 +87,8 @@ export default async function WebhooksPage({
         <h2 style={{ margin: 0 }}>Meus webhooks ({hooks.length})</h2>
         <WebhookForm
           action={createOrderWebhookAction}
-          events={ORDER_EVENTS.map((e) => ({ id: e.id, label: e.label }))}
-          soon={SOON_EVENTS}
+          events={CAKTO_EVENTS}
+          soon={[]}
           products={products.map((p) => ({ id: p.id, name: p.name }))}
           samples={samples}
           disabled={!canManage}

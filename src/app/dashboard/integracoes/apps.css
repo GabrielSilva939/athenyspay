@@ -1,0 +1,56 @@
+/* Integrações > Apps, no formato da Cakto (grade de blocos, painel lateral e modal). */
+.apps-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 4px; }
+.app-tile { position: relative; height: 128px; border-radius: 14px; background: var(--panel-2); border: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: center; text-decoration: none; transition: transform .15s ease, border-color .15s ease, background .15s ease; }
+.app-tile:hover { text-decoration: none; transform: translateY(-2px); border-color: color-mix(in srgb, var(--orange) 50%, var(--border)); }
+.app-word { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
+.app-tile-notazz .app-word { font-family: 'JetBrains Mono', ui-monospace, monospace; font-weight: 600; letter-spacing: .04em; text-transform: lowercase; }
+.app-tile-themembers .app-word { font-size: 24px; letter-spacing: -0.03em; }
+.app-tile-activecampaign .app-word { font-size: 22px; font-weight: 500; }
+.app-tile-activecampaign .app-word::after { content: ' >'; }
+.app-tile-astron .app-word { font-size: 17px; letter-spacing: .08em; text-transform: uppercase; }
+.app-tile-memberkit .app-word { font-size: 30px; }
+.app-tile-smsfunnel .app-word { font-size: 25px; }
+.app-tile-voxuy .app-word { font-weight: 500; }
+.app-tile-muted { opacity: .45; }
+.app-tile-muted .app-word { color: var(--muted); }
+.app-count { position: absolute; right: 10px; bottom: 10px; font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
+:root[data-theme='light'] .app-tile .app-word[style*='#ffffff'], :root[data-theme='light'] .app-tile .app-word[style*='#f2f2f2'] { color: var(--text) !important; }
+
+.app-drawer-wrap { position: fixed; inset: 0; z-index: 70; }
+.app-drawer-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.55); }
+.app-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(640px, 100vw); background: var(--panel); border-left: 1px solid var(--border);
+  padding: 22px 24px; overflow-y: auto; animation: app-slide .2s ease; }
+@keyframes app-slide { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+.app-drawer-close { font-size: 22px; line-height: 1; color: var(--muted); text-decoration: none; padding: 2px 4px; }
+.app-filters { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; margin: 18px 0 14px; }
+.app-filters input, .app-filters select { margin: 0; }
+.app-table { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.app-table-head { display: grid; grid-template-columns: 1fr 1fr; background: var(--panel-2); padding: 12px 16px; font-size: 13px; color: var(--muted); text-align: center; }
+.app-table-empty { padding: 16px; text-align: center; font-size: 13px; color: var(--muted); }
+.app-table-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 14px 16px; border-top: 1px solid var(--border); }
+
+.app-modal { display: grid; gap: 12px; }
+.app-float { display: grid; gap: 4px; margin: 0; }
+.app-float > span:first-child { font-size: 12px; color: var(--muted); }
+.app-float input { margin: 0; }
+.app-secret { display: flex; gap: 6px; align-items: center; }
+.app-secret input { flex: 1; }
+.app-select { position: relative; }
+.app-select-btn { width: 100%; display: flex; justify-content: space-between; align-items: center; text-align: left; background: var(--panel-2);
+  border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; color: var(--text); font-style: normal; cursor: pointer; }
+.app-select-btn .muted { font-style: italic; }
+.app-select-list { margin-top: 6px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; max-height: 260px; overflow-y: auto; background: var(--panel); display: grid; gap: 4px; }
+.app-select-list .check { margin: 0; }
+.app-external summary { cursor: pointer; padding: 10px 0; }
+
+@media (max-width: 900px) { .apps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .app-tile { height: 104px; } .app-word { font-size: 22px; } }
+@media (max-width: 560px) { .app-filters { grid-template-columns: 1fr; } .app-table-head { display: none; } .app-table-row { grid-template-columns: 1fr; } }
+.app-word { text-align: center; padding: 0 10px; }
+.app-table-row select { width: auto; margin: 0; }
+@media (max-width: 560px) {
+  .app-tile-activecampaign .app-word { font-size: 15px; }
+  .app-tile-astron .app-word { font-size: 12.5px; }
+  .app-tile-themembers .app-word, .app-tile-smsfunnel .app-word { font-size: 19px; }
+  .app-tile-memberkit .app-word { font-size: 22px; }
+}
