@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { CopyButton } from './client-ui';
 
-type Ev = { id: string; label: string };
+type Ev = { id: string; label: string; ready?: boolean };
 
 /** Formulário "Adicionar Webhook" no formato da Cakto, com o modelo do dado enviado. */
 export function WebhookForm({
@@ -25,7 +25,7 @@ export function WebhookForm({
   const [chosen, setChosen] = useState<string[]>(['purchase_approved']);
   const [mode, setMode] = useState<'individual' | 'grouped'>('individual');
   const [showSecret, setShowSecret] = useState(false);
-  const sample = useMemo(() => samples[`${chosen[0] ?? 'purchase_approved'}:${mode}`] ?? '', [samples, chosen, mode]);
+  const sample = useMemo(() => samples[`${chosen.find((c) => samples[`${c}:${mode}`]) ?? 'purchase_approved'}:${mode}`] ?? '', [samples, chosen, mode]);
   const all = chosen.length === events.length;
 
   if (!open) {
@@ -74,6 +74,7 @@ export function WebhookForm({
                   onChange={() => setChosen((c) => (c.includes(e.id) ? c.filter((x) => x !== e.id) : [...c, e.id]))}
                 />
                 {e.label} <span className="mono small muted">{e.id}</span>
+                {e.ready === false ? <span className="badge" title="Fica salvo e passa a disparar quando a Athenys gerar esse evento">Em breve</span> : null}
               </label>
             ))}
             {soon.map((s) => (

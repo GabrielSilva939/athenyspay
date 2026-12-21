@@ -600,3 +600,14 @@ CREATE TABLE IF NOT EXISTS tracking_settings (
   tax_bps INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL
 );
+
+-- Apps (Integrações > Apps, como na Cakto). Cada app é um webhook com credenciais do app.
+-- Apps com URL recebem o webhook no formato Cakto; UTMify, Memberkit e Cademí são chamados pela API deles.
+CREATE TABLE IF NOT EXISTS app_integrations (
+  endpoint_id TEXT PRIMARY KEY REFERENCES webhook_endpoints(id),
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  app TEXT NOT NULL,
+  credentials TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_app_integrations_merchant ON app_integrations(merchant_id, app);
