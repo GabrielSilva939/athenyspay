@@ -28,7 +28,7 @@ let audio: HTMLAudioElement | null = null;
 export function playSaleSound() {
   if (!soundEnabled()) return;
   try {
-    audio ??= new Audio('/sons/venda.mp3?v=2');
+    audio ??= new Audio('/sons/venda.mp3?v=3');
     audio.currentTime = 0;
     void audio.play().catch(() => undefined);
   } catch {
