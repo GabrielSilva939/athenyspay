@@ -23,13 +23,13 @@ before(async () => {
 });
 
 test('sem aprovação não cria link de pagamento (quando a aprovação é exigida)', async () => {
-  process.env.REQUIRE_APPROVAL = '1';
+  process.env.REQUIRE_DOCUMENTS = '1';
   try {
     await assert.rejects(links.createPaymentLink(merchantId, 'Curso', 'Teste', 10000, 'usr_x'), /aprovado/);
     const count = await db.db().first('SELECT COUNT(*) AS n FROM payment_links WHERE merchant_id = ?', [merchantId]);
     assert.equal(count.n, 0);
   } finally {
-    delete process.env.REQUIRE_APPROVAL;
+    delete process.env.REQUIRE_DOCUMENTS;
   }
 });
 

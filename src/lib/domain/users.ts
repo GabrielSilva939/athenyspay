@@ -97,10 +97,11 @@ export async function getMerchantById(id: string): Promise<MerchantRow | undefin
 /**
  * Modo de teste (dez/2026): enquanto a Athenys não opera de verdade, contas sem documentos
  * podem criar produtos, checkouts, cobranças e chaves de API. Saques continuam exigindo aprovação.
- * Para voltar a exigir documentos, defina REQUIRE_APPROVAL=1 na Vercel (ou troque o padrão abaixo).
+ * Para voltar a exigir documentos, defina REQUIRE_DOCUMENTS=1 na Vercel (ou troque o padrão abaixo).
+ * A antiga REQUIRE_APPROVAL não vale mais: o gabriel pediu (21/dez) para tirar a exigência de documentos.
  */
 export function approvalRequired(): boolean {
-  return (process.env.REQUIRE_APPROVAL ?? '0') === '1';
+  return (process.env.REQUIRE_DOCUMENTS ?? '0') === '1';
 }
 
 /** A conta pode operar (vender)? Aprovada, ou qualquer conta não bloqueada enquanto o modo de teste vale. */
