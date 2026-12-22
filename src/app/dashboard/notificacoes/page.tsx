@@ -47,7 +47,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
           <SaleSoundControls />
           <p className="small muted" style={{ margin: '6px 0 0' }}>
-            Com o painel aberto, cada venda, Pix gerado e saque aparece no canto da tela. A venda aprovada toca o som de caixa. No celular, a notificação usa o som padrão do aparelho: o navegador
+            Com o painel aberto, cada venda, Pix gerado e saque aparece no canto da tela. Todos os avisos tocam o mesmo som de venda. No celular, a notificação usa o som padrão do aparelho: o navegador
             não deixa sites trocarem esse som.
           </p>
         </div>
