@@ -1,5 +1,5 @@
 import https from 'node:https';
-import { ProviderNotAvailable, type ChargeRequest, type ChargeResult, type ChargeStatus, type PixProvider, type ProviderCapabilities } from './types';
+import { ProviderNotAvailable, allowWithoutSplit, type ChargeRequest, type ChargeResult, type ChargeStatus, type PixProvider, type ProviderCapabilities } from './types';
 
 /**
  * Adaptador da Efí (API Pix). Autenticação: OAuth2 client credentials + certificado mTLS (.p12) em toda requisição.
@@ -120,8 +120,8 @@ export class EfiProvider implements PixProvider {
   }
 
   async createCharge(input: ChargeRequest): Promise<ChargeResult> {
-    if (!this.capabilities.split) {
-      // Cobrança sem split deixaria o dinheiro inteiro na conta da plataforma. Não é permitido.
+    if (!this.capabilities.split && !allowWithoutSplit()) {
+      // Sem split, o dinheiro inteiro fica na conta da plataforma. Só com PIX_ALLOW_WITHOUT_SPLIT ligada.
       throw NOT_YET('Cobrança com divisão para a subconta do lojista');
     }
     const { json } = await this.authed('PUT', `/v2/cob/${encodeURIComponent(input.txid)}`, {

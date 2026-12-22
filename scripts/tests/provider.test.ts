@@ -100,6 +100,38 @@ test('sem split confirmado, o parceiro não cria cobrança (o dinheiro não pode
   );
 });
 
+test('sem split, com PIX_ALLOW_WITHOUT_SPLIT ligada, a cobrança sai do parceiro sem subconta', async () => {
+  const other = await d.users.registerMerchant({ name: 'Loja Sem Split', email: 'semsplit@t.test', password: 'senha12345', personType: 'pf', document: '52998224725', responsibleName: 'Rita Lima', phone: '31977776666' });
+  await d.db.db().run("UPDATE merchants SET status = 'approved' WHERE id = ?", [other.merchantId]);
+  const m = await d.db.db().first('SELECT * FROM merchants WHERE id = ?', [other.merchantId]);
+  const partner = fakePartner({ subaccount: false, split: false, payout: false });
+  d.partners.setPixProviderForTests(partner);
+  process.env.PIX_ALLOW_WITHOUT_SPLIT = 'false';
+  await assert.rejects(d.payments.createPayment(m, { amountCents: 1500, customerName: 'Comprador X', actor: { type: 'merchant' } }), /aguardando a integração/);
+  process.env.PIX_ALLOW_WITHOUT_SPLIT = 'true';
+  try {
+    const { payment } = await d.payments.createPayment(m, { amountCents: 1500, customerName: 'Comprador Sem Split', actor: { type: 'merchant' } });
+    assert.match(payment.pix_code, /^00020126FAKE/);
+    // conferência imediata (página de pagamento): pago no parceiro vira pago aqui na hora
+    assert.equal(await d.payments.checkProviderPayment(payment.id), false);
+    partner.charges.get(payment.pix_txid)!.state = 'paid';
+    assert.equal(await d.payments.checkProviderPayment(payment.id), true);
+    const row = await d.db.db().first('SELECT status FROM payments WHERE id = ?', [payment.id]);
+    assert.equal(row.status, 'paid');
+  } finally {
+    delete process.env.PIX_ALLOW_WITHOUT_SPLIT;
+  }
+});
+
+test('PIX_ALLOW_WITHOUT_SPLIT: só vale quando preenchida e diferente de false/0', () => {
+  const { allowWithoutSplit } = d.partners;
+  assert.equal(allowWithoutSplit({}), false);
+  assert.equal(allowWithoutSplit({ PIX_ALLOW_WITHOUT_SPLIT: 'false' }), false);
+  assert.equal(allowWithoutSplit({ PIX_ALLOW_WITHOUT_SPLIT: '0' }), false);
+  assert.equal(allowWithoutSplit({ PIX_ALLOW_WITHOUT_SPLIT: 'true' }), true);
+  assert.equal(allowWithoutSplit({ PIX_ALLOW_WITHOUT_SPLIT: '1' }), true);
+});
+
 test('lojista sem subconta ativa não recebe cobrança pelo parceiro', async () => {
   const other = await d.users.registerMerchant({ name: 'Loja Sem Conta', email: 'semconta@t.test', password: 'senha12345', personType: 'pf', document: '11144477735', responsibleName: 'Joao da Silva', phone: '31988887777' });
   await d.db.db().run("UPDATE merchants SET status = 'approved' WHERE id = ?", [other.merchantId]);

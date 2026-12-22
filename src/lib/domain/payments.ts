@@ -259,6 +259,30 @@ export async function markPaid(paymentId: string, source: 'simulation' | 'provid
 }
 
 /**
+ * Conferência imediata de uma cobrança no parceiro (usada pela página de pagamento enquanto o comprador espera).
+ * Não depende do cron nem de webhook. Falha na consulta não quebra a página: o cron confere depois.
+ */
+export async function checkProviderPayment(paymentId: string): Promise<boolean> {
+  const provider = getPixProvider();
+  if (!provider) return false;
+  const r = await db().first<{ provider_charge_id: string; amount_cents: number; status: string }>(
+    `SELECT r.provider_charge_id, p.amount_cents, p.status
+       FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id
+      WHERE r.payment_id = ? AND r.provider = ?`,
+    [paymentId, provider.name],
+  );
+  if (!r || r.status !== 'pending') return false;
+  try {
+    const st = await provider.getCharge(r.provider_charge_id);
+    if (st.state === 'paid' && st.amountCents === r.amount_cents) return markPaid(paymentId, 'provider');
+    if (st.state === 'expired' || st.state === 'cancelled') await expirePayment(paymentId);
+  } catch {
+    // consulta falhou: segue pendente
+  }
+  return false;
+}
+
+/**
  * Confirma no parceiro as cobranças pendentes criadas por ele. Não depende de webhook: consulta a cobrança.
  * Só marca como paga quando o valor recebido é igual ao da cobrança.
  */
