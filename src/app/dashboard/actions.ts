@@ -69,13 +69,14 @@ export async function refundAction(fd: FormData) {
 
 export async function createLinkAction(fd: FormData) {
   const path = '/dashboard/links';
+  let id: string;
   try {
     const { merchant, user } = await requirePermission('links.manage');
-    await createPaymentLink(merchant.id, str(fd, 'name'), str(fd, 'description'), parseBRL(str(fd, 'amount')), user.id);
+    id = await createPaymentLink(merchant.id, str(fd, 'name'), str(fd, 'description'), parseBRL(str(fd, 'amount')), user.id);
   } catch (err) {
     fail(path, err);
   }
-  back(path, 'Link de pagamento criado.');
+  redirect(`${path}?novo=${encodeURIComponent(id)}`);
 }
 
 export async function toggleLinkAction(fd: FormData) {

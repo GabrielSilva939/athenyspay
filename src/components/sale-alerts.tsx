@@ -2,11 +2,30 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-type Toast = { key: string; title: string; body: string };
+type Toast = { key: string; title: string; body: string; href: string; sound?: boolean };
+type Kind = 'sale_paid' | 'sale_pending' | 'withdrawal_requested' | 'withdrawal_approved' | 'withdrawal_paid' | 'withdrawal_rejected';
 
 const SOUND_KEY = 'ath_som_venda';
 const POLL_MS = 12_000;
 const brl = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+/** Mesmo texto das notificações push (src/lib/domain/push.ts). */
+function toastFor(kind: Kind, key: string, cents: number): Toast {
+  switch (kind) {
+    case 'sale_paid':
+      return { key, title: 'Venda aprovada!', body: `Valor: ${brl(cents)}`, href: '/dashboard/cobrancas', sound: true };
+    case 'sale_pending':
+      return { key, title: 'Venda pendente', body: `Pix gerado · Valor: ${brl(cents)}`, href: '/dashboard/cobrancas' };
+    case 'withdrawal_requested':
+      return { key, title: 'Saque solicitado', body: `Valor: ${brl(cents)}`, href: '/dashboard/financeiro' };
+    case 'withdrawal_approved':
+      return { key, title: 'Saque aprovado', body: `Valor: ${brl(cents)}`, href: '/dashboard/financeiro' };
+    case 'withdrawal_paid':
+      return { key, title: 'Saque realizado', body: `${brl(cents)} enviado para sua chave Pix`, href: '/dashboard/financeiro' };
+    case 'withdrawal_rejected':
+      return { key, title: 'Saque recusado', body: `${brl(cents)} voltou para o seu saldo`, href: '/dashboard/financeiro' };
+  }
+}
 
 export function soundEnabled(): boolean {
   try {
@@ -37,8 +56,8 @@ export function playSaleSound() {
 }
 
 /**
- * Aviso de venda no painel aberto: o cartão no canto da tela, no formato da notificação do celular,
- * e o som de venda. Busca as vendas novas a cada 12 segundos e também ouve o aviso do service worker.
+ * Avisos no painel aberto: o cartão no canto da tela, no formato da notificação do celular.
+ * Venda aprovada (com o som de venda), venda pendente e saques. Busca a cada 12 segundos e ouve o service worker.
  */
 export function SaleAlerts() {
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -50,7 +69,7 @@ export function SaleAlerts() {
     const show = (t: Toast) => {
       if (seen.current.has(t.key)) return;
       seen.current.add(t.key);
-      playSaleSound();
+      if (t.sound) playSaleSound();
       setToasts((list) => [t, ...list].slice(0, 3));
       setTimeout(() => setToasts((list) => list.filter((x) => x.key !== t.key)), 7000);
     };
@@ -60,9 +79,9 @@ export function SaleAlerts() {
       try {
         const res = await fetch(`/api/painel/vendas?desde=${encodeURIComponent(since.current)}`, { cache: 'no-store' });
         if (res.ok) {
-          const data = (await res.json()) as { now: string; sales: { id: string; net_cents: number }[] };
+          const data = (await res.json()) as { now: string; events?: { key: string; kind: Kind; amount_cents: number }[] };
           since.current = data.now;
-          for (const s of data.sales) show({ key: `payment:${s.id}`, title: 'Venda aprovada! 💰', body: `Sua comissão: ${brl(s.net_cents)}` });
+          for (const e of data.events ?? []) show(toastFor(e.kind, e.key, e.amount_cents));
         }
       } catch {
         /* sem rede: tenta de novo na próxima */
@@ -85,7 +104,10 @@ export function SaleAlerts() {
     };
     navigator.serviceWorker?.addEventListener('message', onSw);
 
-    const onTest = () => show({ key: `test:${Date.now()}`, title: 'Venda aprovada! 💰', body: 'Sua comissão: R$ 97,00' });
+    const onTest = (e: Event) => {
+      const kind = ((e as CustomEvent).detail as Kind | undefined) ?? 'sale_paid';
+      show(toastFor(kind, `test:${kind}:${Date.now()}`, 9700));
+    };
     window.addEventListener('athenys:test-sale', onTest);
 
     return () => {
@@ -101,7 +123,7 @@ export function SaleAlerts() {
   return (
     <div className="sale-toasts" role="status" aria-live="polite">
       {toasts.map((t) => (
-        <a key={t.key} href="/dashboard/cobrancas" className="sale-toast">
+        <a key={t.key} href={t.href} className="sale-toast">
           <img src="/icon-192.png?v=2" alt="" width={38} height={38} />
           <div>
             <div className="sale-toast-app">
@@ -134,8 +156,14 @@ export function SaleSoundControls() {
         />{' '}
         Tocar o som de venda com o painel aberto
       </label>
-      <button type="button" className="btn btn-sm" onClick={() => window.dispatchEvent(new Event('athenys:test-sale'))}>
-        Testar aviso e som
+      <button type="button" className="btn btn-sm" onClick={() => window.dispatchEvent(new CustomEvent('athenys:test-sale', { detail: 'sale_paid' }))}>
+        Testar venda aprovada (com som)
+      </button>
+      <button type="button" className="btn btn-sm" onClick={() => window.dispatchEvent(new CustomEvent('athenys:test-sale', { detail: 'sale_pending' }))}>
+        Testar venda pendente
+      </button>
+      <button type="button" className="btn btn-sm" onClick={() => window.dispatchEvent(new CustomEvent('athenys:test-sale', { detail: 'withdrawal_paid' }))}>
+        Testar saque realizado
       </button>
     </div>
   );

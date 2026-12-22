@@ -1,5 +1,7 @@
 'use client';
 
+import { useFormStatus } from 'react-dom';
+
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
@@ -61,4 +63,14 @@ export function StatusPoller({ active, intervalMs = 5000 }: { active: boolean; i
     return () => clearInterval(timer);
   }, [active, intervalMs, router]);
   return active ? <span className="small muted">Atualizando automaticamente…</span> : null;
+}
+
+/** Botão de envio que trava enquanto o formulário está sendo enviado (evita cliques repetidos). */
+export function SubmitButton({ children, pendingLabel = 'Criando…', className = 'btn-primary', disabled }: { children: React.ReactNode; pendingLabel?: string; className?: string; disabled?: boolean }) {
+  const { pending } = useFormStatus();
+  return (
+    <button className={className} type="submit" disabled={disabled || pending} aria-busy={pending}>
+      {pending ? pendingLabel : children}
+    </button>
+  );
 }
