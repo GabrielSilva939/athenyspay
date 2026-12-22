@@ -144,6 +144,8 @@ export async function reviewWithdrawal(
   });
   await emitEvent(w.merchant_id, 'withdrawal.updated', { id: w.id, status: t.to, amount_cents: w.amount_cents });
   if (t.to === 'approved') await notifyMerchantUsers(w.merchant_id, pushMessages.withdrawalApproved(w.id, w.amount_cents));
+  else if (t.to === 'paid') await notifyMerchantUsers(w.merchant_id, pushMessages.withdrawalPaid(w.id, w.amount_cents));
+  else if (t.to === 'rejected') await notifyMerchantUsers(w.merchant_id, pushMessages.withdrawalRejected(w.id, w.amount_cents));
 }
 
 export type LedgerFilter = {

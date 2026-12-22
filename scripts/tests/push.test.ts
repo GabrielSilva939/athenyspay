@@ -52,23 +52,25 @@ test('venda pendente chega ao dono e à equipe, nunca a quem não é da loja', a
   await push.notifyMerchantUsers(merchantId, push.pushMessages.paymentPending({ id: 'pay_1', amount_cents: 10000, customer_name: 'Ana' }));
   const endpoints = sent.map((s) => s.endpoint).sort();
   assert.deepEqual(endpoints, ['https://push.example.test/dono', 'https://push.example.test/membro']);
-  assert.equal(sent[0].payload.title, 'Pix gerado');
-  assert.match(sent[0].payload.body, /^Valor: R\$\s?100,00$/);
+  assert.equal(sent[0].payload.title, 'Venda pendente ⏳');
+  assert.match(sent[0].payload.body, /^Pix gerado · Valor: R\$\s?100,00$/);
   assert.equal(sent[0].payload.url, '/dashboard/cobrancas');
 });
 
 test('notificações curtas no padrão das plataformas e destino correto', () => {
   const m = push.pushMessages;
   const cases = [
-    [m.paymentPending({ id: 'p', amount_cents: 5000, customer_name: 'X' }), 'Pix gerado', '/dashboard/cobrancas'],
+    [m.paymentPending({ id: 'p', amount_cents: 5000, customer_name: 'X' }), 'Venda pendente ⏳', '/dashboard/cobrancas'],
     [m.paymentApproved({ id: 'p', amount_cents: 5000, customer_name: 'X' }), 'Venda aprovada! 💰', '/dashboard/cobrancas'],
     [m.withdrawalRequested('wd_1', 5000), 'Saque solicitado', '/dashboard/financeiro'],
     [m.withdrawalApproved('wd_1', 5000), 'Saque aprovado ✅', '/dashboard/financeiro'],
+    [m.withdrawalPaid('wd_1', 5000), 'Saque realizado 💸', '/dashboard/financeiro'],
+    [m.withdrawalRejected('wd_1', 5000), 'Saque recusado', '/dashboard/financeiro'],
   ];
   for (const [msg, label, url] of cases) {
     assert.equal(msg.title, label);
     assert.equal(msg.url, url);
-    assert.match(msg.body, /R\$\s?50,00$/);
+    assert.match(msg.body, /R\$\s?50,00/);
     assert.ok(!msg.body.includes('X'), 'o nome do cliente não aparece na notificação');
   }
   const sale = m.paymentApproved({ id: 'p', amount_cents: 9700, fee_cents: 466, customer_name: 'X' });
