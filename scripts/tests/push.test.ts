@@ -70,6 +70,7 @@ test('notificações curtas no padrão das plataformas e destino correto', () =>
   for (const [msg, label, url] of cases) {
     assert.equal(msg.title, label);
     assert.equal(msg.url, url);
+    assert.equal(msg.sound, 'sale', `${label} toca o som de venda`);
     assert.match(msg.body, /R\$\s?50,00/);
     assert.ok(!msg.body.includes('X'), 'o nome do cliente não aparece na notificação');
   }
