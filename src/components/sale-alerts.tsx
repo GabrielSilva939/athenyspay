@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-type Toast = { key: string; title: string; body: string; href: string; sound?: boolean };
+type Toast = { key: string; title: string; body: string; href: string };
 type Kind = 'sale_paid' | 'sale_pending' | 'withdrawal_requested' | 'withdrawal_approved' | 'withdrawal_paid' | 'withdrawal_rejected';
 
 const SOUND_KEY = 'ath_som_venda';
@@ -13,7 +13,7 @@ const brl = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency'
 function toastFor(kind: Kind, key: string, cents: number): Toast {
   switch (kind) {
     case 'sale_paid':
-      return { key, title: 'Venda aprovada!', body: `Valor: ${brl(cents)}`, href: '/dashboard/cobrancas', sound: true };
+      return { key, title: 'Venda aprovada!', body: `Valor: ${brl(cents)}`, href: '/dashboard/cobrancas' };
     case 'sale_pending':
       return { key, title: 'Venda pendente', body: `Pix gerado · Valor: ${brl(cents)}`, href: '/dashboard/cobrancas' };
     case 'withdrawal_requested':
@@ -57,7 +57,7 @@ export function playSaleSound() {
 
 /**
  * Avisos no painel aberto: o cartão no canto da tela, no formato da notificação do celular.
- * Venda aprovada (com o som de venda), venda pendente e saques. Busca a cada 12 segundos e ouve o service worker.
+ * Venda aprovada, venda pendente e saques, todos com o som de venda. Busca a cada 12 segundos e ouve o service worker.
  */
 export function SaleAlerts() {
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -69,7 +69,7 @@ export function SaleAlerts() {
     const show = (t: Toast) => {
       if (seen.current.has(t.key)) return;
       seen.current.add(t.key);
-      if (t.sound) playSaleSound();
+      playSaleSound();
       setToasts((list) => [t, ...list].slice(0, 3));
       setTimeout(() => setToasts((list) => list.filter((x) => x.key !== t.key)), 7000);
     };
@@ -154,10 +154,10 @@ export function SaleSoundControls() {
             setSoundEnabled(e.target.checked);
           }}
         />{' '}
-        Tocar o som de venda com o painel aberto
+        Tocar o som nos avisos com o painel aberto
       </label>
       <button type="button" className="btn btn-sm" onClick={() => window.dispatchEvent(new CustomEvent('athenys:test-sale', { detail: 'sale_paid' }))}>
-        Testar venda aprovada (com som)
+        Testar venda aprovada
       </button>
       <button type="button" className="btn btn-sm" onClick={() => window.dispatchEvent(new CustomEvent('athenys:test-sale', { detail: 'sale_pending' }))}>
         Testar venda pendente
