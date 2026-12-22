@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SaleAlerts } from '@/components/sale-alerts';
 import { DashboardEntrance } from '@/components/athenys-auth';
 import { requireMerchant } from '@/lib/auth';
 import { switchMerchantAction } from './lojas/actions';
@@ -102,6 +103,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <DashboardEntrance />
           {children}
           {isDemoEmail(user.email) ? <DemoPopup /> : null}
+          <SaleAlerts />
         </main>
     </AppShell>
   );

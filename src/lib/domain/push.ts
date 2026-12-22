@@ -13,6 +13,8 @@ export interface PushPayload {
   body: string;
   url: string;
   tag: string;
+  /** 'sale': o painel aberto toca o som de venda. */
+  sound?: 'sale';
 }
 
 export interface PushSubscriptionInput {
@@ -22,8 +24,6 @@ export interface PushSubscriptionInput {
 
 type Sub = { id: string; endpoint: string; p256dh: string; auth: string };
 type Sender = (sub: PushSubscriptionInput, payload: PushPayload) => Promise<void>;
-
-const APP_NAME = 'Athenys Pay';
 
 export function pushConfig(): { publicKey: string; configured: boolean } {
   const publicKey = process.env.VAPID_PUBLIC_KEY ?? '';
@@ -48,36 +48,39 @@ export function setPushSenderForTests(fn: Sender | null): void {
 
 /* ---------------- Mensagens ---------------- */
 
+// Textos curtos, no padrão das plataformas de venda: o nome do app já aparece no topo da notificação.
 export const pushMessages = {
   paymentPending: (p: { id: string; amount_cents: number; customer_name: string }): PushPayload => ({
-    title: `${APP_NAME} · Venda pendente`,
-    body: `${formatBRL(p.amount_cents)} · ${p.customer_name}. Aguardando o pagamento do Pix.`,
+    title: 'Pix gerado',
+    body: `Valor: ${formatBRL(p.amount_cents)}`,
     url: '/dashboard/cobrancas',
     tag: `payment:${p.id}`,
   }),
-  paymentApproved: (p: { id: string; amount_cents: number; customer_name: string }): PushPayload => ({
-    title: `${APP_NAME} · Venda aprovada`,
-    body: `${formatBRL(p.amount_cents)} recebidos de ${p.customer_name}.`,
+  paymentApproved: (p: { id: string; amount_cents: number; fee_cents?: number | null; customer_name: string }): PushPayload => ({
+    title: 'Venda aprovada! 💰',
+    body: `Sua comissão: ${formatBRL(p.amount_cents - (p.fee_cents ?? 0))}`,
     url: '/dashboard/cobrancas',
     tag: `payment:${p.id}`,
+    sound: 'sale',
   }),
   withdrawalRequested: (id: string, amountCents: number): PushPayload => ({
-    title: `${APP_NAME} · Saque solicitado`,
-    body: `${formatBRL(amountCents)} em análise. Você será avisado quando for aprovado.`,
+    title: 'Saque solicitado',
+    body: `Valor: ${formatBRL(amountCents)}`,
     url: '/dashboard/financeiro',
     tag: `withdrawal:${id}`,
   }),
   withdrawalApproved: (id: string, amountCents: number): PushPayload => ({
-    title: `${APP_NAME} · Saque aprovado`,
-    body: `${formatBRL(amountCents)} aprovados para pagamento.`,
+    title: 'Saque aprovado ✅',
+    body: `Valor: ${formatBRL(amountCents)}`,
     url: '/dashboard/financeiro',
     tag: `withdrawal:${id}`,
   }),
   test: (): PushPayload => ({
-    title: `${APP_NAME} · Teste`,
-    body: 'As notificações deste aparelho estão funcionando.',
+    title: 'Venda aprovada! 💰',
+    body: 'Sua comissão: R$ 97,00 (teste)',
     url: '/dashboard/notificacoes',
     tag: 'test',
+    sound: 'sale',
   }),
 };
 

@@ -6,6 +6,7 @@ import { formatDateTime } from '@/lib/util';
 import { saveNotificationsAction } from './actions';
 import { pushConfig } from '@/lib/domain/push';
 import { PushToggle } from '@/components/push-toggle';
+import { SaleSoundControls } from '@/components/sale-alerts';
 import { canOperate } from '@/lib/domain/users';
 
 export const dynamic = 'force-dynamic';
@@ -38,12 +39,18 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         <h2>Notificações no app</h2>
         <p className="small">Receba um aviso no celular ou computador com o app Athenys Pay instalado:</p>
         <ul className="small" style={{ margin: '6px 0 14px', paddingLeft: 18 }}>
-          <li>Venda pendente, quando uma cobrança é criada</li>
-          <li>Venda aprovada, quando o Pix é pago</li>
-          <li>Saque solicitado, quando você pede um saque</li>
-          <li>Saque aprovado, quando a equipe aprova o saque</li>
+          <li><b>Venda aprovada! 💰</b> · Sua comissão: R$ 97,00</li>
+          <li><b>Pix gerado</b> · Valor: R$ 97,00</li>
+          <li><b>Saque solicitado</b> e <b>Saque aprovado ✅</b> · Valor do saque</li>
         </ul>
         <PushToggle publicKey={push.publicKey} configured={push.configured} />
+        <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+          <SaleSoundControls />
+          <p className="small muted" style={{ margin: '6px 0 0' }}>
+            Com o painel aberto, cada venda aparece no canto da tela com o som de caixa. No celular, a notificação usa o som padrão do aparelho: o navegador
+            não deixa sites trocarem esse som.
+          </p>
+        </div>
       </div>
 
       {!provider.configured ? (

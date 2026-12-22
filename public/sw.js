@@ -10,15 +10,21 @@ self.addEventListener('push', (event) => {
     data = { body: event.data ? event.data.text() : '' };
   }
   const title = data.title || 'Athenys Pay';
+  // Com o painel aberto, avisa a aba para tocar o som de venda (o navegador não toca som próprio em push).
+  const tellTabs =
+    data.sound === 'sale'
+      ? self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => list.forEach((c) => c.postMessage({ type: 'athenys:sale', tag: data.tag || '' })))
+      : Promise.resolve();
   event.waitUntil(
-    self.registration.showNotification(title, {
+    Promise.all([tellTabs, self.registration.showNotification(title, {
       body: data.body || '',
       icon: '/icon-192.png',
       badge: '/icon-192.png',
       tag: data.tag || undefined,
       renotify: Boolean(data.tag),
+      vibrate: data.sound === 'sale' ? [80, 40, 80, 40, 160] : undefined,
       data: { url: data.url || '/dashboard' },
-    }),
+    })]),
   );
 });
 
