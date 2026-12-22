@@ -13,7 +13,7 @@ export interface PushPayload {
   body: string;
   url: string;
   tag: string;
-  /** 'sale': o painel aberto toca o som de venda. */
+  /** 'sale': o painel aberto toca o som de venda (vale para todos os avisos). */
   sound?: 'sale';
 }
 
@@ -55,6 +55,7 @@ export const pushMessages = {
     body: `Pix gerado · Valor: ${formatBRL(p.amount_cents)}`,
     url: '/dashboard/cobrancas',
     tag: `payment:${p.id}`,
+    sound: 'sale',
   }),
   paymentApproved: (p: { id: string; amount_cents: number; fee_cents?: number | null; customer_name: string }): PushPayload => ({
     title: 'Venda aprovada!',
@@ -68,24 +69,28 @@ export const pushMessages = {
     body: `Valor: ${formatBRL(amountCents)}`,
     url: '/dashboard/financeiro',
     tag: `withdrawal:${id}`,
+    sound: 'sale',
   }),
   withdrawalApproved: (id: string, amountCents: number): PushPayload => ({
     title: 'Saque aprovado',
     body: `Valor: ${formatBRL(amountCents)}`,
     url: '/dashboard/financeiro',
     tag: `withdrawal:${id}`,
+    sound: 'sale',
   }),
   withdrawalPaid: (id: string, amountCents: number): PushPayload => ({
     title: 'Saque realizado',
     body: `${formatBRL(amountCents)} enviado para sua chave Pix`,
     url: '/dashboard/financeiro',
     tag: `withdrawal:${id}`,
+    sound: 'sale',
   }),
   withdrawalRejected: (id: string, amountCents: number): PushPayload => ({
     title: 'Saque recusado',
     body: `${formatBRL(amountCents)} voltou para o seu saldo`,
     url: '/dashboard/financeiro',
     tag: `withdrawal:${id}`,
+    sound: 'sale',
   }),
   test: (): PushPayload => ({
     title: 'Venda aprovada!',
