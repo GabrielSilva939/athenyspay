@@ -13,15 +13,15 @@ const brl = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency'
 function toastFor(kind: Kind, key: string, cents: number): Toast {
   switch (kind) {
     case 'sale_paid':
-      return { key, title: 'Venda aprovada! 💰', body: `Sua comissão: ${brl(cents)}`, href: '/dashboard/cobrancas', sound: true };
+      return { key, title: 'Venda aprovada!', body: `Valor: ${brl(cents)}`, href: '/dashboard/cobrancas', sound: true };
     case 'sale_pending':
-      return { key, title: 'Venda pendente ⏳', body: `Pix gerado · Valor: ${brl(cents)}`, href: '/dashboard/cobrancas' };
+      return { key, title: 'Venda pendente', body: `Pix gerado · Valor: ${brl(cents)}`, href: '/dashboard/cobrancas' };
     case 'withdrawal_requested':
       return { key, title: 'Saque solicitado', body: `Valor: ${brl(cents)}`, href: '/dashboard/financeiro' };
     case 'withdrawal_approved':
-      return { key, title: 'Saque aprovado ✅', body: `Valor: ${brl(cents)}`, href: '/dashboard/financeiro' };
+      return { key, title: 'Saque aprovado', body: `Valor: ${brl(cents)}`, href: '/dashboard/financeiro' };
     case 'withdrawal_paid':
-      return { key, title: 'Saque realizado 💸', body: `${brl(cents)} enviado para sua chave Pix`, href: '/dashboard/financeiro' };
+      return { key, title: 'Saque realizado', body: `${brl(cents)} enviado para sua chave Pix`, href: '/dashboard/financeiro' };
     case 'withdrawal_rejected':
       return { key, title: 'Saque recusado', body: `${brl(cents)} voltou para o seu saldo`, href: '/dashboard/financeiro' };
   }

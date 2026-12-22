@@ -39,9 +39,9 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         <h2>Notificações no app</h2>
         <p className="small">Receba um aviso no celular ou computador com o app Athenys Pay instalado:</p>
         <ul className="small" style={{ margin: '6px 0 14px', paddingLeft: 18 }}>
-          <li><b>Venda aprovada! 💰</b> · Sua comissão: R$ 97,00</li>
-          <li><b>Venda pendente ⏳</b> · Pix gerado · Valor: R$ 97,00</li>
-          <li><b>Saque solicitado</b>, <b>Saque aprovado ✅</b>, <b>Saque realizado 💸</b> e <b>Saque recusado</b> · Valor do saque</li>
+          <li><b>Venda aprovada!</b> · Valor: R$ 97,00</li>
+          <li><b>Venda pendente</b> · Pix gerado · Valor: R$ 97,00</li>
+          <li><b>Saque solicitado</b>, <b>Saque aprovado</b>, <b>Saque realizado</b> e <b>Saque recusado</b> · Valor do saque</li>
         </ul>
         <PushToggle publicKey={push.publicKey} configured={push.configured} />
         <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>

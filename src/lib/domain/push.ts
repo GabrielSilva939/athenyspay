@@ -51,14 +51,14 @@ export function setPushSenderForTests(fn: Sender | null): void {
 // Textos curtos, no padrão das plataformas de venda: o nome do app já aparece no topo da notificação.
 export const pushMessages = {
   paymentPending: (p: { id: string; amount_cents: number; customer_name: string }): PushPayload => ({
-    title: 'Venda pendente ⏳',
+    title: 'Venda pendente',
     body: `Pix gerado · Valor: ${formatBRL(p.amount_cents)}`,
     url: '/dashboard/cobrancas',
     tag: `payment:${p.id}`,
   }),
   paymentApproved: (p: { id: string; amount_cents: number; fee_cents?: number | null; customer_name: string }): PushPayload => ({
-    title: 'Venda aprovada! 💰',
-    body: `Sua comissão: ${formatBRL(p.amount_cents - (p.fee_cents ?? 0))}`,
+    title: 'Venda aprovada!',
+    body: `Valor: ${formatBRL(p.amount_cents - (p.fee_cents ?? 0))}`,
     url: '/dashboard/cobrancas',
     tag: `payment:${p.id}`,
     sound: 'sale',
@@ -70,13 +70,13 @@ export const pushMessages = {
     tag: `withdrawal:${id}`,
   }),
   withdrawalApproved: (id: string, amountCents: number): PushPayload => ({
-    title: 'Saque aprovado ✅',
+    title: 'Saque aprovado',
     body: `Valor: ${formatBRL(amountCents)}`,
     url: '/dashboard/financeiro',
     tag: `withdrawal:${id}`,
   }),
   withdrawalPaid: (id: string, amountCents: number): PushPayload => ({
-    title: 'Saque realizado 💸',
+    title: 'Saque realizado',
     body: `${formatBRL(amountCents)} enviado para sua chave Pix`,
     url: '/dashboard/financeiro',
     tag: `withdrawal:${id}`,
@@ -88,8 +88,8 @@ export const pushMessages = {
     tag: `withdrawal:${id}`,
   }),
   test: (): PushPayload => ({
-    title: 'Venda aprovada! 💰',
-    body: 'Sua comissão: R$ 97,00 (teste)',
+    title: 'Venda aprovada!',
+    body: 'Valor: R$ 97,00 (teste)',
     url: '/dashboard/notificacoes',
     tag: 'test',
     sound: 'sale',
