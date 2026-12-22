@@ -37,7 +37,8 @@ let sender: Sender = async (sub, payload) => {
   await webpush.sendNotification(
     { endpoint: sub.endpoint, keys: sub.keys },
     JSON.stringify(payload),
-    { TTL: 60 * 60 * 24, urgency: 'normal' },
+    // urgency 'high': o celular entrega na hora mesmo com a tela apagada (sem isso o Android segura até a pessoa mexer no aparelho).
+    { TTL: 60 * 60 * 24, urgency: 'high' },
   );
 };
 
