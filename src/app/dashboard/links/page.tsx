@@ -5,19 +5,20 @@ import { listOrderBumps } from '@/lib/domain/growth';
 import { productLinkIds } from '@/lib/domain/products';
 import { createLinkAction, toggleLinkAction } from '../actions';
 import { Empty, Flash, Money, PageHead } from '@/components/ui';
-import { CopyButton } from '@/components/client-ui';
+import { CopyButton, SubmitButton } from '@/components/client-ui';
 import { appUrl, formatDateTime } from '@/lib/util';
 import { canOperate } from '@/lib/domain/users';
 
 export const dynamic = 'force-dynamic';
 
-export default async function LinksPage({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
+export default async function LinksPage({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string; novo?: string }> }) {
   const { merchant } = await requireMerchant();
   const sp = await searchParams;
   const links = await listPaymentLinks(merchant.id);
   const bumpsByLink = Object.fromEntries(await Promise.all(links.map(async (l) => [l.id, await listOrderBumps(l.id)] as const)));
   const productLinks = await productLinkIds(merchant.id);
   const base = appUrl();
+  const novo = sp.novo ? links.find((l) => l.id === sp.novo) : undefined;
 
   return (
     <>
@@ -40,11 +41,20 @@ export default async function LinksPage({ searchParams }: { searchParams: Promis
               Preço (R$)
               <input name="amount" required inputMode="decimal" placeholder="297,00" />
             </label>
-            <button className="btn-primary" type="submit" disabled={!canOperate(merchant)}>
-              Criar link
-            </button>
+            <SubmitButton disabled={!canOperate(merchant)}>Criar link</SubmitButton>
             {!canOperate(merchant) ? <p className="small" style={{ marginTop: 10 }}>Disponível após a aprovação do cadastro.</p> : null}
           </form>
+          {novo ? (
+            <div className="alert-ok link-created" role="status" style={{ marginTop: 16 }}>
+              <strong>Link criado: {novo.name} · <Money cents={novo.amount_cents} /></strong>
+              <div className="small mono" style={{ wordBreak: 'break-all', margin: '6px 0 10px' }}>{`${base}/l/${novo.id}`}</div>
+              <div className="row">
+                <CopyButton text={`${base}/l/${novo.id}`} label="Copiar link" className="btn btn-sm btn-primary" />
+                <Link className="btn btn-sm" href={`/l/${novo.id}`} target="_blank">Abrir checkout</Link>
+                <Link className="btn btn-sm" href={`/dashboard/checkout/${novo.id}`}>Editar checkout</Link>
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <div className="card">
