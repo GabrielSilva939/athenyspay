@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { db } from '../db';
-import { getPixProvider, type PixProvider } from '../providers';
+import { allowWithoutSplit, getPixProvider, type PixProvider } from '../providers';
 import { AppError, nowIso } from '../util';
 import type { MerchantRow } from '../types';
 
@@ -64,8 +64,10 @@ export async function provisionApprovedMerchant(merchantId: string): Promise<voi
  * Antes de criar uma cobrança pelo parceiro: o parceiro precisa ter split confirmado e a conta do lojista ativa.
  * Sem isso, o dinheiro iria inteiro para a conta da plataforma, o que o modelo não permite.
  */
-export async function assertProviderReady(merchantId: string, provider: PixProvider): Promise<string> {
+export async function assertProviderReady(merchantId: string, provider: PixProvider): Promise<string | null> {
   if (!provider.capabilities.split) {
+    // Cobrança sem split por decisão explícita: não precisa de subconta, o valor entra na conta da plataforma.
+    if (allowWithoutSplit()) return null;
     throw new AppError('Recebimento por Pix ainda não está disponível: aguardando a integração com o parceiro.', 503, 'provider_unavailable');
   }
   const row = await db().first<AccountRow>('SELECT status, subaccount_ref FROM provider_accounts WHERE merchant_id = ?', [merchantId]);

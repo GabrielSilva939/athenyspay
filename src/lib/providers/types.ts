@@ -47,6 +47,16 @@ export interface PixProvider {
   payout(input: { subaccountRef: string; pixKey: string; amountCents: number; idempotencyKey: string }): Promise<{ ref: string }>;
 }
 
+/**
+ * Cobrança sem split, por decisão explícita do dono da plataforma (PIX_ALLOW_WITHOUT_SPLIT na Vercel).
+ * Com ela ligada, o valor inteiro entra na conta da plataforma e o repasse ao lojista sai pelo saldo/saque.
+ * Vale qualquer valor preenchido, exceto "false", "0" e "nao"/"não".
+ */
+export function allowWithoutSplit(env: NodeJS.ProcessEnv = process.env): boolean {
+  const v = (env.PIX_ALLOW_WITHOUT_SPLIT ?? '').trim().toLowerCase();
+  return v !== '' && !['false', '0', 'nao', 'não', 'no'].includes(v);
+}
+
 /** Operação que o parceiro ainda não confirmou. Vira mensagem clara para o usuário, não erro 500. */
 export class ProviderNotAvailable extends Error {
   readonly code = 'provider_unavailable';
