@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requireMerchant } from '@/lib/auth';
 import { hasPermission } from '@/lib/permissions';
 import { listProducts } from '@/lib/domain/products';
-import { LEVELS, META_UTM_PARAMS, getCapiConfig, listAdSpend, listCapiEvents, recentTrackedSales, trackingReport, utmLabel, type Level } from '@/lib/domain/tracking';
+import { LEVELS, META_UTM_PARAMS, getCapiConfig, lastMetaUtmVisit, listAdSpend, listCapiEvents, recentTrackedSales, trackingReport, utmLabel, type Level } from '@/lib/domain/tracking';
 import { connAccounts, getMetaConn, syncMeta, type AdLevel } from '@/lib/domain/meta-ads';
 import { PLATFORMS, adsReport, getTaxBps, summaryReport, type Platform, type ReportFilter } from '@/lib/domain/tracking-report';
 import { CopyButton } from '@/components/client-ui';
@@ -698,6 +698,18 @@ async function Despesas({ merchantId, today, canTraffic, canSettings }: { mercha
 /* Configurações                                                       */
 /* ------------------------------------------------------------------ */
 
+const UTM_PARTS = [
+  { label: 'Origem', value: 'FB' },
+  { label: 'Campanha', value: 'nome e ID da campanha' },
+  { label: 'Conjunto', value: 'nome e ID do conjunto' },
+  { label: 'Anúncio', value: 'nome e ID do anúncio' },
+  { label: 'Posicionamento', value: 'Feed, Stories, Reels…' },
+];
+
+function Status({ tone, children }: { tone: 'ok' | 'wait' | 'off'; children: React.ReactNode }) {
+  return <span className={`cfg-status ${tone}`}>{children}</span>;
+}
+
 async function Configurar(props: {
   merchantId: string;
   products: { id: string; name: string; link_id: string }[];
@@ -706,166 +718,221 @@ async function Configurar(props: {
   accounts: ReturnType<typeof connAccounts>;
 }) {
   const { merchantId, products, canManage, conn, accounts } = props;
-  const [capi, events] = await Promise.all([getCapiConfig(merchantId), listCapiEvents(merchantId, 15)]);
+  const [capi, events, lastUtm] = await Promise.all([getCapiConfig(merchantId), listCapiEvents(merchantId, 15), lastMetaUtmVisit(merchantId)]);
   const base = appUrl();
   const script = `<script src="${base}/rastreio.js" async></script>`;
+  const capiOn = Boolean(capi && capi.active === 1);
+  const done = [Boolean(conn), Boolean(lastUtm)].filter(Boolean).length;
+
   return (
-    <>
-      <div className="trk-step">
-        <span className="trk-num">1</span>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <h2>Conecte o Meta Ads</h2>
-          <p className="small muted">
-            Assim o gasto, o orçamento e o status das campanhas entram sozinhos, e você liga, pausa e muda o orçamento por aqui. No Gerenciador de Negócios, vá em{' '}
-            <b>Configurações do negócio → Usuários do sistema</b>, crie um usuário, dê acesso às contas de anúncio e gere um token com as permissões{' '}
-            <code>ads_read</code> e <code>ads_management</code>. Cole o token abaixo.
-          </p>
+    <div className="cfg">
+      <div className="cfg-head">
+        <div>
+          <h2>Configure o rastreamento</h2>
+          <p className="small muted">Dois passos e cada venda aparece com a campanha, o conjunto e o anúncio que trouxe.</p>
+        </div>
+        <div className="cfg-progress" aria-label={`${done} de 2 passos feitos`}>
+          <span>{done} de 2 feitos</span>
+          <div>
+            <i style={{ width: `${(done / 2) * 100}%` }} />
+          </div>
+        </div>
+      </div>
+
+      <div className="cfg-main">
+        {/* Passo 1 */}
+        <section className={`cfg-card${conn ? ' is-done' : ''}`}>
+          <header>
+            <span className="cfg-num">{conn ? '✓' : '1'}</span>
+            <div>
+              <h3>Conectar o Meta Ads</h3>
+              <p>Gasto, orçamento e status das campanhas entram sozinhos.</p>
+            </div>
+            {conn ? <Status tone="ok">Conectado</Status> : <Status tone="wait">Falta fazer</Status>}
+          </header>
+
           {conn ? (
             <>
-              <div className="utm-conn">
-                <span className="badge badge-success">Conectado</span>
-                <span className="small muted">
-                  Token ••••{conn.access_token.slice(-4)} · {ago(conn.last_sync_at)}
-                </span>
-                {conn.last_error ? <span className="small" style={{ color: 'var(--danger)' }}>{conn.last_error}</span> : null}
-              </div>
-              <form action={metaAccountsAction} className="utm-accounts">
-                <strong className="small">Contas de anúncio que entram no rastreamento</strong>
+              <p className="small muted cfg-line">
+                Token ••••{conn.access_token.slice(-4)} · {ago(conn.last_sync_at)}
+              </p>
+              {conn.last_error ? <p className="small cfg-error">{conn.last_error}</p> : null}
+              <form action={metaAccountsAction} className="cfg-accounts">
+                <strong className="small">Contas de anúncio</strong>
                 {accounts.map((a) => (
                   <label className="check" key={a.id}>
                     <input type="checkbox" name="accounts" value={a.id} defaultChecked={a.selected} /> {a.name}{' '}
-                    <span className="mono small muted">
-                      {a.id.replace('act_', '')} · {a.currency}
-                    </span>
+                    <span className="mono small muted">{a.id.replace('act_', '')}</span>
                   </label>
                 ))}
                 <div>
-                  <button className="btn btn-primary btn-sm" type="submit" disabled={!canManage}>Salvar contas</button>
+                  <button className="btn btn-sm" type="submit" disabled={!canManage}>Salvar contas</button>
                 </div>
               </form>
-              <details style={{ marginTop: 10 }}>
-                <summary className="small muted" style={{ cursor: 'pointer' }}>Trocar token ou desconectar</summary>
-                <form action={connectMetaAction} className="utm-inline" style={{ marginTop: 8 }}>
-                  <label>
-                    Novo token
-                    <input name="token" type="password" autoComplete="off" placeholder="EAA..." required />
-                  </label>
-                  <button className="btn btn-sm" type="submit" disabled={!canManage}>Trocar token</button>
+              <details className="cfg-more">
+                <summary>Trocar token ou desconectar</summary>
+                <form action={connectMetaAction} className="cfg-row">
+                  <input name="token" type="password" autoComplete="off" placeholder="Novo token (EAA…)" required aria-label="Novo token" />
+                  <button className="btn btn-sm" type="submit" disabled={!canManage}>Trocar</button>
                 </form>
-                <form action={disconnectMetaAction} style={{ marginTop: 8 }}>
-                  <button className="btn-sm btn-danger" type="submit" disabled={!canManage}>Desconectar Meta Ads</button>
+                <form action={disconnectMetaAction}>
+                  <button className="btn-sm btn-danger" type="submit" disabled={!canManage}>Desconectar</button>
                 </form>
               </details>
             </>
           ) : (
-            <form action={connectMetaAction} className="utm-inline">
-              <label>
-                Token de acesso do Meta Ads
-                <input name="token" type="password" autoComplete="off" placeholder="EAA..." required />
-              </label>
-              <button className="btn btn-primary" type="submit" disabled={!canManage}>Conectar</button>
-            </form>
+            <>
+              <form action={connectMetaAction} className="cfg-row">
+                <input name="token" type="password" autoComplete="off" placeholder="Cole o token aqui (começa com EAA)" required aria-label="Token do Meta Ads" />
+                <button className="btn btn-primary" type="submit" disabled={!canManage}>Conectar</button>
+              </form>
+              <details className="cfg-more">
+                <summary>Como pegar o token</summary>
+                <ol>
+                  <li>Abra o <b>Gerenciador de Negócios</b> da Meta.</li>
+                  <li>
+                    Vá em <b>Configurações do negócio</b> e depois em <b>Usuários do sistema</b>.
+                  </li>
+                  <li>Crie um usuário e dê acesso às suas contas de anúncio.</li>
+                  <li>
+                    Clique em <b>Gerar token</b> e marque <code>ads_read</code> e <code>ads_management</code>.
+                  </li>
+                  <li>Copie o token e cole no campo acima.</li>
+                </ol>
+              </details>
+            </>
           )}
-        </div>
-      </div>
+        </section>
 
-      <div className="trk-step">
-        <span className="trk-num">2</span>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <h2>Coloque as UTMs nos anúncios</h2>
-          <p className="small muted">
-            No anúncio, em <b>Parâmetros de URL</b>, cole o texto abaixo. A Meta troca os campos entre chaves pelo nome e ID da campanha, do conjunto e do
-            anúncio, e é assim que cada venda cai na linha certa.
-          </p>
-          <div className="trk-copy">
-            <code>{META_UTM_PARAMS}</code>
-            <CopyButton text={META_UTM_PARAMS} label="Copiar" className="btn btn-primary btn-sm" />
-          </div>
-        </div>
-      </div>
-
-      <div className="trk-step">
-        <span className="trk-num">3</span>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <h2>Tem página de vendas? Cole este script nela</h2>
-          <p className="small muted">
-            Ele guarda as UTMs de quem chega pelo anúncio e coloca nos botões que levam ao checkout da Athenys. Cole antes de <code>&lt;/body&gt;</code>. Se o
-            anúncio leva direto ao checkout, pule este passo.
-          </p>
-          <div className="trk-copy">
-            <code>{script}</code>
-            <CopyButton text={script} label="Copiar" className="btn btn-primary btn-sm" />
-          </div>
-        </div>
-      </div>
-
-      <div className="trk-step">
-        <span className="trk-num">4</span>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <h2>Gere links rastreados</h2>
-          <p className="small muted">Para bio, WhatsApp, e-mail ou influenciador: preencha e copie o link.</p>
-          <UtmBuilder checkouts={products.map((p) => ({ id: p.id, name: p.name, url: `${base}/l/${p.link_id}` }))} />
-        </div>
-      </div>
-
-      <div className="trk-step">
-        <span className="trk-num">5</span>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <h2>Envie as vendas para o pixel pelo servidor</h2>
-          <p className="small muted">
-            Com a API de Conversões, cada venda paga vai para a Meta direto do servidor, mesmo com bloqueador de anúncios ou iOS. O evento usa o mesmo ID do pixel
-            do navegador, então a venda não conta duas vezes.
-          </p>
-          <form action={saveCapiAction} className="trk-capi">
-            <label>
-              ID do pixel
-              <input name="pixel_id" defaultValue={capi?.pixel_id ?? ''} inputMode="numeric" placeholder="123456789012345" required />
-            </label>
-            <label>
-              Token da API de Conversões
-              <input name="access_token" type="password" autoComplete="off" placeholder={capi ? 'Salvo. Deixe em branco para manter.' : 'Gerenciador de Eventos → Configurações → Gerar token'} />
-            </label>
-            <label>
-              Código de teste (opcional)
-              <input name="test_event_code" defaultValue={capi?.test_event_code ?? ''} placeholder="TEST12345" />
-            </label>
-            <label className="check">
-              <input type="checkbox" name="active" defaultChecked={capi ? capi.active === 1 : true} /> Enviar vendas para a Meta
-            </label>
+        {/* Passo 2 */}
+        <section className={`cfg-card${lastUtm ? ' is-done' : ''}`}>
+          <header>
+            <span className="cfg-num">{lastUtm ? '✓' : '2'}</span>
             <div>
-              <button className="btn btn-primary" type="submit" disabled={!canManage}>Salvar pixel</button>
-              {capi ? <span className="small muted" style={{ marginLeft: 10 }}>Atualizado em {formatDateTime(capi.updated_at)}</span> : null}
+              <h3>Colocar as UTMs nos anúncios</h3>
+              <p>É isso que liga cada venda ao anúncio certo.</p>
             </div>
-          </form>
-          {capi && events.length ? (
-            <div className="table-wrap" style={{ marginTop: 14 }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Quando</th>
-                    <th>Evento</th>
-                    <th>Cobrança</th>
-                    <th>Resultado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {events.map((e) => (
-                    <tr key={e.id}>
-                      <td className="small">{formatDateTime(e.created_at)}</td>
-                      <td>{e.event_name}</td>
-                      <td className="mono small">{e.payment_id}</td>
-                      <td>
-                        <span className={`badge ${e.status === 'sent' ? 'badge-success' : 'badge-danger'}`}>{e.status === 'sent' ? 'Enviado' : 'Falhou'}</span>
-                        {e.detail && e.status !== 'sent' ? <div className="small muted">{e.detail}</div> : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-        </div>
+            {lastUtm ? <Status tone="ok">Funcionando</Status> : <Status tone="wait">Falta fazer</Status>}
+          </header>
+
+          <CopyButton text={META_UTM_PARAMS} label="Copiar parâmetros da Meta" className="btn btn-primary cfg-big" />
+          <ol className="cfg-where">
+            <li>No Gerenciador de Anúncios, abra o <b>anúncio</b>.</li>
+            <li>
+              Desça até <b>Rastreamento</b> e cole em <b>Parâmetros de URL</b>.
+            </li>
+            <li>Repita em cada anúncio e publique.</li>
+          </ol>
+          <dl className="cfg-parts">
+            {UTM_PARTS.map((p) => (
+              <div key={p.label}>
+                <dt>{p.label}</dt>
+                <dd>{p.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="small muted cfg-line">
+            {lastUtm ? `Última visita com UTM da Meta: ${formatDateTime(lastUtm)}.` : 'Fica verde quando a primeira pessoa chegar ao checkout por um anúncio com as UTMs.'}
+          </p>
+          <details className="cfg-more">
+            <summary>Ver o texto que será copiado</summary>
+            <code className="cfg-code">{META_UTM_PARAMS}</code>
+          </details>
+        </section>
       </div>
-    </>
+
+      <h3 className="cfg-sub">Opcional</h3>
+      <div className="cfg-extra">
+        <details className="cfg-item">
+          <summary>
+            <div>
+              <strong>Página de vendas própria</strong>
+              <span>Só se o anúncio leva para uma página sua antes do checkout.</span>
+            </div>
+            <Status tone="off">Opcional</Status>
+          </summary>
+          <div className="cfg-body">
+            <p className="small muted">
+              Cole este código na página, logo antes de <code>&lt;/body&gt;</code>. Ele leva as UTMs do anúncio até o checkout da Athenys.
+            </p>
+            <CopyButton text={script} label="Copiar código da página" className="btn btn-primary btn-sm" />
+            <code className="cfg-code">{script}</code>
+          </div>
+        </details>
+
+        <details className="cfg-item">
+          <summary>
+            <div>
+              <strong>Links rastreados</strong>
+              <span>Para bio, WhatsApp, e-mail ou influenciador.</span>
+            </div>
+            <Status tone="off">Opcional</Status>
+          </summary>
+          <div className="cfg-body">
+            <UtmBuilder checkouts={products.map((p) => ({ id: p.id, name: p.name, url: `${base}/l/${p.link_id}` }))} />
+          </div>
+        </details>
+
+        <details className="cfg-item">
+          <summary>
+            <div>
+              <strong>API de Conversões da Meta</strong>
+              <span>Envia cada venda ao pixel pelo servidor, mesmo com bloqueador ou iPhone.</span>
+            </div>
+            {capiOn ? <Status tone="ok">Ativa</Status> : <Status tone="off">Desligada</Status>}
+          </summary>
+          <div className="cfg-body">
+            <form action={saveCapiAction} className="trk-capi">
+              <label>
+                ID do pixel
+                <input name="pixel_id" defaultValue={capi?.pixel_id ?? ''} inputMode="numeric" placeholder="123456789012345" required />
+              </label>
+              <label>
+                Token da API de Conversões
+                <input name="access_token" type="password" autoComplete="off" placeholder={capi ? 'Salvo. Deixe em branco para manter.' : 'Gerenciador de Eventos → Configurações → Gerar token'} />
+              </label>
+              <label>
+                Código de teste (opcional)
+                <input name="test_event_code" defaultValue={capi?.test_event_code ?? ''} placeholder="TEST12345" />
+              </label>
+              <label className="check">
+                <input type="checkbox" name="active" defaultChecked={capi ? capi.active === 1 : true} /> Enviar vendas para a Meta
+              </label>
+              <div>
+                <button className="btn btn-primary" type="submit" disabled={!canManage}>Salvar pixel</button>
+                {capi ? <span className="small muted" style={{ marginLeft: 10 }}>Atualizado em {formatDateTime(capi.updated_at)}</span> : null}
+              </div>
+            </form>
+            {capi && events.length ? (
+              <div className="table-wrap" style={{ marginTop: 14 }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Quando</th>
+                      <th>Evento</th>
+                      <th>Cobrança</th>
+                      <th>Resultado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {events.map((e) => (
+                      <tr key={e.id}>
+                        <td className="small">{formatDateTime(e.created_at)}</td>
+                        <td>{e.event_name}</td>
+                        <td className="mono small">{e.payment_id}</td>
+                        <td>
+                          <span className={`badge ${e.status === 'sent' ? 'badge-success' : 'badge-danger'}`}>{e.status === 'sent' ? 'Enviado' : 'Falhou'}</span>
+                          {e.detail && e.status !== 'sent' ? <div className="small muted">{e.detail}</div> : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+          </div>
+        </details>
+      </div>
+    </div>
   );
 }

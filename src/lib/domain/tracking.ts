@@ -274,6 +274,15 @@ export async function trackingReport(f: ReportFilter, level: Level) {
   return { rows, total: { ...total, spendCents: totalSpend, profitCents: total.netCents - totalSpend } };
 }
 
+/** Última visita ao checkout que chegou com UTM da Meta (mostra na aba Configurações se as UTMs dos anúncios já funcionam). */
+export async function lastMetaUtmVisit(merchantId: string): Promise<string | null> {
+  const r = await db().first<{ created_at: string }>(
+    `SELECT created_at FROM tracking_visits WHERE merchant_id = ? AND utm_source IN ('FB', 'fb', 'facebook', 'ig', 'instagram') ORDER BY created_at DESC LIMIT 1`,
+    [merchantId],
+  );
+  return r?.created_at ?? null;
+}
+
 /** Vendas pagas recentes com a origem, para a lista "Últimas vendas rastreadas". */
 export async function recentTrackedSales(merchantId: string, limit = 15) {
   return db().all<{
