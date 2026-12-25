@@ -1096,3 +1096,7 @@ img, svg, video { max-width: 100%; }
   .api-key { grid-template-columns: 1fr; }
   .api-key form { grid-column: 1; grid-row: auto; }
 }
+
+/* Abas: rolam de lado no celular, sem mostrar a barrinha de rolagem no Windows */
+.utm-tabs, .ads-tabs, .trk-tabs, .trk-levels { overflow-y: hidden; scrollbar-width: none; }
+.utm-tabs::-webkit-scrollbar, .ads-tabs::-webkit-scrollbar, .trk-tabs::-webkit-scrollbar, .trk-levels::-webkit-scrollbar { display: none; }
