@@ -2,10 +2,11 @@ import Link from 'next/link';
 import { requireMerchant } from '@/lib/auth';
 import { hasPermission } from '@/lib/permissions';
 import { listProducts } from '@/lib/domain/products';
-import { LEVELS, META_UTM_PARAMS, getCapiConfig, lastMetaUtmVisit, listAdSpend, listCapiEvents, recentTrackedSales, trackingReport, utmLabel, type Level } from '@/lib/domain/tracking';
+import { LEVELS, getCapiConfig, listAdSpend, listCapiEvents, recentTrackedSales, trackingReport, utmLabel, type Level } from '@/lib/domain/tracking';
 import { connAccounts, getMetaConn, syncMeta, type AdLevel } from '@/lib/domain/meta-ads';
-import { PLATFORMS, adsReport, getTaxBps, summaryReport, type Platform, type ReportFilter } from '@/lib/domain/tracking-report';
+import { PLATFORMS, adsReport, getTaxBps, lastAdVisits, summaryReport, type Platform, type ReportFilter } from '@/lib/domain/tracking-report';
 import { CopyButton } from '@/components/client-ui';
+import { AdCodes } from '@/components/ad-codes';
 import { UtmBuilder } from '@/components/utm-builder';
 import { AdsTable } from '@/components/ads-table';
 import { AutoDate, AutoSelect } from '@/components/auto-submit';
@@ -200,7 +201,7 @@ export default async function RastreamentoPage({ searchParams }: { searchParams:
 
   return (
     <>
-      <PageHead title="Rastreamento" description="Todas as métricas das suas campanhas num só lugar. Grátis para quem vende na Athenys." />
+      <PageHead title="AthenysTracker" description="Todas as métricas das suas campanhas num só lugar. Grátis para quem vende na Athenys." />
       <Flash ok={sp.ok} erro={sp.erro} />
 
       <nav className="utm-tabs">
@@ -522,6 +523,7 @@ async function Utms({ filter, sp, href, filters }: { filter: ReportFilter; sp: S
           <span className="small muted">
             {total.sales} vendas · {formatBRL(total.revenueCents)}
           </span>
+          <Link className="btn btn-sm" href={href({ aba: 'configurar' })}>Pegar código do anúncio</Link>
         </div>
         {filters}
       </div>
@@ -699,11 +701,11 @@ async function Despesas({ merchantId, today, canTraffic, canSettings }: { mercha
 /* ------------------------------------------------------------------ */
 
 const UTM_PARTS = [
-  { label: 'Origem', value: 'FB' },
-  { label: 'Campanha', value: 'nome e ID da campanha' },
-  { label: 'Conjunto', value: 'nome e ID do conjunto' },
-  { label: 'Anúncio', value: 'nome e ID do anúncio' },
-  { label: 'Posicionamento', value: 'Feed, Stories, Reels…' },
+  { label: 'utm_source', value: 'Plataforma do anúncio' },
+  { label: 'utm_campaign', value: 'Campanha' },
+  { label: 'utm_medium', value: 'Conjunto ou grupo de anúncios' },
+  { label: 'utm_content', value: 'Anúncio' },
+  { label: 'utm_term', value: 'Posicionamento (no Google, palavra-chave)' },
 ];
 
 function Status({ tone, children }: { tone: 'ok' | 'wait' | 'off'; children: React.ReactNode }) {
@@ -718,11 +720,14 @@ async function Configurar(props: {
   accounts: ReturnType<typeof connAccounts>;
 }) {
   const { merchantId, products, canManage, conn, accounts } = props;
-  const [capi, events, lastUtm] = await Promise.all([getCapiConfig(merchantId), listCapiEvents(merchantId, 15), lastMetaUtmVisit(merchantId)]);
+  const [capi, events, adVisits] = await Promise.all([getCapiConfig(merchantId), listCapiEvents(merchantId, 15), lastAdVisits(merchantId)]);
   const base = appUrl();
   const script = `<script src="${base}/rastreio.js" async></script>`;
   const capiOn = Boolean(capi && capi.active === 1);
-  const done = [Boolean(conn), Boolean(lastUtm)].filter(Boolean).length;
+  const utmOk = Object.keys(adVisits).length > 0;
+  const seen = Object.fromEntries(Object.entries(adVisits).map(([k, v]) => [k, formatDateTime(v)]));
+  const checkouts = products.map((p) => ({ id: p.id, name: p.name, url: `${base}/l/${p.link_id}` }));
+  const done = [Boolean(conn), utmOk].filter(Boolean).length;
 
   return (
     <div className="cfg">
@@ -805,38 +810,27 @@ async function Configurar(props: {
         </section>
 
         {/* Passo 2 */}
-        <section className={`cfg-card${lastUtm ? ' is-done' : ''}`}>
+        <section className={`cfg-card${utmOk ? ' is-done' : ''}`}>
           <header>
-            <span className="cfg-num">{lastUtm ? '✓' : '2'}</span>
+            <span className="cfg-num">{utmOk ? '✓' : '2'}</span>
             <div>
-              <h3>Colocar as UTMs nos anúncios</h3>
-              <p>É isso que liga cada venda ao anúncio certo.</p>
+              <h3>Código de rastreamento do anúncio</h3>
+              <p>Cole no anúncio antes de colocar para rodar. É ele que liga cada venda ao anúncio certo.</p>
             </div>
-            {lastUtm ? <Status tone="ok">Funcionando</Status> : <Status tone="wait">Falta fazer</Status>}
+            {utmOk ? <Status tone="ok">Funcionando</Status> : <Status tone="wait">Falta fazer</Status>}
           </header>
 
-          <CopyButton text={META_UTM_PARAMS} label="Copiar parâmetros da Meta" className="btn btn-primary cfg-big" />
-          <ol className="cfg-where">
-            <li>No Gerenciador de Anúncios, abra o <b>anúncio</b>.</li>
-            <li>
-              Desça até <b>Rastreamento</b> e cole em <b>Parâmetros de URL</b>.
-            </li>
-            <li>Repita em cada anúncio e publique.</li>
-          </ol>
-          <dl className="cfg-parts">
-            {UTM_PARTS.map((p) => (
-              <div key={p.label}>
-                <dt>{p.label}</dt>
-                <dd>{p.value}</dd>
-              </div>
-            ))}
-          </dl>
-          <p className="small muted cfg-line">
-            {lastUtm ? `Última visita com UTM da Meta: ${formatDateTime(lastUtm)}.` : 'Fica verde quando a primeira pessoa chegar ao checkout por um anúncio com as UTMs.'}
-          </p>
+          <AdCodes checkouts={checkouts} seen={seen} />
           <details className="cfg-more">
-            <summary>Ver o texto que será copiado</summary>
-            <code className="cfg-code">{META_UTM_PARAMS}</code>
+            <summary>O que cada parte do código mostra</summary>
+            <dl className="cfg-parts">
+              {UTM_PARTS.map((p) => (
+                <div key={p.label}>
+                  <dt>{p.label}</dt>
+                  <dd>{p.value}</dd>
+                </div>
+              ))}
+            </dl>
           </details>
         </section>
       </div>
@@ -869,7 +863,7 @@ async function Configurar(props: {
             <Status tone="off">Opcional</Status>
           </summary>
           <div className="cfg-body">
-            <UtmBuilder checkouts={products.map((p) => ({ id: p.id, name: p.name, url: `${base}/l/${p.link_id}` }))} />
+            <UtmBuilder checkouts={checkouts} />
           </div>
         </details>
 

@@ -4,41 +4,28 @@ import { CopyButton } from '@/components/client-ui';
 import { Flash, PageHead } from '@/components/ui';
 import { AppForm } from '@/components/app-form';
 import { APPS, appById } from '@/lib/apps-catalog';
-import { countAppsByType, listApps } from '@/lib/domain/apps';
+import { countAppsByType, listApps, recentAppDeliveries } from '@/lib/domain/apps';
 import { CAKTO_EVENTS } from '@/lib/domain/webhook-orders';
 import { listProducts } from '@/lib/domain/products';
 import { hasPermission } from '@/lib/permissions';
-import { appUrl, formatDateTime } from '@/lib/util';
-import { createAppAction, removeAppAction, testAppAction } from './actions';
+import { formatDateTime } from '@/lib/util';
+import { createAppAction, removeAppAction, resendAppAction, testAppAction } from './actions';
 import './apps.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Apps' };
 
-type Platform = { name: string; status: 'ready' | 'waiting'; text: string };
-
-const PLATFORMS: Platform[] = [
-  {
-    name: 'Checkout Athenys',
-    status: 'ready',
-    text: 'Nativo. Cada produto ou link já tem checkout próprio com order bump, cupom, pixels, contador, garantia e depoimentos.',
-  },
-  {
-    name: 'Zedy',
-    status: 'waiting',
-    text: 'Na Zedy os gateways são integrações nativas do painel deles. Para o Athenys aparecer lá, a Zedy precisa cadastrar a integração. Envie a mensagem abaixo para o comercial ou suporte da Zedy.',
-  },
-  {
-    name: 'Vega Checkout',
-    status: 'waiting',
-    text: 'Como na Zedy, os gateways da Vega são cadastrados por ela (área Aplicativos). A mesma mensagem abaixo serve para pedir a integração ao suporte da Vega, trocando o nome.',
-  },
-  {
-    name: 'Outros checkouts e lojas',
-    status: 'waiting',
-    text: 'Qualquer plataforma que aceite gateway próprio (por API) pode integrar o Athenys com a documentação abaixo. Plataformas fechadas precisam criar a integração do lado delas, como a Zedy.',
-  },
+/** Checkouts de fora que vão ter a Athenys na lista de gateways. Quem faz a integração é a Athenys, não o lojista. */
+const CHECKOUTS = [
+  { id: 'zedy', name: 'Zedy', color: '#19c792' },
+  { id: 'vega', name: 'Vega', color: '#8f7bff' },
 ];
+
+const DELIVERY_STATUS: Record<string, { label: string; badge: string }> = {
+  delivered: { label: 'Entregue', badge: 'badge-success' },
+  pending: { label: 'Tentando de novo', badge: 'badge-warn' },
+  failed: { label: 'Falhou', badge: 'badge-danger' },
+};
 
 export default async function IntegrationsPage({
   searchParams,
@@ -49,10 +36,11 @@ export default async function IntegrationsPage({
   const sp = await searchParams;
   const canManage = hasPermission(role, 'webhooks.manage');
   const open = sp.app ? appById(sp.app) : undefined;
-  const [counts, products, rows] = await Promise.all([
+  const [counts, products, rows, deliveries] = await Promise.all([
     countAppsByType(merchant.id),
     listProducts(merchant.id),
     open ? listApps(merchant.id, open.id) : Promise.resolve([]),
+    open ? recentAppDeliveries(merchant.id, open.id) : Promise.resolve([]),
   ]);
   const q = (sp.q ?? '').trim().toLowerCase().slice(0, 60);
   const prodFilter = products.find((p) => p.id === sp.produto)?.id ?? '';
@@ -67,24 +55,6 @@ export default async function IntegrationsPage({
   const productName = new Map(products.map((p) => [p.id, p.name]));
   const eventLabel = new Map(CAKTO_EVENTS.map((e) => [e.id, e.label]));
   const readyEvents = new Set(CAKTO_EVENTS.filter((e) => e.ready).map((e) => e.id));
-  const base = appUrl();
-  const message = `Olá, equipe Zedy!
-
-Somos da ${merchant.brand_name}, loja que usa o Athenys Pay como gateway de pagamentos Pix. Gostaríamos de ter o Athenys Pay disponível como gateway nativo no painel da Zedy, assim como vocês já oferecem outros gateways.
-
-A API do Athenys Pay já está pronta para integração:
-• Autenticação por chave secreta (Authorization: Bearer sk_...)
-• Criar cobrança Pix: POST ${base}/api/v1/payments (retorna QR Code e Pix copia e cola)
-• Consultar cobrança: GET ${base}/api/v1/payments/{id}
-• Estorno: POST ${base}/api/v1/payments/{id}/refund
-• Webhooks no mesmo formato da Cakto ({ secret, event, data }), com os eventos pix_gerado, purchase_approved, pix_expirado e refund, assinados com HMAC SHA-256
-• Produtos e links de pagamento: GET ${base}/api/v1/products e ${base}/api/v1/payment-links
-• Especificação OpenAPI: ${base}/api/v1/openapi.json
-
-Do lado do lojista, a configuração seria colar a chave secreta da API no painel da Zedy. Podemos ajudar com testes no ambiente de vocês.
-
-Obrigado!`;
-
   return (
     <>
       <PageHead title="Apps" description="Conecte a Athenys aos apps que você já usa: área de membros, nota fiscal, e-mail, WhatsApp e rastreamento." />
@@ -123,11 +93,31 @@ Obrigado!`;
               />
             </div>
             <p className="small muted" style={{ margin: '14px 0 0' }}>
-              {open.description}{' '}
-              {open.url
-                ? 'Cole a URL de webhook que o app fornece. A Athenys envia cada venda no mesmo formato da Cakto.'
-                : 'A Athenys envia cada venda direto para a API do app, com as credenciais abaixo.'}
+              {open.description}
             </p>
+            {open.confirmed ? null : (
+              <p className="app-note">Conexão em testes. Depois de conectar, use o botão Testar para conferir se o {open.name} recebeu a venda.</p>
+            )}
+
+            <details className="app-steps" open={rows.length === 0}>
+              <summary>Como conectar</summary>
+              <ol>{open.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+              {open.productIds ? (
+                <div className="app-ids">
+                  <strong className="small">ID dos seus produtos</strong>
+                  {products.length === 0 ? <div className="small muted">Você ainda não tem produtos. <Link href="/dashboard/produtos">Criar produto</Link></div> : null}
+                  {products.map((p) => (
+                    <div className="app-id" key={p.id}>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="small">{p.name}</div>
+                        <code className="mono small muted">{p.id}</code>
+                      </div>
+                      <CopyButton text={p.id} label="Copiar" className="btn-sm" />
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </details>
 
             <form className="app-filters" method="get">
               <input type="hidden" name="app" value={open.id} />
@@ -181,6 +171,35 @@ Obrigado!`;
                 );
               })}
             </div>
+            {rows.length && open.testNote ? <p className="small muted" style={{ marginTop: 10 }}>{open.testNote}</p> : null}
+
+            {deliveries.length ? (
+              <section style={{ marginTop: 22 }}>
+                <h3 style={{ margin: '0 0 4px' }}>Últimos envios</h3>
+                {deliveries.map((d) => {
+                  const st = DELIVERY_STATUS[d.status] ?? { label: d.status, badge: '' };
+                  return (
+                    <div className="app-send" key={d.id}>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                          <strong className="small">{eventLabel.get(d.event) ?? d.event}</strong>
+                          <span className={`badge ${st.badge}`}>{st.label}</span>
+                        </div>
+                        <div className="small muted">{formatDateTime(d.created_at)}</div>
+                        {d.status !== 'delivered' && d.last_error ? <div className="small app-send-error">{d.last_error}</div> : null}
+                      </div>
+                      {canManage && d.status !== 'delivered' ? (
+                        <form action={resendAppAction}>
+                          <input type="hidden" name="app" value={open.id} />
+                          <input type="hidden" name="id" value={d.id} />
+                          <button className="btn-sm" type="submit">Reenviar</button>
+                        </form>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </section>
+            ) : null}
             {open.helpUrl ? (
               <p className="small muted" style={{ marginTop: 14 }}>
                 Ainda não tem conta? <a href={open.helpUrl} target="_blank" rel="noreferrer">Conheça o {open.name}</a>.
@@ -190,42 +209,20 @@ Obrigado!`;
         </div>
       ) : null}
 
-      <details className="section app-external">
-        <summary><strong>Usar a Athenys como gateway em outros checkouts</strong> <span className="small muted">(Zedy, Vega e plataformas com API)</span></summary>
-        <div className="card" style={{ marginTop: 12 }}>
-          <h2>Plataformas</h2>
-          {PLATFORMS.map((p) => (
-            <div className="list-item" key={p.name} style={{ alignItems: 'flex-start' }}>
-              <div style={{ minWidth: 0 }}>
-                <strong>{p.name}</strong>{' '}
-                <span className={`badge ${p.status === 'ready' ? 'badge-success' : 'badge-warn'}`}>{p.status === 'ready' ? 'Ativo' : 'Depende da plataforma'}</span>
-                <div className="small muted" style={{ marginTop: 4 }}>{p.text}</div>
-              </div>
+      <section className="section" style={{ marginTop: 34 }}>
+        <h2 style={{ margin: '0 0 4px' }}>Checkouts</h2>
+        <p className="small muted" style={{ margin: '0 0 14px' }}>
+          Em breve você vai poder escolher a Athenys como gateway dentro destes checkouts.
+        </p>
+        <div className="apps-grid">
+          {CHECKOUTS.map((c) => (
+            <div key={c.id} className="app-tile app-tile-soon">
+              <span className="app-word" style={{ color: c.color }}>{c.name}</span>
+              <span className="app-count app-count-soon">Em breve</span>
             </div>
           ))}
         </div>
-
-        <div className="grid grid-2" style={{ marginTop: 16 }}>
-          <div className="card">
-            <h2>Mensagem para a Zedy</h2>
-            <p className="small muted">Pronta para copiar e enviar por e-mail ou WhatsApp.</p>
-            <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12.5 }}>{message}</pre>
-            <CopyButton text={message} label="Copiar mensagem" className="btn btn-primary" />
-          </div>
-          <div className="card">
-            <h2>O que a plataforma precisa</h2>
-            <ol className="small" style={{ paddingLeft: 18, lineHeight: 1.7 }}>
-              <li>Uma chave secreta da sua conta, criada em <Link href="/dashboard/api-keys">Chaves de API</Link>.</li>
-              <li>Um endpoint de webhook da plataforma, cadastrado em <Link href="/dashboard/webhooks">Webhooks</Link>, para saber quando o Pix foi pago.</li>
-              <li>A <Link href="/dashboard/docs">Documentação da API</Link> ou a especificação OpenAPI:</li>
-            </ol>
-            <div className="row">
-              <code className="small mono" style={{ wordBreak: 'break-all' }}>{base}/api/v1/openapi.json</code>
-              <CopyButton text={`${base}/api/v1/openapi.json`} label="Copiar" />
-            </div>
-          </div>
-        </div>
-      </details>
+      </section>
     </>
   );
 }

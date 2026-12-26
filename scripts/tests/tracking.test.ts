@@ -56,6 +56,35 @@ test('visita: valida o visitante e não conta de novo em 30 minutos', async () =
   assert.equal(await t.recordVisit(product.link_id, 'visitante_xyz789', { utm_campaign: 'bf|111' }, 'desktop'), true);
 });
 
+test('códigos dos anúncios: cada plataforma chega com a origem e o ID certos', async () => {
+  const { utmCode, AD_PLATFORMS } = require('../../src/lib/utm-codes');
+  const rep = require('../../src/lib/domain/tracking-report');
+  // Simula o clique: a plataforma troca as macros de ID por números e as de nome por texto.
+  const click = (code: string) =>
+    Object.fromEntries(
+      new URLSearchParams(
+        code.replace(/\{\{[a-z.]*id\}\}|__(CAMPAIGN_ID|AID|CID|CMPNID|ADSETID|ADID)__|\{(campaignid|adgroupid|creative)\}/g, '123456').replace(/\{\{[^}]*\}\}|__[A-Z_]+?__|\{keyword\}/g, 'Nome'),
+      ),
+    );
+  for (const p of AD_PLATFORMS) {
+    const u = click(utmCode(p.id)) as Record<string, string>;
+    assert.equal(rep.platformOf(u.utm_source), p.id);
+    assert.equal(u.utm_campaign, p.id === 'google' ? '123456' : 'Nome|123456');
+    assert.equal(u.utm_content, p.id === 'google' ? '123456' : 'Nome|123456');
+  }
+  assert.equal((click(utmCode('google', ' Black | Friday & Pix ')) as Record<string, string>).utm_campaign, 'Black Friday & Pix|123456');
+
+  const r = await d.users.registerMerchant({ name: 'Loja Codigos', email: 'cod@teste.com', password: 'senha12345' });
+  const prod = await d.products.createProduct(r.merchantId, { kind: 'digital', name: 'Curso Cod', price: '100' }, actor);
+  // Link de bio e macro não trocada não contam como anúncio funcionando.
+  await d.tracking.recordVisit(prod.link_id, 'visitante_bio00001', { utm_source: 'instagram', utm_campaign: 'bio' }, 'mobile');
+  await d.tracking.recordVisit(prod.link_id, 'visitante_bio00002', { utm_source: 'tiktok', utm_campaign: '__CAMPAIGN_NAME__|__CAMPAIGN_ID__' }, 'mobile');
+  assert.deepEqual(await rep.lastAdVisits(r.merchantId), {});
+  await d.tracking.recordVisit(prod.link_id, 'visitante_ads00001', click(utmCode('kwai')), 'mobile');
+  await d.tracking.recordVisit(prod.link_id, 'visitante_ads00002', click(utmCode('google')), 'mobile');
+  assert.deepEqual(Object.keys(await rep.lastAdVisits(r.merchantId)).sort(), ['google', 'kwai']);
+});
+
 test('relatório: agrupa por campanha com visitas, Pix, vendas, gasto, lucro', async () => {
   const t = d.tracking;
   await sale(10000, { utm_source: 'FB', utm_campaign: 'bf|111', utm_medium: 'quente|222' }, true);

@@ -2,6 +2,7 @@ import { db } from '../db';
 import { AppError, nowIso } from '../util';
 import { audit } from './audit';
 import type { AdLevel } from './meta-ads';
+import type { AdPlatform } from '../utm-codes';
 
 /**
  * Relatórios do rastreamento no formato da UTMify:
@@ -36,6 +37,26 @@ export function utmId(v: string | null): string | null {
   return /^\d{3,30}$/.test(id) ? id : null;
 }
 const utmName = (v: string | null) => (v ? (v.includes('|') ? v.slice(0, v.lastIndexOf('|')).trim() || v : v) : 'Sem UTM (direto)');
+
+/**
+ * Última visita ao checkout que veio de um anúncio com o código de rastreamento, por plataforma.
+ * Só conta quando a campanha traz o ID que a plataforma preenche: link de bio ou macro que não foi trocada não vale.
+ */
+export async function lastAdVisits(merchantId: string): Promise<Partial<Record<AdPlatform, string>>> {
+  const rows = await db().all<{ utm_source: string | null; utm_campaign: string | null; last: string }>(
+    `SELECT utm_source, utm_campaign, MAX(created_at) AS last FROM tracking_visits
+     WHERE merchant_id = ? AND utm_source IS NOT NULL AND utm_campaign IS NOT NULL
+     GROUP BY utm_source, utm_campaign ORDER BY last DESC LIMIT 1000`,
+    [merchantId],
+  );
+  const out: Partial<Record<AdPlatform, string>> = {};
+  for (const r of rows) {
+    const p = platformOf(r.utm_source);
+    if (p === 'direto' || p === 'outros' || out[p]) continue;
+    if (utmId(r.utm_campaign) || /^\d{3,30}$/.test(r.utm_campaign ?? '')) out[p] = r.last;
+  }
+  return out;
+}
 
 export type ReportFilter = { merchantId: string; fromDay: string; toDay: string; from: string; to: string; productId?: string; accountId?: string; platform?: Platform | '' };
 

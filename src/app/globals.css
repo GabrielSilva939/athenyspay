@@ -1011,6 +1011,16 @@ img, svg, video { max-width: 100%; }
 .cfg-row .btn, .cfg-row .btn-primary { justify-content: center; }
 .cfg-big { width: 100%; justify-content: center; padding: 12px 16px; font-size: 15px; }
 .cfg-where { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13.5px; }
+.adc { display: grid; gap: 14px; min-width: 0; }
+.adc-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; }
+.adc-tabs button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 4px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.adc-tabs button:hover { color: var(--text); }
+.adc-tabs button.on { background: rgba(217, 168, 78, .14); color: var(--orange); }
+.adc-tabs i { width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+.adc-box { display: grid; gap: 10px; min-width: 0; }
+.adc-box code { display: block; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; min-height: 86px; user-select: all; }
+.adc-field { display: grid; gap: 6px; font-size: 13.5px; }
+.adc-alt { justify-self: center; }
 .cfg-parts { margin: 0; display: grid; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .cfg-parts > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; font-size: 13px; }
 .cfg-parts > div + div { border-top: 1px solid var(--border); }

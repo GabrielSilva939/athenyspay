@@ -125,3 +125,43 @@ test('ledger: saldo reflete taxas, saques e devoluções', async () => {
   const fee = (a: number) => Math.round((a * 777) / 10000) + 380;
   assert.equal(balance, 5000 - fee(5000) + 3000 - fee(3000));
 });
+
+test('reenvio: duas execuções ao mesmo tempo entregam uma vez só', async () => {
+  const { users, payments, webhooks, dbmod } = d;
+  const merchant = await dbmod.db().first("SELECT id FROM merchants WHERE brand_name = 'Loja WH'");
+  const m = (await users.getMerchantById(merchant.id))!;
+  statusToReturn = 500;
+  const { payment } = await payments.createPayment(m, { amountCents: 2000, customerName: 'Fila', actor: { type: 'merchant' } });
+  await payments.markPaid(payment.id, 'simulation');
+  statusToReturn = 200;
+  await dbmod.db().run("UPDATE webhook_deliveries SET next_attempt_at = '2000-01-01T00:00:00.000Z' WHERE payment_id = ? AND status = 'pending'", [payment.id]);
+  received = [];
+  const [a, b] = await Promise.all([webhooks.retryDueDeliveries(10), webhooks.retryDueDeliveries(10)]);
+  assert.equal(a + b, 1);
+  assert.equal(received.length, 1);
+});
+
+test('postback_url: só a cobrança que pediu avisa o checkout parceiro, e o endpoint interno não aparece', async () => {
+  const { users, payments, webhooks, dbmod } = d;
+  const { merchantId } = await users.registerMerchant({ name: 'Loja Parceiro', email: 'parceiro@teste.com', password: 'senha12345' });
+  const m = (await users.getMerchantById(merchantId))!;
+  received = [];
+  const { payment } = await payments.createPayment(m, {
+    amountCents: 4000,
+    customerName: 'Via Parceiro',
+    metadata: { external_reference: 'PED-9' },
+    postbackUrl: `http://127.0.0.1:${port}/postback`,
+    actor: { type: 'api' },
+  });
+  await payments.markPaid(payment.id, 'simulation');
+  await payments.createPayment(m, { amountCents: 4000, customerName: 'Sem aviso', actor: { type: 'api' } });
+  const events = received.map((r) => JSON.parse(r.body));
+  assert.deepEqual(events.map((e) => e.type), ['payment.created', 'payment.paid']);
+  assert.equal(events[1].data.id, payment.id);
+  assert.equal(events[1].data.metadata.external_reference, 'PED-9');
+  assert.equal((await webhooks.listWebhooks(merchantId)).length, 0);
+  await assert.rejects(
+    payments.createPayment(m, { amountCents: 4000, customerName: 'Url ruim', postbackUrl: 'ftp://x', actor: { type: 'api' } }),
+    /URL|HTTP/i,
+  );
+});

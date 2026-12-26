@@ -178,3 +178,27 @@ test('sem PIX_PROVIDER, nenhum parceiro é usado', () => {
   d.partners.setPixProviderForTests(undefined);
   assert.equal(d.partners.getPixProvider(), null);
 });
+
+test('Pix pago com a página fechada é confirmado mesmo depois do vencimento', async () => {
+  const partner = partnerShared;
+  d.partners.setPixProviderForTests(partner);
+  const make = async (name: string) => (await d.payments.createPayment(merchant, { amountCents: 4200, customerName: name, actor: { type: 'merchant' } })).payment;
+  const overdue = (id: string, at: string) => d.db.db().run('UPDATE payments SET expires_at = ? WHERE id = ?', [at, id]);
+  const status = async (id: string) => (await d.db.db().first('SELECT status FROM payments WHERE id = ?', [id])).status;
+  const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+
+  const [paid, unpaid, wrong, silent, old] = [await make('Pago'), await make('Nao pago'), await make('Valor errado'), await make('Sem resposta'), await make('Antigo')];
+  Object.assign(partner.charges.get(paid.pix_txid)!, { state: 'paid' });
+  Object.assign(partner.charges.get(wrong.pix_txid)!, { state: 'paid', amountCents: 1 });
+  partner.charges.delete(silent.pix_txid);
+  partner.charges.delete(old.pix_txid);
+  for (const p of [paid, unpaid, wrong, silent]) await overdue(p.id, hourAgo);
+  await overdue(old.id, new Date(Date.now() - 3 * 86_400_000).toISOString());
+
+  await d.payments.expireDuePayments();
+  assert.equal(await status(paid.id), 'paid');
+  assert.equal(await status(unpaid.id), 'expired');
+  assert.equal(await status(wrong.id), 'pending', 'valor diferente fica para revisão');
+  assert.equal(await status(silent.id), 'pending', 'sem resposta do parceiro, confere de novo depois');
+  assert.equal(await status(old.id), 'expired');
+});

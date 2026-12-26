@@ -16,6 +16,7 @@ type Received = { url: string; headers: http.IncomingHttpHeaders; body: string }
 let received: Received[] = [];
 let server: http.Server;
 let port = 0;
+let reply: { status: number; body: string } = { status: 200, body: 'ok' };
 let d: any;
 let merchantId = '';
 let product: any;
@@ -27,8 +28,8 @@ before(async () => {
     req.on('data', (c) => (body += c));
     req.on('end', () => {
       received.push({ url: req.url ?? '', headers: req.headers, body });
-      res.writeHead(200);
-      res.end('ok');
+      res.writeHead(reply.status);
+      res.end(reply.body);
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -127,12 +128,13 @@ test('UTMify: pedido no formato da API deles, com UTMs, comissão e token no cab
   assert.equal(req.headers['x-api-token'], 'tok');
 });
 
-test('Memberkit e Cademí: libera na compra e bloqueia no reembolso; credencial nunca fica na URL guardada', async () => {
+test('Memberkit e Cademí: libera na compra e tira o acesso no reembolso; credencial nunca fica na URL guardada', async () => {
   const mk = d.catalog.appById('memberkit');
   const on = JSON.parse(d.apps.adapterBody(mk, { classroom_ids: '12,34' }, 'purchase_approved', [{ offer_type: 'main', customer: { name: 'Ana', email: 'a@x.com' } }]));
-  assert.deepEqual(on, { full_name: 'Ana', email: 'a@x.com', status: 'active', blocked: false, classroom_ids: [12, 34] });
+  assert.deepEqual(on, { full_name: 'Ana', email: 'a@x.com', status: 'active', classroom_ids: [12, 34] });
   const off = JSON.parse(d.apps.adapterBody(mk, {}, 'refund', [{ offer_type: 'main', customer: { name: 'Ana', email: 'a@x.com' } }]));
   assert.equal(off.status, 'inactive');
+  assert.equal('blocked' in off, false, 'blocked bane o aluno da escola inteira');
 
   const cad = d.catalog.appById('cademi');
   const c = JSON.parse(d.apps.adapterBody(cad, { token: 'tk' }, 'refund', [{ offer_type: 'main', refId: 'R1', amount: 50, product: { id: 'p', name: 'C' }, customer: { email: 'a@x.com' } }]));
@@ -161,4 +163,54 @@ test('webhook comum aceita todos os eventos da Cakto (os que ainda não existem 
   );
   const row = await d.dbmod.db().first('SELECT events FROM webhook_endpoints WHERE id = ?', [hook.id]);
   assert.deepEqual(JSON.parse(row.events), ['purchase_approved', 'chargeback', 'renewal_pending']);
+});
+
+test('todo app tem passo a passo', () => {
+  for (const a of d.catalog.APPS) assert.ok(a.steps.length >= 3, a.id);
+});
+
+test('Spedy recebe a chave do lojista no campo secret, como na Cakto', async () => {
+  await d.apps.createApp(
+    merchantId,
+    { app: 'spedy', name: 'Notas', url: `http://127.0.0.1:${port}/spedy`, events: ['purchase_approved'], productIds: [], fields: { secret: 'chave-da-spedy' } },
+    actor,
+  );
+  // Integração criada antes da correção: tinha um segredo aleatório guardado.
+  await d.dbmod.db().run("UPDATE webhook_endpoints SET secret = 'aleatorio' WHERE url LIKE '%/spedy'");
+  received = [];
+  await paidSale();
+  const body = JSON.parse(received.find((r) => r.url === '/spedy')!.body);
+  assert.equal(body.secret, 'chave-da-spedy');
+  assert.equal(body.integration, undefined);
+});
+
+test('ActiveCampaign: contato com tags do evento e do produto, na API da conta', async () => {
+  const ac = d.catalog.appById('activecampaign');
+  const items = [{ offer_type: 'main', customer: { name: 'Ana Maria Souza', email: 'a@x.com', phone: '5511988887777' }, product: { name: 'Curso, módulo 1' } }];
+  const { contact } = JSON.parse(d.apps.adapterBody(ac, { list_id: '3' }, 'purchase_approved', items));
+  assert.equal(contact.firstName, 'Ana');
+  assert.equal(contact.lastName, 'Maria Souza');
+  assert.equal(contact.phone, '+5511988887777');
+  assert.equal(contact.tags.length, 2);
+  assert.ok(contact.tags[1].endsWith('Curso módulo 1'));
+  assert.deepEqual(contact.lists, [{ list: 3 }]);
+  assert.equal(JSON.parse(d.apps.adapterBody(ac, { list_id: '3' }, 'refund', items)).contact.lists, undefined);
+  const req = d.apps.adapterRequest(ac, { api_url: 'https://loja.api-us1.com/', api_key: 'k' });
+  assert.equal(req.url, 'https://loja.api-us1.com/api/3/contact/sync');
+  assert.equal(req.headers['api-token'], 'k');
+  // Integração antiga: a URL colada fica no endpoint.
+  assert.equal(d.apps.adapterRequest(ac, { api_key: 'k' }, 'https://loja.api-us1.com/x').url, 'https://loja.api-us1.com/api/3/contact/sync');
+});
+
+test('teste recusado mostra o motivo do app e não entra na fila de reenvio', async () => {
+  const [app] = await d.apps.listApps(merchantId, 'spedy');
+  reply = { status: 401, body: '{"message":"Chave inválida"}' };
+  try {
+    assert.equal(await d.webhooks.sendTestEvent(merchantId, app.endpoint_id, 'purchase_approved'), false);
+  } finally {
+    reply = { status: 200, body: 'ok' };
+  }
+  const [last] = await d.apps.recentAppDeliveries(merchantId, 'spedy');
+  assert.equal(last.status, 'failed');
+  assert.match(last.last_error, /HTTP 401: .*Chave inválida/);
 });

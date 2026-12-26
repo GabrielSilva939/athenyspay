@@ -20,6 +20,9 @@ export async function POST(req: Request) {
     const idempotencyKey = req.headers.get('idempotency-key');
     if (idempotencyKey && idempotencyKey.length > 255) throw new AppError('Idempotency-Key muito longa.');
 
+    const postbackUrl = typeof body.postback_url === 'string' && body.postback_url.trim() ? body.postback_url : null;
+    const externalReference = typeof body.external_reference === 'string' ? body.external_reference.trim().slice(0, 120) : '';
+
     const couponCode = typeof body.coupon_code === 'string' ? body.coupon_code : null;
     const { payment, created } = await chargeWithCoupon(merchant.id, body.amount, couponCode, (finalAmount, couponMeta) =>
       createPayment(merchant, {
@@ -28,7 +31,8 @@ export async function POST(req: Request) {
         customerName: String(customer.name ?? ''),
         customerEmail: customer.email ? String(customer.email) : null,
         customerDocument: customer.document ? String(customer.document) : null,
-        metadata: { ...(metadata ?? {}), ...couponMeta },
+        metadata: { ...(metadata ?? {}), ...(externalReference ? { external_reference: externalReference } : {}), ...couponMeta },
+        postbackUrl,
         idempotencyKey,
         actor: { type: 'api' },
       }),

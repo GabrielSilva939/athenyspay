@@ -5,17 +5,12 @@ import { audit } from './audit';
 /**
  * Rastreamento próprio da Athenys: UTMs das visitas e das vendas, gasto com anúncios,
  * relatório por origem/campanha/conjunto/anúncio e envio das vendas para a API de Conversões da Meta.
- * Segue a convenção de UTMs mais usada no mercado (a mesma da UTMify):
- *   utm_source=FB, utm_campaign={{campaign.name}}|{{campaign.id}}, utm_medium={{adset.name}}|{{adset.id}},
- *   utm_content={{ad.name}}|{{ad.id}}, utm_term={{placement}}
+ * Segue a convenção de UTMs mais usada no mercado ("nome|id"). Os códigos de cada plataforma ficam em lib/utm-codes.ts.
  */
 
 export const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'] as const;
 export type UtmKey = (typeof UTM_KEYS)[number];
 export type Utms = Partial<Record<UtmKey, string>>;
-
-export const META_UTM_PARAMS =
-  'utm_source=FB&utm_campaign={{campaign.name}}|{{campaign.id}}&utm_medium={{adset.name}}|{{adset.id}}&utm_content={{ad.name}}|{{ad.id}}&utm_term={{placement}}';
 
 const clean = (v: unknown, max = 200): string | null => {
   if (typeof v !== 'string') return null;
@@ -272,15 +267,6 @@ export async function trackingReport(f: ReportFilter, level: Level) {
     { visits: 0, pix: 0, sales: 0, revenueCents: 0, netCents: 0 },
   );
   return { rows, total: { ...total, spendCents: totalSpend, profitCents: total.netCents - totalSpend } };
-}
-
-/** Última visita ao checkout que chegou com UTM da Meta (mostra na aba Configurações se as UTMs dos anúncios já funcionam). */
-export async function lastMetaUtmVisit(merchantId: string): Promise<string | null> {
-  const r = await db().first<{ created_at: string }>(
-    `SELECT created_at FROM tracking_visits WHERE merchant_id = ? AND utm_source IN ('FB', 'fb', 'facebook', 'ig', 'instagram') ORDER BY created_at DESC LIMIT 1`,
-    [merchantId],
-  );
-  return r?.created_at ?? null;
 }
 
 /** Vendas pagas recentes com a origem, para a lista "Últimas vendas rastreadas". */

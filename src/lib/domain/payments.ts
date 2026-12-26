@@ -8,7 +8,7 @@ import { audit } from './audit';
 import { addLedgerEntry, getBalanceCents } from './ledger';
 import { resolveTerms } from './terms';
 import { getSettings } from './settings';
-import { emitEvent } from './webhooks';
+import { assertSafeWebhookUrl, emitEvent, savePostback } from './webhooks';
 import { sendPurchaseToMeta } from './tracking';
 import { notifyMerchantUsers, pushMessages } from './push';
 import { queueCustomerNotification } from './notifications';
@@ -60,6 +60,8 @@ export interface CreatePaymentInput {
   metadata?: Record<string, string> | null;
   paymentLinkId?: string | null;
   idempotencyKey?: string | null;
+  /** Endereço que recebe os avisos só desta cobrança (API, checkouts parceiros). */
+  postbackUrl?: string | null;
   actor: { type: 'api' | 'merchant' | 'public'; id?: string | null };
 }
 
@@ -84,6 +86,8 @@ export async function createPayment(
   }
   const email = input.customerEmail?.trim().toLowerCase() || null;
   if (email && !isValidEmail(email)) throw new AppError('E-mail do comprador inválido.', 400, 'invalid_customer');
+
+  const postbackUrl = input.postbackUrl ? assertSafeWebhookUrl(input.postbackUrl) : null;
 
   const settings = await getSettings();
   const id = newId('pay');
@@ -172,6 +176,7 @@ export async function createPayment(
     target: id,
     details: { amountCents: input.amountCents },
   });
+  if (postbackUrl) await savePostback(id, merchant.id, postbackUrl);
   await emitEvent(merchant.id, 'payment.created', serializePayment(payment), id);
   await notifyMerchantUsers(merchant.id, pushMessages.paymentPending(payment));
   return { payment, created: true };
@@ -194,10 +199,39 @@ export async function getPaymentPublic(paymentId: string): Promise<PaymentRow | 
 
 async function maybeExpire(row: PaymentRow): Promise<PaymentRow> {
   if (row.status === 'pending' && row.expires_at < nowIso()) {
-    await expirePayment(row.id);
+    await settleOverdue(row.id);
     return (await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ?', [row.id])) ?? row;
   }
   return row;
+}
+
+/**
+ * Cobrança vencida: antes de expirar, pergunta ao parceiro se ela foi paga. O comprador costuma pagar no app do banco
+ * e fechar a página, então a venda pode estar paga sem que ninguém tenha conferido.
+ * Sem resposta do parceiro, continua pendente e é conferida de novo; depois de 2 dias, expira.
+ */
+async function settleOverdue(paymentId: string): Promise<void> {
+  const provider = getPixProvider();
+  const ref = provider
+    ? await db().first<{ provider_charge_id: string; amount_cents: number; expires_at: string }>(
+        `SELECT r.provider_charge_id, p.amount_cents, p.expires_at
+           FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id WHERE r.payment_id = ? AND r.provider = ?`,
+        [paymentId, provider.name],
+      )
+    : undefined;
+  if (provider && ref) {
+    try {
+      const st = await provider.getCharge(ref.provider_charge_id);
+      if (st.state === 'paid') {
+        // Valor divergente: revisão manual, nem baixa nem expira sozinha.
+        if (st.amountCents === ref.amount_cents) await markPaid(paymentId, 'provider');
+        return;
+      }
+    } catch {
+      if (Date.now() - Date.parse(ref.expires_at) < 2 * 86_400_000) return;
+    }
+  }
+  await expirePayment(paymentId);
 }
 
 export async function expirePayment(paymentId: string): Promise<void> {
@@ -216,7 +250,8 @@ export async function expirePayment(paymentId: string): Promise<void> {
 export async function markPaid(paymentId: string, source: 'simulation' | 'provider'): Promise<boolean> {
   const p = await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ?', [paymentId]);
   if (!p || p.status !== 'pending') return false;
-  if (p.expires_at < nowIso()) {
+  // Quando o parceiro confirma o dinheiro, o prazo não importa: a conferência pode chegar depois do vencimento.
+  if (source === 'simulation' && p.expires_at < nowIso()) {
     await expirePayment(p.id);
     return false;
   }
@@ -285,15 +320,16 @@ export async function checkProviderPayment(paymentId: string): Promise<boolean> 
 /**
  * Confirma no parceiro as cobranças pendentes criadas por ele. Não depende de webhook: consulta a cobrança.
  * Só marca como paga quando o valor recebido é igual ao da cobrança.
+ * `sample` sorteia as cobranças: com muitas pendentes, todas são conferidas ao longo das chamadas.
  */
-export async function reconcileProviderPayments(limit = 100): Promise<{ checked: number; paid: number; expired: number; failed: number }> {
+export async function reconcileProviderPayments(limit = 100, sample = false): Promise<{ checked: number; paid: number; expired: number; failed: number }> {
   const provider = getPixProvider();
   if (!provider) return { checked: 0, paid: 0, expired: 0, failed: 0 };
   const rows = await db().all<{ payment_id: string; provider_charge_id: string; amount_cents: number }>(
     `SELECT r.payment_id, r.provider_charge_id, p.amount_cents
        FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id
       WHERE p.status = 'pending' AND r.provider = ?
-      ORDER BY p.created_at LIMIT ?`,
+      ORDER BY ${sample ? 'RANDOM()' : 'p.created_at'} LIMIT ?`,
     [provider.name, limit],
   );
   let paid = 0;
@@ -439,7 +475,7 @@ export async function expireDuePayments(limit = 200): Promise<number> {
     `SELECT id FROM payments WHERE status = 'pending' AND expires_at < ? ORDER BY expires_at LIMIT ?`,
     [nowIso(), limit],
   );
-  for (const d of due) await expirePayment(d.id);
+  for (const d of due) await settleOverdue(d.id);
   return due.length;
 }
 
