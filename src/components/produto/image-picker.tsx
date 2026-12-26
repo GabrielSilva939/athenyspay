@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { prepareImage } from '../prepare-image';
 
 /**
  * Selecionar ou arrastar a imagem do produto. A imagem é reduzida no navegador (até 1000 px, JPEG)
@@ -17,39 +18,13 @@ export function ImagePicker({ current, allowRemove = false }: { current?: string
   async function load(file: File | undefined) {
     setError(null);
     if (!file) return;
-    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
-      setError('Use uma imagem JPG, PNG ou WebP.');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setError('Imagem acima de 10 MB.');
-      return;
-    }
-    const url = URL.createObjectURL(file);
     try {
-      const img = new Image();
-      await new Promise<void>((res, rej) => {
-        img.onload = () => res();
-        img.onerror = () => rej(new Error('load'));
-        img.src = url;
-      });
-      const scale = Math.min(1, 1000 / Math.max(img.width, img.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#0A0A0B';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      let out = canvas.toDataURL('image/jpeg', 0.85);
-      if (out.length > 580_000) out = canvas.toDataURL('image/jpeg', 0.7);
+      const out = await prepareImage(file);
       setData(out);
       setPreview(out);
       setRemoved(false);
-    } catch {
-      setError('Não foi possível ler esta imagem.');
-    } finally {
-      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError((err as Error).message);
     }
   }
 

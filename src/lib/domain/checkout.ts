@@ -2,6 +2,7 @@ import { db } from '../db';
 import { parseLayout, sanitizeLayout, type Layout } from '../checkout-layout';
 import { AppError, nowIso } from '../util';
 import { audit } from './audit';
+import { cleanImageUrl, setLinkPhoto } from './images';
 
 export type CheckoutSettings = {
   link_id: string;
@@ -69,6 +70,8 @@ export async function saveCheckoutSettings(
 export type Testimonial = { name: string; text: string };
 
 export type CheckoutExtras = {
+  /** Foto do link. Nula quando o checkout usa a imagem do produto ou nenhuma. */
+  image_url: string | null;
   banner_url: string | null;
   timer_minutes: number;
   timer_text: string | null;
@@ -80,6 +83,7 @@ export type CheckoutExtras = {
 };
 
 export const DEFAULT_EXTRAS: CheckoutExtras = {
+  image_url: null,
   banner_url: null,
   timer_minutes: 0,
   timer_text: null,
@@ -91,7 +95,8 @@ export const DEFAULT_EXTRAS: CheckoutExtras = {
 };
 
 type ExtrasRow = {
-  link_id: string;
+  link_id: string | null;
+  image_url: string | null;
   banner_url: string | null;
   timer_minutes: number;
   timer_text: string | null;
@@ -115,9 +120,14 @@ function parseTestimonials(raw: string | null): Testimonial[] {
 }
 
 export async function getCheckoutExtras(linkId: string): Promise<CheckoutExtras> {
-  const r = await db().first<ExtrasRow>('SELECT * FROM checkout_extras WHERE link_id = ?', [linkId]);
-  if (!r) return { ...DEFAULT_EXTRAS };
+  const r = await db().first<ExtrasRow>(
+    `SELECT e.*, f.url AS image_url FROM (SELECT ? AS id) l
+       LEFT JOIN checkout_extras e ON e.link_id = l.id LEFT JOIN link_photos f ON f.link_id = l.id`,
+    [linkId],
+  );
+  if (!r?.link_id) return { ...DEFAULT_EXTRAS, image_url: r?.image_url ?? null };
   return {
+    image_url: r.image_url,
     banner_url: r.banner_url,
     timer_minutes: r.timer_minutes,
     timer_text: r.timer_text,
@@ -130,6 +140,8 @@ export async function getCheckoutExtras(linkId: string): Promise<CheckoutExtras>
 }
 
 export type ExtrasInput = {
+  /** Sem o campo, a foto atual é mantida. Vazio tira a foto. */
+  imageUrl?: string;
   bannerUrl: string;
   timerMinutes: string;
   timerText: string;
@@ -141,16 +153,6 @@ export type ExtrasInput = {
 };
 
 export function cleanExtrasInput(input: ExtrasInput): CheckoutExtras {
-  let banner: string | null = null;
-  if (input.bannerUrl.trim()) {
-    try {
-      const u = new URL(input.bannerUrl.trim());
-      if (u.protocol !== 'https:') throw new Error();
-      banner = u.toString().slice(0, 500);
-    } catch {
-      throw new AppError('Banner: use um endereço de imagem começando com https://', 400, 'invalid_checkout');
-    }
-  }
   const int = (v: string, max: number, label: string) => {
     const t = v.trim();
     if (!t) return 0;
@@ -158,7 +160,8 @@ export function cleanExtrasInput(input: ExtrasInput): CheckoutExtras {
     return Number(t);
   };
   return {
-    banner_url: banner,
+    image_url: cleanImageUrl(input.imageUrl ?? '', 'Foto'),
+    banner_url: cleanImageUrl(input.bannerUrl, 'Banner'),
     timer_minutes: int(input.timerMinutes, 120, 'Contador'),
     timer_text: input.timerText.trim().slice(0, 80) || null,
     guarantee_days: int(input.guaranteeDays, 90, 'Garantia'),
@@ -176,7 +179,8 @@ export async function saveCheckoutExtras(merchantId: string, linkId: string, inp
   const owned = await db().first<{ id: string }>('SELECT id FROM payment_links WHERE id = ? AND merchant_id = ?', [linkId, merchantId]);
   if (!owned) throw new AppError('Link não encontrado.', 404, 'not_found');
   const e = cleanExtrasInput(input);
-  await db().run(
+  const photo = input.imageUrl === undefined ? null : setLinkPhoto(linkId, e.image_url);
+  const extras = db().run(
     `INSERT INTO checkout_extras (link_id, banner_url, timer_minutes, timer_text, guarantee_days, testimonials, show_sales_count, require_phone, require_document, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(link_id) DO UPDATE SET banner_url = excluded.banner_url, timer_minutes = excluded.timer_minutes,
@@ -186,6 +190,7 @@ export async function saveCheckoutExtras(merchantId: string, linkId: string, inp
     [linkId, e.banner_url, e.timer_minutes, e.timer_text, e.guarantee_days, JSON.stringify(e.testimonials),
       e.show_sales_count ? 1 : 0, e.require_phone ? 1 : 0, e.require_document ? 1 : 0, nowIso()],
   );
+  await Promise.all([extras, photo]);
   await audit({ merchantId, actorType: 'merchant', actorId, action: 'checkout.extras_updated', target: linkId });
 }
 

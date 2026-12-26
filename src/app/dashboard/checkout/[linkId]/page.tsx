@@ -10,7 +10,7 @@ import { CheckoutEditor } from '@/components/checkout/editor';
 import { appUrl } from '@/lib/util';
 import type { PaymentLinkRow } from '@/lib/types';
 import { canOperate } from '@/lib/domain/users';
-import { addBumpAction, removeBumpAction, saveCheckoutAction } from './actions';
+import { addBumpAction, removeBumpAction, saveCheckoutAction, uploadImageAction } from './actions';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Editar checkout' };
@@ -47,6 +47,7 @@ export default async function CheckoutEditorPage({ params }: { params: Promise<{
         message: custom?.message ?? '',
         successMessage: custom?.success_message ?? '',
         accentColor: custom?.accent_color ?? '',
+        imageUrl: extras.image_url ?? '',
         bannerUrl: extras.banner_url ?? '',
         timerMinutes: extras.timer_minutes,
         timerText: extras.timer_text ?? '',
@@ -74,6 +75,7 @@ export default async function CheckoutEditorPage({ params }: { params: Promise<{
       }}
       save={saveCheckoutAction.bind(null, link.id)}
       addBump={addBumpAction.bind(null, link.id)}
+      upload={uploadImageAction.bind(null, link.id)}
       removeBump={removeBumpAction.bind(null, link.id)}
     />
   );

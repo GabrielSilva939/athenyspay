@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { db } from '@/lib/db';
+import { FormSwitch } from '@/components/link-switch';
 import { CopyButton } from '@/components/client-ui';
 import { ProductNav } from '@/components/produto/product-nav';
 import { appUrl, formatDateTime } from '@/lib/util';
@@ -33,10 +34,7 @@ export default async function ProductShellLayout({ children, params }: { childre
               <input type="hidden" name="productId" value={product.id} />
               <input type="hidden" name="active" value={product.active ? '1' : '0'} />
               <input type="hidden" name="back" value={base} />
-              <button type="submit" className={`pd-switch${product.active ? ' on' : ''}`} aria-pressed={!!product.active} title={product.active ? 'Pausar vendas' : 'Ativar vendas'}>
-                <i aria-hidden="true" />
-                {product.active ? 'Ativo' : 'Pausado'}
-              </button>
+              <FormSwitch active={!!product.active} onLabel="Ativo" offLabel="Pausado" onTitle="Pausar vendas" offTitle="Ativar vendas" />
             </form>
           </div>
         </div>

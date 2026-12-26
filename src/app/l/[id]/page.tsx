@@ -83,7 +83,7 @@ export default async function PaymentLinkPage({ params }: { params: Promise<{ id
           title={custom?.headline || link.name}
           description={product?.description ?? link.description}
           message={custom?.message ?? null}
-          imageUrl={product?.image_url ?? null}
+          imageUrl={extras.image_url ?? product?.image_url ?? null}
           priceCents={link.amount_cents}
           kind={product?.kind ?? null}
           shippingCents={product?.shipping_cents ?? 0}

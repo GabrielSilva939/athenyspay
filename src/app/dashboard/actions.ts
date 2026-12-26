@@ -6,6 +6,7 @@ import { errorMessage, parseBRL } from '@/lib/util';
 import { createPayment, refundPayment, markPaid, getPaymentForMerchant } from '@/lib/domain/payments';
 import { simulationEnabled } from '@/lib/domain/settings';
 import { createPaymentLink, deactivateRepeatedLinks, deletePaymentLink, setPaymentLinkActive } from '@/lib/domain/links';
+import { parseImage, saveCheckoutImage, setLinkPhoto } from '@/lib/domain/images';
 import { updateProfile, submitForReview, updateBranding } from '@/lib/domain/merchants';
 import { assertKycComplete } from '@/lib/domain/kyc';
 import { requestWithdrawal } from '@/lib/domain/ledger';
@@ -70,14 +71,22 @@ export async function refundAction(fd: FormData) {
 export async function createLinkAction(_prev: { error: string } | null, fd: FormData): Promise<{ error: string }> {
   const path = '/dashboard/links';
   let id: string;
+  let photoSaved = true;
   try {
     const { merchant, user } = await requirePermission('links.manage');
+    const image = str(fd, 'imageData');
+    if (image) parseImage(image); // antes de criar, para não sobrar um link sem a foto escolhida
     id = await createPaymentLink(merchant.id, str(fd, 'name'), str(fd, 'description'), parseBRL(str(fd, 'amount')), user.id);
+    if (image) {
+      // O link já existe: uma falha aqui vira aviso, senão a pessoa criaria outro igual.
+      photoSaved = await saveCheckoutImage(merchant.id, id, image).then((url) => setLinkPhoto(id, url)).then(() => true, () => false);
+    }
   } catch (err) {
     // O erro volta para a janela aberta, sem perder o que foi digitado.
     return { error: errorMessage(err) };
   }
-  redirect(`${path}?novo=${encodeURIComponent(id)}`);
+  const warning = photoSaved ? '' : `&erro=${encodeURIComponent('O link foi criado, mas a foto não foi salva. Envie de novo em Editar checkout.')}`;
+  redirect(`${path}?novo=${encodeURIComponent(id)}${warning}`);
 }
 
 /** Volta para a aba da lista em que a pessoa estava. */
@@ -111,15 +120,15 @@ export async function deactivateRepeatedLinksAction(fd: FormData) {
   linksBack(fd, 'ok', n === 1 ? '1 link repetido foi desativado.' : `${n} links repetidos foram desativados.`);
 }
 
-export async function toggleLinkAction(fd: FormData) {
-  const wasActive = str(fd, 'active') === '1';
+/** Chamada direto pela chave da lista, sem recarregar a página: a tela já mudou quando a resposta chega. */
+export async function toggleLinkAction(id: string, active: boolean): Promise<{ error?: string }> {
   try {
     const { merchant, user } = await requirePermission('links.manage');
-    await setPaymentLinkActive(merchant.id, str(fd, 'id'), !wasActive, user.id);
+    await setPaymentLinkActive(merchant.id, String(id), active === true, user.id);
+    return {};
   } catch (err) {
-    linksBack(fd, 'erro', errorMessage(err));
+    return { error: errorMessage(err) };
   }
-  linksBack(fd, 'ok', wasActive ? 'Link desativado. Quem abrir não consegue mais pagar.' : 'Link ativado.');
 }
 
 export async function saveProfileAction(fd: FormData) {

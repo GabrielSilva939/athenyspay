@@ -1,6 +1,7 @@
 import { db } from '../db';
 import { AppError, assertAmountCents, newId, nowIso, parseBRL } from '../util';
 import { audit } from './audit';
+import { parseImage } from './images';
 import { getProduct, type ProductRow } from './products';
 import type { PaymentLinkRow } from '../types';
 
@@ -155,20 +156,16 @@ export function cleanWhatsapp(raw: string): string | null {
 
 /* ----------------------------- Imagem ----------------------------- */
 
-const MAX_IMAGE_BYTES = 450_000;
-
 /** Recebe um data URL (JPEG/PNG/WebP), guarda e aponta a imagem do produto para a rota pública. */
 export async function saveProductImage(merchantId: string, productId: string, dataUrl: string, actorId: string): Promise<string> {
   const product = await getProduct(merchantId, productId);
   if (!product) throw new AppError('Produto não encontrado.', 404, 'not_found');
-  const m = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
-  if (!m) throw new AppError('Imagem inválida. Use JPG, PNG ou WebP.', 400, 'invalid_image');
-  if (Math.floor((m[2].length * 3) / 4) > MAX_IMAGE_BYTES) throw new AppError('Imagem grande demais (máximo 450 KB depois de reduzida).', 400, 'invalid_image');
+  const img = parseImage(dataUrl);
   const now = nowIso();
   await db().run(
     `INSERT INTO product_images (product_id, mime, data, updated_at) VALUES (?, ?, ?, ?)
      ON CONFLICT(product_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at`,
-    [productId, m[1], m[2], now],
+    [productId, img.mime, img.data, now],
   );
   const url = `/api/public/produto-imagem/${productId}?v=${Date.parse(now)}`;
   await db().run('UPDATE products SET image_url = ?, updated_at = ? WHERE id = ?', [url, now, productId]);
