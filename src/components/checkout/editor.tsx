@@ -130,9 +130,9 @@ export function CheckoutEditor({
 
       <div className="ed-body">
         <div className="ed-sections">
-          <Section title="Foto e banner" hint={images} {...section('imagens')}>
+          <Section title="Foto e banner (opcional)" hint={images} {...section('imagens')}>
             <ImageField
-              label="Foto do produto"
+              label="Foto do produto (opcional)"
               hint={!v.imageUrl && preview.imageUrl ? 'Usando a imagem do produto. Escolha outra só para este checkout.' : 'Aparece ao lado do nome e do preço. Quadrada fica melhor.'}
               value={v.imageUrl}
               fallback={preview.imageUrl}
