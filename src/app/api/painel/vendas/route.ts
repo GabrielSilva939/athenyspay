@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getActiveAccess, getCurrentUser } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { kickDueWork } from '@/lib/domain/due-work';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,7 @@ export async function GET(req: Request) {
   const raw = new URL(req.url).searchParams.get('desde') ?? '';
   const since = Number.isNaN(Date.parse(raw)) ? new Date(Date.now() - 60_000).toISOString() : new Date(Math.max(Date.parse(raw), Date.now() - 10 * 60_000)).toISOString();
   const m = access.merchantId;
+  await kickDueWork();
 
   const [paid, pending, wNew, wChanged] = await Promise.all([
     db().all<{ id: string; amount_cents: number; fee_cents: number; paid_at: string }>(

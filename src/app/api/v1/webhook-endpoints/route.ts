@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   return withApiAuth(req, async ({ merchant }) => {
     const rows = await db().all<EndpointRow>(
-      'SELECT * FROM webhook_endpoints WHERE merchant_id = ? AND active = 1 ORDER BY created_at DESC',
+      "SELECT * FROM webhook_endpoints WHERE merchant_id = ? AND active = 1 AND id NOT LIKE 'we\\_postback\\_%' ESCAPE '\\' ORDER BY created_at DESC",
       [merchant.id],
     );
     return ok({

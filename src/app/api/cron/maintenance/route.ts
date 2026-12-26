@@ -17,8 +17,8 @@ export async function GET(req: Request) {
     if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) {
       throw new AppError('Não autorizado.', 401, 'unauthorized');
     }
-    const expired = await expireDuePayments();
     const reconciled = await reconcileProviderPayments();
+    const expired = await expireDuePayments();
     const retried = await retryDueDeliveries();
     const emails = await processOutbox();
     const sentForReview = await submitAllComplete();

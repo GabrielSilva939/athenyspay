@@ -611,3 +611,11 @@ CREATE TABLE IF NOT EXISTS app_integrations (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_app_integrations_merchant ON app_integrations(merchant_id, app);
+
+-- Aviso por cobrança: endereço enviado em postback_url na API (checkouts parceiros, como Zedy e Vega).
+CREATE TABLE IF NOT EXISTS payment_postbacks (
+  payment_id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  url TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);

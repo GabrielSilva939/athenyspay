@@ -169,6 +169,8 @@ export const API_ENDPOINTS: SpecEndpoint[] = [
       { name: 'customer', in: 'body', type: 'object', required: true, description: 'Objeto com name (obrigatório), email e document (opcionais).' },
       { name: 'coupon_code', in: 'body', type: 'string', required: false, description: 'Código de cupom ativo da sua conta.' },
       { name: 'metadata', in: 'body', type: 'object', required: false, description: 'Pares chave/valor livres, devolvidos em todas as respostas.' },
+      { name: 'postback_url', in: 'body', type: 'string', required: false, description: 'URL HTTPS que recebe payment.created, payment.paid, payment.expired e payment.refunded só desta cobrança. Para checkouts e plataformas: o lojista cola apenas a chave secreta. Ao receber o aviso, confirme o status em GET /api/v1/payments/{id}.' },
+      { name: 'external_reference', in: 'body', type: 'string', required: false, description: 'ID do pedido na sua plataforma (até 120 caracteres). Volta em metadata.external_reference nas respostas e nos avisos.' },
     ],
     requestExample: {
       amount: 31690,
