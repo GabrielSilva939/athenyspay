@@ -17,6 +17,9 @@ async function currentSubscription(): Promise<PushSubscription | null> {
   return reg ? reg.pushManager.getSubscription() : null;
 }
 
+/** Três vendas pendentes e três aprovadas, com valores diferentes (TEST_SALES em src/lib/domain/push.ts). */
+const TEST_STEPS = 6;
+
 export function PushToggle({ publicKey, configured }: { publicKey: string; configured: boolean }) {
   const [state, setState] = useState<UiState>('loading');
   const [message, setMessage] = useState<string | null>(null);
@@ -93,10 +96,21 @@ export function PushToggle({ publicKey, configured }: { publicKey: string; confi
     setBusy(true);
     setMessage(null);
     try {
-      const res = await fetch('/api/push/test', { method: 'POST' });
-      const data = (await res.json().catch(() => null)) as { error?: string; sent?: number } | null;
-      if (!res.ok) throw new Error(data?.error ?? 'Falha ao enviar o teste.');
-      setMessage(`Teste enviado para ${data?.sent ?? 0} aparelho(s). Confira a notificação.`);
+      // Um aviso por vez, com intervalo, para cada um aparecer e tocar.
+      let sent = 0;
+      for (let step = 0; step < TEST_STEPS; step++) {
+        setMessage(`Enviando aviso ${step + 1} de ${TEST_STEPS}…`);
+        const res = await fetch('/api/push/test', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ step }),
+        });
+        const data = (await res.json().catch(() => null)) as { error?: string; sent?: number } | null;
+        if (!res.ok) throw new Error(data?.error ?? 'Falha ao enviar o teste.');
+        sent = data?.sent ?? 0;
+        if (step < TEST_STEPS - 1) await new Promise((r) => setTimeout(r, 2500));
+      }
+      setMessage(`${TEST_STEPS} avisos enviados para ${sent} aparelho(s), entre vendas pendentes e aprovadas.`);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Falha ao enviar o teste.');
     } finally {
@@ -139,7 +153,7 @@ export function PushToggle({ publicKey, configured }: { publicKey: string; confi
         <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
           <span className="badge badge-success">Ativadas neste aparelho</span>
           <button className="btn-sm" type="button" onClick={sendTest} disabled={busy}>
-            Enviar teste
+            Enviar vendas de teste
           </button>
           <button className="btn-sm" type="button" onClick={disable} disabled={busy}>
             Desativar

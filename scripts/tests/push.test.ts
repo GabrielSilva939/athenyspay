@@ -79,6 +79,16 @@ test('notificações curtas no padrão das plataformas e destino correto', () =>
   assert.equal(sale.sound, 'sale');
 });
 
+test('avisos de teste: três pendentes e três aprovadas, com valores e tags diferentes', async () => {
+  sent.length = 0;
+  for (let step = 0; step < 6; step++) await push.sendTestToUser(ownerId, step);
+  const msgs = sent.map((s) => s.payload);
+  assert.deepEqual(msgs.map((m: any) => m.title), Array(3).fill(['Venda pendente', 'Venda aprovada!']).flat());
+  assert.equal(new Set(msgs.map((m: any) => m.body)).size, 6);
+  assert.equal(new Set(msgs.map((m: any) => m.tag)).size, 6);
+  assert.ok(msgs.every((m: any) => m.body.endsWith('(teste)')));
+});
+
 test('inscrição expirada (410) é removida e não quebra o envio', async () => {
   push.setPushSenderForTests(async (s: any) => {
     if (s.endpoint.endsWith('/membro')) throw Object.assign(new Error('gone'), { statusCode: 410 });
