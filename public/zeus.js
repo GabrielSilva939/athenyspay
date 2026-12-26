@@ -28,8 +28,12 @@ void main(){
   vec2 px=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y);
   vec2 face=uBox.xy+uBox.zw*vec2(.56,.3);
   px=face+(px-face)/uZoom;
-  vec2 uv=(px-uBox.xy)/uBox.zw;
   float S=uBox.w;
+  // flutua: sobe e desce, deriva de lado e inclina um pouco
+  vec2 mid=uBox.xy+uBox.zw*vec2(.5,.5),air=vec2(sin(uT*.47)*.006,sin(uT*.95)*.022)*S;
+  float an=sin(uT*.62+.8)*.011,ca=cos(an),sa=sin(an);
+  vec2 r=px-mid-air;
+  vec2 uv=(vec2(ca*r.x+sa*r.y,-sa*r.x+ca*r.y)+mid-uBox.xy)/uBox.zw;
   float inside=step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
 
   // corpo: respira, balança de leve e acompanha o mouse em 3D
@@ -45,6 +49,7 @@ void main(){
   float mv=mapA(clamp(q,0.,1.)).b;
   vec2 fl=vec2(fbm(q*vec2(5.,7.)+vec2(uT*.10,-uT*.05)),fbm(q*vec2(5.,7.)+vec2(9.-uT*.07,4.+uT*.09)))-.47;
   q+=fl*mv*vec2(.050,.036);
+  q.y+=mv*sin(uT*.95-1.1)*.0045; // as nuvens chegam um pouco depois
   // os raios da arte tremem fora do corpo
   float cut0=mapB(clamp(q,0.,1.)).r;
   float st=floor(uT*9.);
@@ -90,7 +95,13 @@ void main(){
   back+=vec3(.60,.42,.17)*near*(.035+uHit*.10);
   float gl=clamp(pw,.25,2.2);
   back+=art*edge*mix(1.,gl,.9);
-  vec2 T=uBox.xy+tip*uBox.zw-look*.2*uBox.zw;
+  // névoa e luz embaixo dele, que apertam quando ele desce
+  vec2 fd=(px-uBox.xy)/uBox.zw-vec2(.46,.80);
+  float low=.5+.5*sin(uT*.95);
+  float mist=fbm(vec2(fd.x*3.2+uT*.05,fd.y*9.-uT*.03)+fbm(fd*6.+uT*.04));
+  back+=vec3(.62,.46,.24)*exp(-dot(fd*vec2(2.3,13.),fd*vec2(2.3,13.)))*(.10+.30*mist)*(.55+.45*low+uHit*.7);
+  vec2 tr=tip*uBox.zw+uBox.xy-look*.2*uBox.zw-mid;
+  vec2 T=vec2(ca*tr.x-sa*tr.y,sa*tr.x+ca*tr.y)+mid+air;
   if(uHit>.01){
     float b=bolt(px,vec2(T.x+S*(h1(uSeed)*.34-.10),-S*.08),T,uSeed,S*.085,S*.0030);
     vec2 a2=vec2(T.x+S*(.36+.20*h1(uSeed+2.)),-S*.08);
@@ -114,7 +125,8 @@ void main(){
       col+=vec3(1.,.70,.28)*exp(-dd*dd/(1.6e-6+2.2e-6*r))*tw*near*1.3;
     }
   }
-  col=mix(BG,col,uBoot*uDark);
+  float on=uBoot*uDark;
+  col=mix(BG,min(col,1.)*mix(vec3(1.,.70,.36),vec3(1.),smoothstep(.35,1.,on)),on); // acende em ouro
   col+=(h2(gl_FragCoord.xy)-.5)/255.;
   gl_FragColor=vec4(col,1.);
 }`;

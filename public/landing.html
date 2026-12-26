@@ -51,13 +51,14 @@ header.pill .bar{max-width:880px;background:rgba(18,18,20,.72);backdrop-filter:b
 .hero{overflow:visible}body{overflow-x:clip}
 /* Zeus: o CSS define tamanho e lugar; o zeus.js desenha por cima, na mesma posição */
 #zeus{position:absolute;top:0;bottom:0;left:50%;width:100vw;transform:translateX(-50%);z-index:0;pointer-events:none;overflow:hidden}
-#zeusImg{position:absolute;top:13%;left:76%;height:112%;width:auto;aspect-ratio:2/3;max-width:none;transform:translateX(-50%);opacity:0;mix-blend-mode:lighten}
+#zeusImg{position:absolute;top:11%;left:76%;height:93%;width:auto;aspect-ratio:2/3;max-width:none;transform:translateX(-50%);opacity:0;mix-blend-mode:lighten}
 #zeusGl{position:absolute;inset:0;width:100%;height:100%;opacity:0}
 #zeus.parado{background:#0A0A0B}
 #zeus.vivo #zeusGl,#zeus.parado #zeusImg{opacity:1}
-#zeus::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0A0A0B 0%,rgba(10,10,11,.86) 36%,rgba(10,10,11,0) 56%),linear-gradient(0deg,#0A0A0B 0%,rgba(10,10,11,0) 26%)}
+#zeus::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0A0A0B 0%,rgba(10,10,11,.86) 36%,rgba(10,10,11,0) 56%),linear-gradient(0deg,#0A0A0B 0%,rgba(10,10,11,0) 9%)}
+#zeus.parado #zeusImg{animation:flutua 6.6s ease-in-out infinite alternate}@keyframes flutua{from{translate:0 -14px}to{translate:0 14px}}@media(prefers-reduced-motion:reduce){#zeus.parado #zeusImg{animation:none}}
 .hero .copy,#push{position:relative;z-index:2}
-#push{position:absolute}
+#push{position:absolute}@media(min-width:1001px){#push{bottom:4vh}}
 @media(max-width:1100px){#zeusImg{left:82%}}
 @media(max-width:760px),(max-width:1000px) and (orientation:portrait){.hero{align-items:end;padding-top:264px;padding-bottom:calc(9vh + 104px)}#zeusImg{left:54%;top:62px;height:510px}#zeus::after{background:linear-gradient(180deg,rgba(10,10,11,0) 190px,rgba(10,10,11,.8) 330px,#0A0A0B 520px)}}
 @media(min-width:600px) and (max-width:1000px) and (orientation:portrait){.hero{padding-top:440px}#zeusImg{top:80px;height:880px}#zeus::after{background:linear-gradient(180deg,rgba(10,10,11,0) 360px,rgba(10,10,11,.8) 600px,#0A0A0B 860px)}}
