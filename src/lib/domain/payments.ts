@@ -4,6 +4,7 @@ import { buildPixCode } from '../pix';
 import { getPixProvider } from '../providers';
 import { assertProviderReady, newTxid } from './provider';
 import { AppError, addMinutes, assertAmountCents, isValidEmail, newId, nowIso } from '../util';
+import { allDone, runAfterResponse } from '../background';
 import { audit } from './audit';
 import { addLedgerEntry, getBalanceCents } from './ledger';
 import { resolveTerms } from './terms';
@@ -88,19 +89,22 @@ export async function createPayment(
   if (email && !isValidEmail(email)) throw new AppError('E-mail do comprador inválido.', 400, 'invalid_customer');
 
   const postbackUrl = input.postbackUrl ? assertSafeWebhookUrl(input.postbackUrl) : null;
+  // Modo atual: chave Pix estática da plataforma. Modo parceiro: cobrança criada no parceiro, dividida para a subconta.
+  const provider = getPixProvider();
 
-  const settings = await getSettings();
+  // Em produção cada consulta ao banco é uma chamada HTTP: o que não depende um do outro vai junto.
+  const [settings, terms, subaccountRef] = await Promise.all([
+    getSettings(),
+    resolveTerms(merchant.id, 'pix'),
+    provider ? assertProviderReady(merchant.id, provider) : null,
+  ]);
   const id = newId('pay');
   const now = nowIso();
   const expiresAt = addMinutes(settings.paymentTtlMinutes);
-  // Modo atual: chave Pix estática da plataforma. Modo parceiro: cobrança criada no parceiro, dividida para a subconta.
-  const provider = getPixProvider();
   const txid = provider ? newTxid() : id.replace(/_/g, '').slice(0, 25);
   let pixCode: string;
   let providerChargeId: string | null = null;
-  let subaccountRef: string | null = null;
   if (provider) {
-    subaccountRef = await assertProviderReady(merchant.id, provider);
     const charge = await provider.createCharge({
       txid,
       amountCents: input.amountCents,
@@ -120,15 +124,15 @@ export async function createPayment(
       description: input.description,
     });
   }
-  const terms = await resolveTerms(merchant.id, 'pix');
   const fee = computeFeeCents(input.amountCents, terms.feeBps, terms.fixedFeeCents);
 
+  let payment: PaymentRow;
   try {
-    await db().run(
+    payment = (await db().first<PaymentRow>(
       `INSERT INTO payments (id, merchant_id, payment_link_id, status, method, amount_cents, fee_cents, currency,
          description, customer_name, customer_email, customer_document, metadata, pix_txid, pix_code,
          idempotency_key, expires_at, created_at, updated_at)
-       VALUES (?, ?, ?, 'pending', 'pix', ?, ?, 'BRL', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, 'pending', 'pix', ?, ?, 'BRL', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
       [
         id,
         merchant.id,
@@ -147,7 +151,7 @@ export async function createPayment(
         now,
         now,
       ],
-    );
+    ))!;
   } catch (err) {
     // Corrida em requisições com a mesma Idempotency-Key: devolve a cobrança já criada.
     if (input.idempotencyKey) {
@@ -167,18 +171,22 @@ export async function createPayment(
     );
   }
 
-  const payment = (await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ?', [id]))!;
-  await audit({
-    merchantId: merchant.id,
-    actorType: input.actor.type === 'api' ? 'api' : input.actor.type === 'public' ? 'public' : 'merchant',
-    actorId: input.actor.id ?? null,
-    action: 'payment.created',
-    target: id,
-    details: { amountCents: input.amountCents },
-  });
   if (postbackUrl) await savePostback(id, merchant.id, postbackUrl);
-  await emitEvent(merchant.id, 'payment.created', serializePayment(payment), id);
-  await notifyMerchantUsers(merchant.id, pushMessages.paymentPending(payment));
+  // O comprador recebe o Pix sem esperar registro, webhooks e avisos.
+  await runAfterResponse(() =>
+    allDone([
+      audit({
+        merchantId: merchant.id,
+        actorType: input.actor.type === 'api' ? 'api' : input.actor.type === 'public' ? 'public' : 'merchant',
+        actorId: input.actor.id ?? null,
+        action: 'payment.created',
+        target: id,
+        details: { amountCents: input.amountCents },
+      }),
+      emitEvent(merchant.id, 'payment.created', serializePayment(payment), id),
+      notifyMerchantUsers(merchant.id, pushMessages.paymentPending(payment)),
+    ]),
+  );
   return { payment, created: true };
 }
 
@@ -191,10 +199,15 @@ export async function getPaymentForMerchant(merchantId: string, paymentId: strin
   return maybeExpire(row);
 }
 
-export async function getPaymentPublic(paymentId: string): Promise<PaymentRow | null> {
+/** Cobrança para a página de pagamento, conferida no parceiro. A recém-criada ainda não pode ter sido paga: aparece na hora. */
+export async function getPaymentChecked(paymentId: string): Promise<PaymentRow | null> {
   const row = await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ?', [paymentId]);
   if (!row) return null;
-  return maybeExpire(row);
+  const fresh = Date.now() - Date.parse(row.created_at) < 8_000;
+  if (row.status !== 'pending' || fresh || !getPixProvider()) return maybeExpire(row);
+  if (row.expires_at < nowIso()) return maybeExpire(row);
+  await checkProviderPayment(paymentId);
+  return (await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ?', [paymentId])) ?? row;
 }
 
 async function maybeExpire(row: PaymentRow): Promise<PaymentRow> {
@@ -286,10 +299,15 @@ export async function markPaid(paymentId: string, source: 'simulation' | 'provid
     target: p.id,
     details: { source },
   });
-  await emitEvent(p.merchant_id, 'payment.paid', serializePayment(updated), p.id);
-  await sendPurchaseToMeta(p.id);
-  await notifyMerchantUsers(p.merchant_id, pushMessages.paymentApproved(updated));
-  await notifyCustomer(p.merchant_id, updated, 'payment_paid');
+  // A confirmação aparece na hora para o comprador; os avisos saem em seguida.
+  await runAfterResponse(() =>
+    allDone([
+      emitEvent(p.merchant_id, 'payment.paid', serializePayment(updated), p.id),
+      sendPurchaseToMeta(p.id),
+      notifyMerchantUsers(p.merchant_id, pushMessages.paymentApproved(updated)),
+      notifyCustomer(p.merchant_id, updated, 'payment_paid'),
+    ]),
+  );
   return true;
 }
 

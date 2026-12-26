@@ -52,12 +52,15 @@ export async function payLinkAction(linkId: string, formData: FormData): Promise
   try {
     const link = await getActivePaymentLink(linkId);
     if (!link) throw new AppError('Este link de pagamento não está disponível.');
-    const merchant = await getMerchantById(link.merchant_id);
+    const [merchant, product, extras, bumps] = await Promise.all([
+      getMerchantById(link.merchant_id),
+      getProductByLink(link.id),
+      getCheckoutExtras(link.id),
+      loadBumps(link.id, formData.getAll('bump').map(String)),
+    ]);
     if (!merchant) throw new AppError('Loja não encontrada.');
-    const product = await getProductByLink(link.id);
     if (product && !product.active) throw new AppError('Este produto não está à venda no momento.');
     if (product && isSoldOut(product)) throw new AppError('Produto esgotado.');
-    const extras = await getCheckoutExtras(link.id);
     const ps = product ? await getProductSettings(product.id, product.kind) : null;
     const needsAddress = product?.kind === 'physical' || !!ps?.request_address;
     if (ps?.confirm_email && str(formData, 'email').toLowerCase() !== str(formData, 'emailConfirm').toLowerCase()) {
@@ -85,7 +88,6 @@ export async function payLinkAction(linkId: string, formData: FormData): Promise
         : null;
     const shippingCents = shipping && product?.kind === 'physical' ? product.shipping_cents : 0;
 
-    const bumps = await loadBumps(link.id, formData.getAll('bump').map(String));
     const subtotal = link.amount_cents + bumps.reduce((s, b) => s + b.amount_cents, 0);
 
     const coupon = await previewCoupon(link.merchant_id, str(formData, 'coupon'), subtotal);
@@ -126,8 +128,10 @@ export async function payLinkAction(linkId: string, formData: FormData): Promise
         actor: { type: 'public' },
       });
       paymentId = payment.id;
-      if (shipping && product) await saveShipping(payment.id, product, shipping);
-      await savePaymentTracking(payment.id, link.merchant_id, tracking);
+      await Promise.all([
+        shipping && product ? saveShipping(payment.id, product, shipping) : null,
+        savePaymentTracking(payment.id, link.merchant_id, tracking),
+      ]);
     } catch (err) {
       if (couponId) await db().run('UPDATE coupons SET uses = uses - 1 WHERE id = ? AND uses > 0', [couponId]);
       throw err;

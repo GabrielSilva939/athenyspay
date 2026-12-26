@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import type { CSSProperties } from 'react';
 import { db } from '@/lib/db';
 import { getCheckoutSettings } from '@/lib/domain/checkout';
-import { checkProviderPayment, getPaymentPublic } from '@/lib/domain/payments';
+import { getPaymentChecked } from '@/lib/domain/payments';
 import { getProductByLink, getShipping } from '@/lib/domain/products';
 import { getProductSettings } from '@/lib/domain/product-shell';
 import { CopyButton, StatusPoller } from '@/components/client-ui';
@@ -21,8 +21,7 @@ const DEFAULT_ACCENT = '#D9A84E';
 export default async function CheckoutPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   // Conferência imediata no parceiro (Efí): a página atualiza a cada 5 s enquanto o Pix está pendente.
-  await checkProviderPayment(id);
-  const payment = await getPaymentPublic(id);
+  const payment = await getPaymentChecked(id);
   if (!payment) notFound();
 
   const [merchant, custom, product, shipping, pixels] = await Promise.all([

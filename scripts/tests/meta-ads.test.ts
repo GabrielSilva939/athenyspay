@@ -200,3 +200,29 @@ test('token expirado vira mensagem clara e fica salvo como erro da conexão', as
     globalThis.fetch = realFetch;
   }
 });
+
+test('conta grande: a sincronização usa poucas consultas ao banco (em produção cada uma é uma chamada HTTP)', async () => {
+  const days = Array.from({ length: 30 }, (_, i) => new Date(Date.parse('2026-11-01T12:00:00Z') + i * 86_400_000).toISOString().slice(0, 10));
+  const ads = Array.from({ length: 150 }, (_, i) => String(70000 + i));
+  globalThis.fetch = (async (input: any) => {
+    const url = new URL(String(input));
+    const p = url.pathname.replace(/^\/v[\d.]+\//, '');
+    const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
+    if (p === 'act_111/ads') return ok(ads.map((id) => ({ id, name: `Anúncio "${id}" 'x'`, campaign_id: '1201', adset_id: '5001', status: 'ACTIVE' })));
+    if (p === 'act_111/insights' && url.searchParams.get('level') === 'ad') return ok(ads.flatMap((id) => days.map((day) => ({ ad_id: id, date_start: day, spend: '1.23', impressions: '10', clicks: '1' }))));
+    return ok([]);
+  }) as typeof fetch;
+  const database = d.dbmod.db();
+  const run = database.run;
+  let queries = 0;
+  database.run = (...args: any[]) => (queries++, run.apply(database, args));
+  try {
+    assert.deepEqual(await d.meta.syncMeta(merchantId, days[0], days[29]), { ok: true });
+  } finally {
+    database.run = run;
+    globalThis.fetch = realFetch;
+  }
+  const saved = await database.first("SELECT COUNT(*) AS n, SUM(spend_cents) AS s FROM meta_ads_insights WHERE level = 'ad' AND day BETWEEN ? AND ?", [days[0], days[29]]);
+  assert.deepEqual({ ...saved }, { n: 4500, s: 4500 * 123 });
+  assert.ok(queries < 12, `${queries} consultas`);
+});
