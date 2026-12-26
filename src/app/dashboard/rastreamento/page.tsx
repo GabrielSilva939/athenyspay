@@ -201,7 +201,7 @@ export default async function RastreamentoPage({ searchParams }: { searchParams:
 
   return (
     <>
-      <PageHead title="Rastreamento" description="Todas as métricas das suas campanhas num só lugar. Grátis para quem vende na Athenys." />
+      <PageHead title="AthenysTracker" description="Todas as métricas das suas campanhas num só lugar. Grátis para quem vende na Athenys." />
       <Flash ok={sp.ok} erro={sp.erro} />
 
       <nav className="utm-tabs">
