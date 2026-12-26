@@ -46,8 +46,8 @@ export function RefundButton({ id, amount }: { id: string; amount: string }) {
         <div className="lk-pop cb-refund">
           <form action={refundAction}>
             <input type="hidden" name="id" value={id} />
-            <p>Reembolsar <strong>{amount}</strong> para o cliente? O valor sai do seu saldo e não dá para desfazer.</p>
-            <SubmitButton className="btn-danger btn-sm" pendingLabel="Reembolsando…">Sim, reembolsar</SubmitButton>
+            <p>Marcar <strong>{amount}</strong> como reembolsado? O valor sai do seu saldo na Athenys e não dá para desfazer. O Pix de volta para o cliente ainda não é automático: a devolução é feita à parte.</p>
+            <SubmitButton className="btn-danger btn-sm" pendingLabel="Registrando…">Sim, registrar reembolso</SubmitButton>
           </form>
         </div>
       ) : null}
