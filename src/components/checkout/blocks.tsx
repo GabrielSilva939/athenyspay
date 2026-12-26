@@ -60,7 +60,7 @@ export function BlockView({ b }: { b: Block }) {
         </div>
       );
     case 'image': {
-      if (!b.url) return <div className="bk-empty">Imagem: informe o link</div>;
+      if (!b.url) return <div className="bk-empty">Imagem: escolha um arquivo</div>;
       const img = <img src={b.url} alt="" className={`bk-img${b.rounded ? ' r' : ''}`} />;
       return b.link ? <a href={b.link} target="_blank" rel="noopener noreferrer">{img}</a> : img;
     }

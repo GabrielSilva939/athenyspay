@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from 'react';
 import { createLinkAction, deleteLinkAction } from '@/app/dashboard/actions';
 import { SubmitButton } from './client-ui';
+import { PhotoInput } from './photo-input';
 
 /** Botão "Novo link" e a janela com o formulário. */
 export function NewLinkButton({ canCreate }: { canCreate: boolean }) {
@@ -22,6 +23,7 @@ export function NewLinkButton({ canCreate }: { canCreate: boolean }) {
           <label>Nome do produto<input name="name" required minLength={2} maxLength={100} placeholder="Curso online" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
           <label>Preço (R$)<input name="amount" required inputMode="decimal" placeholder="297,00" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
           <label>Descrição (opcional)<textarea name="description" rows={2} maxLength={300} placeholder="Acesso vitalício ao conteúdo" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></label>
+          <PhotoInput />
           {state?.error ? <p className="ed-status err" role="alert">{state.error}</p> : null}
           <SubmitButton className="btn-primary btn-block">Criar link</SubmitButton>
         </form>

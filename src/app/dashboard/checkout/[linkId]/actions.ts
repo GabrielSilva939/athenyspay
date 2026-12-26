@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/auth';
 import { cleanCheckoutInput, cleanExtrasInput, saveCheckoutExtras, saveCheckoutSettings, type CheckoutInput, type ExtrasInput } from '@/lib/domain/checkout';
 import { createOrderBump, removeOrderBump } from '@/lib/domain/growth';
+import { saveCheckoutImage } from '@/lib/domain/images';
 import { assertApproved } from '@/lib/domain/users';
 import { errorMessage } from '@/lib/util';
 
@@ -38,4 +39,15 @@ export async function addBumpAction(linkId: string, title: string, description: 
 
 export async function removeBumpAction(linkId: string, bumpId: string): Promise<EditorResult> {
   return run(linkId, (merchantId, userId) => removeOrderBump(merchantId, bumpId, userId));
+}
+
+/** Envia uma imagem do editor ou do construtor. O checkout só muda quando a pessoa clicar em Salvar. */
+export async function uploadImageAction(linkId: string, dataUrl: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  try {
+    const { merchant } = await requirePermission('links.manage');
+    assertApproved(merchant);
+    return { ok: true, url: await saveCheckoutImage(merchant.id, linkId, dataUrl) };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
 }
