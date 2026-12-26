@@ -70,13 +70,8 @@ if (!reduce) {
   carousel(0);
 } else { carousel(0); }
 
-/* tocha real (vídeo) só no hero: acende ao abrir, aproxima da chama ao rolar e acende a seção de baixo */
-gsap.to('#torch', { opacity: 1, duration: 2.2, ease: 'power2.out', delay: .1 });
-if (!reduce) {
-  gsap.to('#tv', { scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: 0.5 }, scale: 1.6, ease: 'none' });
-  gsap.to('#tv', { scrollTrigger: { trigger: '.hero', start: '35% top', end: 'bottom top', scrub: true }, opacity: 0.12, ease: 'none' });
-} else { const v = $('#tv'); v.removeAttribute('autoplay'); v.pause(); }
-ScrollTrigger.create({ trigger: '.hero', start: 'top top', end: 'bottom top', onUpdate: (s) => { if (s.progress > .55) window.athIgnite('62%'); } });
+/* o Zeus da hero fica em zeus.js; ao rolar, o raio dele acende a seção de baixo */
+ScrollTrigger.create({ trigger: '.hero', start: 'top top', end: 'bottom top', onUpdate: (s) => { if (s.progress > .55) window.athIgnite('73%'); } });
 window.athIgnite = (ox) => { const t = $('#telas'); if (t.classList.contains('on')) return; if (ox) t.style.setProperty('--ox', ox); t.classList.add('on'); };
 ScrollTrigger.create({ trigger: '#telas', start: 'top top', onEnter: () => window.athIgnite() });
 if (reduce) window.athIgnite();
