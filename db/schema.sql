@@ -619,3 +619,20 @@ CREATE TABLE IF NOT EXISTS payment_postbacks (
   url TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+
+-- Imagens enviadas pelo editor do checkout (foto, banner e componentes do construtor).
+CREATE TABLE IF NOT EXISTS checkout_images (
+  id TEXT PRIMARY KEY,
+  link_id TEXT NOT NULL REFERENCES payment_links(id),
+  mime TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_checkout_images_link ON checkout_images(link_id);
+
+-- Foto do link de pagamento. Sem ela, o checkout usa a imagem do produto, quando houver.
+CREATE TABLE IF NOT EXISTS link_photos (
+  link_id TEXT PRIMARY KEY REFERENCES payment_links(id),
+  url TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);

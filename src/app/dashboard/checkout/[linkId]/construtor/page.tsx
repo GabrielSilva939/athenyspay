@@ -9,6 +9,7 @@ import { getSettings } from '@/lib/domain/settings';
 import { DEFAULT_LAYOUT } from '@/lib/checkout-layout';
 import { CheckoutBuilder } from '@/components/checkout/builder';
 import { saveLayoutAction } from './actions';
+import { uploadImageAction } from '../actions';
 import type { PaymentLinkRow } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -39,13 +40,14 @@ export default async function CheckoutBuilderPage({ params }: { params: Promise<
       initial={initial}
       hasWhatsapp={!!ps?.support_whatsapp}
       save={saveLayoutAction.bind(null, link.id)}
+      upload={uploadImageAction.bind(null, link.id)}
       preview={{
         linkId: link.id,
         accent: initial.theme.accent,
         title: custom?.headline || link.name,
         description: product?.description ?? link.description,
         message: custom?.message ?? null,
-        imageUrl: product?.image_url ?? null,
+        imageUrl: extras.image_url ?? product?.image_url ?? null,
         priceCents: link.amount_cents,
         kind: product?.kind ?? null,
         shippingCents: product?.shipping_cents ?? 0,

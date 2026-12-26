@@ -1,10 +1,11 @@
 import Link from 'next/link';
 import { requireMerchant } from '@/lib/auth';
 import { listLinkSummaries, repeatedLinks, type LinkSummary } from '@/lib/domain/links';
-import { deactivateRepeatedLinksAction, toggleLinkAction } from '../actions';
+import { deactivateRepeatedLinksAction } from '../actions';
 import { Flash, Money, PageHead } from '@/components/ui';
 import { CopyButton, SubmitButton } from '@/components/client-ui';
 import { LinkMenu, NewLinkButton } from '@/components/link-tools';
+import { LinkSwitch, LinksLive, LinkTabs } from '@/components/link-switch';
 import { appUrl, formatDateTime } from '@/lib/util';
 import { canOperate } from '@/lib/domain/users';
 
@@ -44,7 +45,8 @@ export default async function LinksPage({ searchParams }: { searchParams: Promis
   };
 
   return (
-    <>
+    // A chave nova descarta os ajustes da tela a cada leitura do banco.
+    <LinksLive key={all.map((l) => `${l.id}${l.active}`).join()}>
       <PageHead title="Links de pagamento" description="Crie um link, envie ao cliente e receba por Pix." actions={<NewLinkButton key={created?.id ?? 'novo'} canCreate={canOperate(merchant)} />} />
       <Flash ok={sp.ok} erro={sp.erro} />
 
@@ -62,13 +64,7 @@ export default async function LinksPage({ searchParams }: { searchParams: Promis
       ) : null}
 
       <div className="lk-bar">
-        <nav className="ed-chips" aria-label="Filtrar links">
-          {TABS.map((t) => (
-            <Link key={t.id} href={href({ aba: t.id })} className={t.id === tab.id ? 'on' : ''} aria-current={t.id === tab.id ? 'page' : undefined}>
-              {t.label} <em>{all.filter(t.test).length}</em>
-            </Link>
-          ))}
-        </nav>
+        <LinkTabs current={tab.id} tabs={TABS.map((t) => ({ id: t.id, label: t.label, count: all.filter(t.test).length, href: href({ aba: t.id }) }))} />
         <form method="get" className="lk-search">
           {tab.id !== 'ativos' ? <input type="hidden" name="aba" value={tab.id} /> : null}
           <input type="search" name="q" defaultValue={q} placeholder="Buscar pelo nome" aria-label="Buscar links pelo nome" />
@@ -89,9 +85,10 @@ export default async function LinksPage({ searchParams }: { searchParams: Promis
         </div>
       ) : (
         <div className="lk-list">
-          <div className="lk-row lk-th" aria-hidden="true"><span>Nome</span><span>Preço</span><span>Vendas</span><span>Status</span><span /></div>
+          <div className="lk-row lk-th" aria-hidden="true"><span /><span>Nome</span><span>Preço</span><span>Vendas</span><span>Status</span><span /></div>
           {rows.map((l) => (
             <div className={`lk-row${created?.id === l.id ? ' is-new' : ''}`} key={l.id}>
+              <Link className="lk-thumb" href={`/dashboard/checkout/${l.id}`} aria-hidden="true" tabIndex={-1}>{l.image_url ? <img src={l.image_url} alt="" loading="lazy" /> : l.name.slice(0, 1).toUpperCase()}</Link>
               <div className="lk-name">
                 <Link href={`/dashboard/checkout/${l.id}`}>{l.name}</Link>
                 <small>Criado em {formatDateTime(l.created_at)}{l.bump_count ? ` · ${l.bump_count} order bump${l.bump_count > 1 ? 's' : ''}` : ''}</small>
@@ -102,13 +99,7 @@ export default async function LinksPage({ searchParams }: { searchParams: Promis
                 {l.product_id ? (
                   <span className={`badge ${l.active ? 'badge-success' : ''}`}>{l.active ? 'Ativo' : 'Desativado'}</span>
                 ) : (
-                  <form action={toggleLinkAction}>
-                    <input type="hidden" name="id" value={l.id} />
-                    <input type="hidden" name="active" value={l.active ? '1' : '0'} />
-                    <input type="hidden" name="aba" value={tab.id} />
-                    <input type="hidden" name="q" value={q} />
-                    <button type="submit" className={`pd-switch${l.active ? ' on' : ''}`} aria-pressed={!!l.active} title={l.active ? 'Desativar' : 'Ativar'}><i aria-hidden="true" />{l.active ? 'Ativo' : 'Desativado'}</button>
-                  </form>
+                  <LinkSwitch id={l.id} name={l.name} active={!!l.active} />
                 )}
               </div>
               <div className="lk-actions">
@@ -132,6 +123,6 @@ export default async function LinksPage({ searchParams }: { searchParams: Promis
           {page < pages ? <Link className="btn btn-sm" href={href({ p: page + 1 })}>Próxima →</Link> : <span />}
         </nav>
       ) : null}
-    </>
+    </LinksLive>
   );
 }

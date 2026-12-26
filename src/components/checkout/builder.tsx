@@ -19,6 +19,7 @@ import {
 } from '@/lib/checkout-layout';
 import { BlockView } from './blocks';
 import { CheckoutForm, type CheckoutProps } from './checkout-form';
+import { ImageField, type UploadImage } from './image-field';
 
 type Sel = { rowId: string; col: number; blockId: string } | null;
 type Tab = 'componentes' | 'linhas' | 'config';
@@ -44,6 +45,7 @@ export function CheckoutBuilder({
   preview,
   hasWhatsapp,
   save,
+  upload,
 }: {
   linkId: string;
   name: string;
@@ -52,6 +54,7 @@ export function CheckoutBuilder({
   preview: Omit<CheckoutProps, 'pay' | 'previewCoupon'>;
   hasWhatsapp: boolean;
   save: (json: string) => Promise<{ ok: boolean; error?: string }>;
+  upload: UploadImage;
 }) {
   const [layout, setLayout] = useState<Layout>(initial);
   const [saved, setSaved] = useState(JSON.stringify(initial));
@@ -295,7 +298,7 @@ export function CheckoutBuilder({
 
         <aside className="bd-panel">
           {selected ? (
-            <BlockEditor block={selected} onChange={patchBlock} onRemove={removeBlock} onClose={() => setSel(null)} />
+            <BlockEditor key={selected.id} block={selected} upload={upload} onChange={patchBlock} onRemove={removeBlock} onClose={() => setSel(null)} />
           ) : (
             <>
               <div className="bd-tabs" role="tablist">
@@ -397,7 +400,7 @@ function ItemsField({ items, onChange }: { items: string[]; onChange: (v: string
   );
 }
 
-function BlockEditor({ block: b, onChange, onRemove, onClose }: { block: Block; onChange: (p: Partial<Block>) => void; onRemove: () => void; onClose: () => void }) {
+function BlockEditor({ block: b, upload, onChange, onRemove, onClose }: { block: Block; upload: UploadImage; onChange: (p: Partial<Block>) => void; onRemove: () => void; onClose: () => void }) {
   return (
     <div className="bd-form">
       <div className="spread" style={{ marginBottom: 12 }}>
@@ -418,7 +421,7 @@ function BlockEditor({ block: b, onChange, onRemove, onClose }: { block: Block; 
       ) : null}
       {b.type === 'image' ? (
         <>
-          <label>Link da imagem (https)<input type="url" value={b.url} onChange={(e) => onChange({ url: e.target.value })} placeholder="https://…/imagem.jpg" /></label>
+          <ImageField label="Imagem" hint="JPG, PNG ou WebP." wide value={b.url} onChange={(url) => onChange({ url })} upload={upload} />
           <label>Ao clicar, abrir (opcional)<input type="url" value={b.link} onChange={(e) => onChange({ link: e.target.value })} placeholder="https://" /></label>
           <label className="check"><input type="checkbox" checked={b.rounded} onChange={(e) => onChange({ rounded: e.target.checked })} /> Cantos arredondados</label>
         </>
@@ -438,7 +441,7 @@ function BlockEditor({ block: b, onChange, onRemove, onClose }: { block: Block; 
       ) : null}
       {b.type === 'header' ? (
         <>
-          <label>Imagem de fundo (https, opcional)<input type="url" value={b.url} onChange={(e) => onChange({ url: e.target.value })} /></label>
+          <ImageField label="Imagem de fundo (opcional)" hint="JPG, PNG ou WebP. Deitada fica melhor." wide value={b.url} onChange={(url) => onChange({ url })} upload={upload} />
           <label>Título<input maxLength={100} value={b.title} onChange={(e) => onChange({ title: e.target.value })} /></label>
           <label>Subtítulo<input maxLength={200} value={b.subtitle} onChange={(e) => onChange({ subtitle: e.target.value })} /></label>
         </>

@@ -3,16 +3,18 @@
 import { useEffect, useMemo, useRef, useState, useTransition, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { themeVars, type Layout } from '@/lib/checkout-layout';
+import { safeUrl, themeVars, type Layout } from '@/lib/checkout-layout';
 import { CopyButton } from '@/components/client-ui';
 import { RowsView } from './blocks';
 import { CheckoutForm, type CheckoutProps, type CheckoutTestimonial } from './checkout-form';
+import { ImageField, type UploadImage } from './image-field';
 
 type Values = {
   headline: string;
   message: string;
   successMessage: string;
   accentColor: string;
+  imageUrl: string;
   bannerUrl: string;
   timerMinutes: number;
   timerText: string;
@@ -25,7 +27,7 @@ type Values = {
 type Result = { ok: true } | { ok: false; error: string };
 type Settings = { headline: string; message: string; accentColor: string; successMessage: string };
 type Extras = {
-  bannerUrl: string; timerMinutes: string; timerText: string; guaranteeDays: string; testimonials: CheckoutTestimonial[];
+  imageUrl: string; bannerUrl: string; timerMinutes: string; timerText: string; guaranteeDays: string; testimonials: CheckoutTestimonial[];
   showSalesCount: boolean; requirePhone: boolean; requireDocument: boolean;
 };
 type PreviewBase = Omit<CheckoutProps, 'pay' | 'previewCoupon' | 'accent' | 'title' | 'message' | 'guaranteeDays' | 'testimonials' | 'salesCount' | 'requirePhone' | 'requireDocument'>;
@@ -39,7 +41,7 @@ const noCoupon = async () => ({ ok: false as const, error: 'Prévia' });
 
 /** Edição do checkout: opções em seções à esquerda e a página do comprador, ao vivo, à direita. */
 export function CheckoutEditor({
-  link, back, canEdit, brand, layout, salesCount, productGuarantee, initial, preview, save, addBump, removeBump,
+  link, back, canEdit, brand, layout, salesCount, productGuarantee, initial, preview, save, addBump, removeBump, upload,
 }: {
   link: { id: string; name: string; active: boolean; url: string };
   back: { href: string; label: string };
@@ -54,11 +56,12 @@ export function CheckoutEditor({
   save: (settings: Settings, extras: Extras) => Promise<Result>;
   addBump: (title: string, description: string, amount: string) => Promise<Result>;
   removeBump: (id: string) => Promise<Result>;
+  upload: UploadImage;
 }) {
   const router = useRouter();
   const [v, setV] = useState<Values>(initial);
   const [saved, setSaved] = useState(() => JSON.stringify(initial));
-  const [open, setOpen] = useState<string>('textos');
+  const [open, setOpen] = useState<string>('imagens');
   const [device, setDevice] = useState<'mobile' | 'desktop'>('mobile');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, start] = useTransition();
@@ -81,6 +84,7 @@ export function CheckoutEditor({
       const r = await save(
         { headline: v.headline, message: v.message, accentColor: v.accentColor, successMessage: v.successMessage },
         {
+          imageUrl: v.imageUrl,
           bannerUrl: v.bannerUrl,
           timerMinutes: String(v.timerMinutes),
           timerText: v.timerText,
@@ -102,6 +106,7 @@ export function CheckoutEditor({
   const accent = validColor ? v.accentColor : brand.color;
   const testimonials = v.testimonials.filter((t) => t.name.trim() && t.text.trim());
   const required = [v.requirePhone ? 'celular' : '', v.requireDocument ? 'CPF' : ''].filter(Boolean);
+  const images = [v.imageUrl ? 'Com foto' : preview.imageUrl ? 'Foto do produto' : 'Sem foto', v.bannerUrl ? 'com banner' : 'sem banner'].join(' · ');
   const section = (id: string) => ({ open: open === id, onToggle: () => setOpen((o) => (o === id ? '' : id)) });
 
   return (
@@ -125,13 +130,34 @@ export function CheckoutEditor({
 
       <div className="ed-body">
         <div className="ed-sections">
+          <Section title="Foto e banner" hint={images} {...section('imagens')}>
+            <ImageField
+              label="Foto do produto"
+              hint={!v.imageUrl && preview.imageUrl ? 'Usando a imagem do produto. Escolha outra só para este checkout.' : 'Aparece ao lado do nome e do preço. Quadrada fica melhor.'}
+              value={v.imageUrl}
+              fallback={preview.imageUrl}
+              onChange={(imageUrl) => set({ imageUrl })}
+              upload={upload}
+              disabled={!canEdit}
+            />
+            <ImageField
+              label="Banner (opcional)"
+              hint="Imagem larga no topo da página. Ideal: 1200 × 400."
+              wide
+              value={v.bannerUrl}
+              onChange={(bannerUrl) => set({ bannerUrl })}
+              upload={upload}
+              disabled={!canEdit}
+            />
+          </Section>
+
           <Section title="Textos" hint="Título, mensagem e agradecimento" {...section('textos')}>
             <label>Título no checkout<input maxLength={80} value={v.headline} onChange={(e) => set({ headline: e.target.value })} placeholder={link.name} /></label>
             <label>Mensagem de apoio<textarea rows={2} maxLength={240} value={v.message} onChange={(e) => set({ message: e.target.value })} placeholder="Acesso liberado logo após o pagamento." /></label>
             <label>Mensagem depois do pagamento<textarea rows={2} maxLength={240} value={v.successMessage} onChange={(e) => set({ successMessage: e.target.value })} placeholder="Obrigado! Verifique seu e-mail." /></label>
           </Section>
 
-          <Section title="Cor e banner" hint={v.bannerUrl ? 'Com banner no topo' : 'Sem banner'} swatch={layout ? layout.theme.accent : accent} {...section('visual')}>
+          <Section title="Cor" hint={layout ? 'Definida em Montar página' : v.accentColor ? 'Cor escolhida para este checkout' : 'Cor da marca'} swatch={layout ? layout.theme.accent : accent} {...section('visual')}>
             {layout ? (
               <p className="ed-note">As cores deste checkout são definidas em <Link href={`/dashboard/checkout/${link.id}/construtor`}>Montar página</Link>.</p>
             ) : (
@@ -149,7 +175,6 @@ export function CheckoutEditor({
                 </div>
               </div>
             )}
-            <label>Link da imagem do banner (opcional)<input type="url" maxLength={500} value={v.bannerUrl} onChange={(e) => set({ bannerUrl: e.target.value })} placeholder="https://…/banner.jpg" /></label>
           </Section>
 
           <Section
@@ -222,10 +247,11 @@ export function CheckoutEditor({
               </div>
               <span className="ck-secure">🔒 Ambiente seguro</span>
             </div>
-            {/^https:\/\/\S+$/.test(v.bannerUrl.trim()) ? <img className="ck-banner" src={v.bannerUrl.trim()} alt="" /> : null}
+            {safeUrl(v.bannerUrl) ? <img className="ck-banner" src={safeUrl(v.bannerUrl)} alt="" /> : null}
             <PreviewRows layout={layout} part="before" />
             <CheckoutForm
               {...preview}
+              imageUrl={safeUrl(v.imageUrl) || preview.imageUrl}
               accent={accent}
               title={v.headline.trim() || link.name}
               message={v.message.trim() || null}
