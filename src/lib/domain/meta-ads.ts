@@ -32,7 +32,7 @@ async function graph<T>(path: string, token: string, init?: { method?: 'GET' | '
       method,
       body: method === 'POST' ? body : undefined,
       headers: method === 'POST' ? { 'content-type': 'application/x-www-form-urlencoded' } : undefined,
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(20_000),
     });
   } catch {
     throw new AppError('Não foi possível falar com a Meta agora. Tente de novo em instantes.', 502, 'meta_unreachable');
@@ -116,74 +116,87 @@ const spendCents = (v: string | undefined) => Math.round(Number(v ?? 0) * 100);
 type RawObject = { id: string; name: string; status?: string; effective_status?: string; daily_budget?: string; lifetime_budget?: string; campaign_id?: string; adset_id?: string };
 type RawInsight = { campaign_id?: string; adset_id?: string; ad_id?: string; date_start: string; spend?: string; impressions?: string; clicks?: string };
 
+const LEVELS: AdLevel[] = ['campaign', 'adset', 'ad'];
+const OBJECT_FIELDS: Record<AdLevel, string> = {
+  campaign: 'id,name,status,effective_status,daily_budget,lifetime_budget',
+  adset: 'id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget',
+  ad: 'id,name,campaign_id,adset_id,status,effective_status',
+};
+
+/**
+ * Grava muitas linhas numa consulta só. Em produção cada consulta ao D1 é uma chamada HTTP:
+ * linha por linha, uma conta com alguns anúncios já passaria do tempo limite da função.
+ */
+async function saveRows(sql: string, fixed: unknown[], rows: unknown[][]): Promise<void> {
+  const SIZE = 1000;
+  for (let i = 0; i < rows.length; i += SIZE) await db().run(sql, [...fixed, JSON.stringify(rows.slice(i, i + SIZE))]);
+}
+
+async function syncAccount(merchantId: string, token: string, acc: AdAccount, fromDay: string, toDay: string): Promise<void> {
+  const [objects, insights] = await Promise.all([
+    Promise.all(LEVELS.map((level) => graphAll<RawObject>(`${acc.id}/${level}s`, token, { fields: OBJECT_FIELDS[level], limit: '500' }))),
+    Promise.all(
+      LEVELS.map((level) =>
+        graphAll<RawInsight>(`${acc.id}/insights`, token, {
+          level,
+          fields: `${level}_id,spend,impressions,clicks`,
+          time_range: JSON.stringify({ since: fromDay, until: toDay }),
+          time_increment: '1',
+          limit: '500',
+        }),
+      ),
+    ),
+  ]);
+
+  const objectRows = LEVELS.flatMap((level, n) =>
+    objects[n].map((o) => [
+      level,
+      o.id,
+      level === 'campaign' ? o.id : (o.campaign_id ?? null),
+      level === 'ad' ? (o.adset_id ?? null) : level === 'adset' ? o.id : null,
+      (o.name ?? '').slice(0, 300),
+      o.status ?? null,
+      o.effective_status ?? null,
+      cents(o.daily_budget),
+      cents(o.lifetime_budget),
+    ]),
+  );
+  await saveRows(
+    `INSERT INTO meta_ads_objects (merchant_id, account_id, updated_at, level, object_id, campaign_id, adset_id, name, status, effective_status, daily_budget_cents, lifetime_budget_cents)
+     SELECT ?, ?, ?, json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]'), json_extract(value, '$[4]'),
+            json_extract(value, '$[5]'), json_extract(value, '$[6]'), json_extract(value, '$[7]'), json_extract(value, '$[8]')
+       FROM json_each(?) WHERE true
+     ON CONFLICT(merchant_id, level, object_id) DO UPDATE SET account_id = excluded.account_id, campaign_id = excluded.campaign_id,
+       adset_id = excluded.adset_id, name = excluded.name, status = excluded.status, effective_status = excluded.effective_status,
+       daily_budget_cents = excluded.daily_budget_cents, lifetime_budget_cents = excluded.lifetime_budget_cents, updated_at = excluded.updated_at`,
+    [merchantId, acc.id, nowIso()],
+    objectRows,
+  );
+
+  const insightRows = LEVELS.flatMap((level, n) =>
+    insights[n].flatMap((r) => {
+      const id = level === 'campaign' ? r.campaign_id : level === 'adset' ? r.adset_id : r.ad_id;
+      return id ? [[level, id, r.date_start, spendCents(r.spend), Number(r.impressions ?? 0), Number(r.clicks ?? 0)]] : [];
+    }),
+  );
+  await db().run('DELETE FROM meta_ads_insights WHERE merchant_id = ? AND account_id = ? AND day >= ? AND day <= ?', [merchantId, acc.id, fromDay, toDay]);
+  await saveRows(
+    `INSERT INTO meta_ads_insights (merchant_id, account_id, level, object_id, day, spend_cents, impressions, clicks)
+     SELECT ?, ?, json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]'), json_extract(value, '$[4]'), json_extract(value, '$[5]')
+       FROM json_each(?) WHERE true
+     ON CONFLICT(merchant_id, level, object_id, day) DO UPDATE SET spend_cents = excluded.spend_cents, impressions = excluded.impressions, clicks = excluded.clicks`,
+    [merchantId, acc.id],
+    insightRows,
+  );
+}
+
 /** Puxa da Meta os objetos e o gasto diário das contas marcadas, do dia `fromDay` até `toDay`. */
 export async function syncMeta(merchantId: string, fromDay: string, toDay: string): Promise<{ ok: boolean; error?: string }> {
   const conn = await getMetaConn(merchantId);
   if (!conn) return { ok: false, error: 'not_connected' };
   const accounts = connAccounts(conn).filter((a) => a.selected);
   try {
-    for (const acc of accounts) {
-      const objs: Record<AdLevel, RawObject[]> = {
-        campaign: await graphAll<RawObject>(`${acc.id}/campaigns`, conn.access_token, {
-          fields: 'id,name,status,effective_status,daily_budget,lifetime_budget',
-          limit: '500',
-        }),
-        adset: await graphAll<RawObject>(`${acc.id}/adsets`, conn.access_token, {
-          fields: 'id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget',
-          limit: '500',
-        }),
-        ad: await graphAll<RawObject>(`${acc.id}/ads`, conn.access_token, { fields: 'id,name,campaign_id,adset_id,status,effective_status', limit: '500' }),
-      };
-      const now = nowIso();
-      for (const level of ['campaign', 'adset', 'ad'] as const) {
-        for (const o of objs[level]) {
-          await db().run(
-            `INSERT INTO meta_ads_objects (merchant_id, level, object_id, account_id, campaign_id, adset_id, name, status, effective_status, daily_budget_cents, lifetime_budget_cents, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(merchant_id, level, object_id) DO UPDATE SET account_id = excluded.account_id, campaign_id = excluded.campaign_id,
-               adset_id = excluded.adset_id, name = excluded.name, status = excluded.status, effective_status = excluded.effective_status,
-               daily_budget_cents = excluded.daily_budget_cents, lifetime_budget_cents = excluded.lifetime_budget_cents, updated_at = excluded.updated_at`,
-            [
-              merchantId,
-              level,
-              o.id,
-              acc.id,
-              level === 'campaign' ? o.id : (o.campaign_id ?? null),
-              level === 'ad' ? (o.adset_id ?? null) : level === 'adset' ? o.id : null,
-              (o.name ?? '').slice(0, 300),
-              o.status ?? null,
-              o.effective_status ?? null,
-              cents(o.daily_budget),
-              cents(o.lifetime_budget),
-              now,
-            ],
-          );
-        }
-        const rows = await graphAll<RawInsight>(`${acc.id}/insights`, conn.access_token, {
-          level,
-          fields: `${level}_id,spend,impressions,clicks`,
-          time_range: JSON.stringify({ since: fromDay, until: toDay }),
-          time_increment: '1',
-          limit: '500',
-        });
-        await db().run('DELETE FROM meta_ads_insights WHERE merchant_id = ? AND level = ? AND account_id = ? AND day >= ? AND day <= ?', [
-          merchantId,
-          level,
-          acc.id,
-          fromDay,
-          toDay,
-        ]);
-        for (const r of rows) {
-          const id = level === 'campaign' ? r.campaign_id : level === 'adset' ? r.adset_id : r.ad_id;
-          if (!id) continue;
-          await db().run(
-            `INSERT INTO meta_ads_insights (merchant_id, level, object_id, account_id, day, spend_cents, impressions, clicks) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(merchant_id, level, object_id, day) DO UPDATE SET spend_cents = excluded.spend_cents, impressions = excluded.impressions, clicks = excluded.clicks`,
-            [merchantId, level, id, acc.id, r.date_start, spendCents(r.spend), Number(r.impressions ?? 0), Number(r.clicks ?? 0)],
-          );
-        }
-      }
-    }
+    for (const acc of accounts) await syncAccount(merchantId, conn.access_token, acc, fromDay, toDay);
     await db().run('UPDATE meta_ads_conn SET last_sync_at = ?, last_error = NULL WHERE merchant_id = ?', [nowIso(), merchantId]);
     return { ok: true };
   } catch (err) {

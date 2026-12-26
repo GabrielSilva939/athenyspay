@@ -26,6 +26,8 @@ import {
 } from './actions';
 
 export const dynamic = 'force-dynamic';
+/** A primeira leitura da Meta (30 dias, todas as contas) pode levar alguns segundos. */
+export const maxDuration = 60;
 
 const PATH = '/dashboard/rastreamento';
 const PERIODS = [
