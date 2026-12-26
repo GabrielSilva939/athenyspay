@@ -2,6 +2,8 @@
 
 import { useRef, useState } from 'react';
 import Link from 'next/link';
+import type { Delivery } from '@/lib/domain/product-shell';
+import { DELIVERY_CHOICES, DeliveryNote } from './delivery-fields';
 import { CountedTextarea, ImagePicker } from './image-picker';
 
 const STEPS = ['Informações de produto', 'Modelo de pagamento', 'Configurações'] as const;
@@ -19,7 +21,7 @@ export function ProductWizard({
   disabled?: boolean;
 }) {
   const [step, setStep] = useState(0);
-  const [delivery, setDelivery] = useState<'email' | 'external' | 'physical'>('email');
+  const [delivery, setDelivery] = useState<Delivery>('members');
   const [sending, setSending] = useState(false);
   const form = useRef<HTMLFormElement>(null);
 
@@ -111,12 +113,8 @@ export function ProductWizard({
       <section data-step="2" hidden={step !== 2} className="wiz-panel">
         <h2>Configurações</h2>
         <h3 className="wiz-sub">Canal de entrega</h3>
-        <div className="choice-grid three">
-          {([
-            ['email', 'Acesso por e-mail', 'Link de acesso liberado ao comprador'],
-            ['external', 'Área de membros externa', 'Seu curso em outra plataforma'],
-            ['physical', 'Produto físico', 'Enviado pelo correio ou transportadora'],
-          ] as const).map(([v, t, d]) => (
+        <div className="choice-grid">
+          {DELIVERY_CHOICES.map(([v, t, d]) => (
             <label key={v} className={`choice${delivery === v ? ' on' : ''}`}>
               <input type="radio" name="delivery" value={v} checked={delivery === v} onChange={() => setDelivery(v)} />
               <strong>{t}</strong>
@@ -130,10 +128,15 @@ export function ProductWizard({
             <label>Estoque (vazio = ilimitado)<input name="stock" inputMode="numeric" pattern="[0-9]*" placeholder="100" /></label>
           </div>
         ) : (
-          <label style={{ marginTop: 16 }}>
-            Link de acesso {delivery === 'external' ? '' : '(opcional)'}
-            <input name="accessUrl" type="url" required={delivery === 'external'} maxLength={500} placeholder="https://membros.seusite.com" />
-          </label>
+          <div style={{ marginTop: 16 }}>
+            {delivery === 'members' ? null : (
+              <label>
+                Link de acesso
+                <input name="accessUrl" type="url" required maxLength={500} placeholder="https://membros.seusite.com" />
+              </label>
+            )}
+            <DeliveryNote delivery={delivery} />
+          </div>
         )}
         <div className="form-row">
           <label>

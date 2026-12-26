@@ -1,6 +1,6 @@
 import { requireMerchant } from '@/lib/auth';
 import { getNotificationSettings, listOutbox, outboxCounts } from '@/lib/domain/notifications';
-import { emailProviderStatus } from '@/lib/email';
+import { emailErrorLabel, emailProviderStatus } from '@/lib/email';
 import { Empty, Flash, Kpi, PageHead } from '@/components/ui';
 import { formatDateTime } from '@/lib/util';
 import { saveNotificationsAction } from './actions';
@@ -17,7 +17,7 @@ const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
   failed: { label: 'Falhou', cls: 'badge-danger' },
 };
 
-const KIND_LABEL: Record<string, string> = { payment_paid: 'Pagamento confirmado', payment_expired: 'Pix vencido' };
+const KIND_LABEL: Record<string, string> = { access_granted: 'Acesso ao produto', access_invite: 'Convite para a área de membros', payment_paid: 'Pagamento confirmado', payment_expired: 'Pix vencido' };
 
 export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const { merchant } = await requireMerchant();
@@ -55,16 +55,13 @@ export default async function NotificationsPage({ searchParams }: { searchParams
 
       {!provider.configured ? (
         <div className="card" style={{ borderColor: 'var(--orange)', marginBottom: 16 }}>
-          <h2>Envio de e-mail não configurado</h2>
-          <p className="small">
-            Os e-mails são registrados e ficam na fila até o provedor ser configurado. Defina <code>RESEND_API_KEY</code> e{' '}
-            <code>EMAIL_FROM</code> (remetente de um domínio verificado) nas variáveis de ambiente da Vercel.
-          </p>
+          <h2>O envio de e-mails está sendo ativado pela Athenys</h2>
+          <p className="small">Você não precisa fazer nada. Até lá, os e-mails ficam guardados na fila e saem sozinhos assim que o envio começar. O comprador já vê o botão de acesso na tela do pedido.</p>
         </div>
       ) : null}
 
       <div className="grid grid-3">
-        <Kpi label="Na fila" value={String(counts.queued)} sub={provider.configured ? 'Envio a cada execução do cron' : 'Aguardando provedor'} />
+        <Kpi label="Na fila" value={String(counts.queued)} sub={provider.configured ? 'Saem em instantes' : 'Aguardando a ativação do envio'} />
         <Kpi label="Enviados" value={String(counts.sent)} sub="Entregues ao provedor" />
         <Kpi label="Falharam" value={String(counts.failed)} sub="Após 5 tentativas" />
       </div>
@@ -73,6 +70,10 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         <div className="card">
           <h2>Quando enviar</h2>
           <form action={saveNotificationsAction} className="stack">
+            <label className="check">
+              <input type="checkbox" checked disabled readOnly /> Acesso ao produto digital
+              <span className="small muted"> — sempre enviado, na hora em que o Pix é pago</span>
+            </label>
             <label className="check">
               <input type="checkbox" name="email_paid" defaultChecked={settings.emailPaid} /> Pagamento confirmado
               <span className="small muted"> — recibo para o comprador</span>
@@ -98,7 +99,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
                   <div className="small muted" style={{ wordBreak: 'break-all' }}>{r.to_email}</div>
                   <div className="small muted">
                     {formatDateTime(r.created_at)}
-                    {r.last_error ? ` · ${r.last_error}` : ''}
+                    {r.status !== 'sent' && r.last_error ? ` · ${emailErrorLabel(r.last_error)}` : ''}
                   </div>
                 </div>
                 <span className={`badge ${STATUS_LABEL[r.status]?.cls ?? ''}`}>{STATUS_LABEL[r.status]?.label ?? r.status}</span>

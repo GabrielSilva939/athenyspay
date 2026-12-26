@@ -19,6 +19,7 @@ export default async function DeliveryPage({ params, searchParams }: { params: P
       <form action={saveDeliveryAction}>
         <input type="hidden" name="productId" value={product.id} />
         <input type="hidden" name="back" value={`${base}/entrega`} />
+        <input type="hidden" name="was" value={s.delivery} />
         <div className="card">
           <h3>Canal de entrega</h3>
           <DeliveryFields

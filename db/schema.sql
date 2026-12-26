@@ -636,3 +636,132 @@ CREATE TABLE IF NOT EXISTS link_photos (
   url TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Área de membros Athenys. A linha ativa define o canal "Área de membros Athenys" do produto
+-- (em product_settings.delivery ele fica gravado como 'email', que é o que o CHECK aceita).
+CREATE TABLE IF NOT EXISTS member_areas (
+  product_id TEXT PRIMARY KEY REFERENCES products(id),
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  active INTEGER NOT NULL DEFAULT 1,
+  title TEXT,
+  description TEXT,
+  banner_url TEXT,
+  accent_color TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_member_areas_merchant ON member_areas(merchant_id);
+
+CREATE TABLE IF NOT EXISTS area_modules (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL REFERENCES products(id),
+  title TEXT NOT NULL,
+  cover_url TEXT,
+  position INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_area_modules_product ON area_modules(product_id, position);
+
+CREATE TABLE IF NOT EXISTS area_lessons (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL REFERENCES products(id),
+  module_id TEXT NOT NULL REFERENCES area_modules(id),
+  title TEXT NOT NULL,
+  video_url TEXT,
+  body TEXT,
+  published INTEGER NOT NULL DEFAULT 0,
+  release_days INTEGER NOT NULL DEFAULT 0,
+  position INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_area_lessons_product ON area_lessons(product_id, position);
+
+-- Material da aula: um link ou um arquivo guardado em partes (area_file_chunks).
+CREATE TABLE IF NOT EXISTS area_materials (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL REFERENCES products(id),
+  lesson_id TEXT NOT NULL REFERENCES area_lessons(id),
+  title TEXT NOT NULL,
+  url TEXT,
+  filename TEXT,
+  mime TEXT,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  chunks INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_area_materials_product ON area_materials(product_id, lesson_id);
+CREATE TABLE IF NOT EXISTS area_file_chunks (
+  material_id TEXT NOT NULL REFERENCES area_materials(id),
+  seq INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  PRIMARY KEY (material_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS area_images (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL REFERENCES products(id),
+  mime TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_area_images_product ON area_images(product_id);
+
+-- Alunos: compradores com acesso à área de membros. Conta única por e-mail, sem senha.
+CREATE TABLE IF NOT EXISTS students (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_seen_at TEXT
+);
+CREATE TABLE IF NOT EXISTS enrollments (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL REFERENCES products(id),
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  student_id TEXT NOT NULL REFERENCES students(id),
+  payment_id TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'blocked', 'refunded')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (product_id, student_id)
+);
+CREATE INDEX IF NOT EXISTS idx_enrollments_student ON enrollments(student_id, status);
+CREATE INDEX IF NOT EXISTS idx_enrollments_payment ON enrollments(payment_id);
+CREATE TABLE IF NOT EXISTS lesson_progress (
+  student_id TEXT NOT NULL REFERENCES students(id),
+  lesson_id TEXT NOT NULL REFERENCES area_lessons(id),
+  product_id TEXT NOT NULL,
+  seen_at TEXT NOT NULL,
+  done_at TEXT,
+  PRIMARY KEY (student_id, lesson_id)
+);
+CREATE INDEX IF NOT EXISTS idx_progress_product ON lesson_progress(product_id, student_id);
+
+-- Entrada do aluno: link e código por e-mail (guardados só como hash) e sessões.
+CREATE TABLE IF NOT EXISTS student_tokens (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES students(id),
+  product_id TEXT,
+  code_hash TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_student_tokens_student ON student_tokens(student_id, created_at);
+-- scope_product_id: sessão aberta pela tela do pedido só enxerga o produto daquele pedido.
+CREATE TABLE IF NOT EXISTS student_sessions (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES students(id),
+  scope_product_id TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+-- Quem está enviando cada e-mail da fila e quando ele pode ser tentado de novo.
+CREATE TABLE IF NOT EXISTS email_claims (
+  email_id TEXT PRIMARY KEY REFERENCES email_outbox(id),
+  until TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_outbox_payment ON email_outbox(payment_id);

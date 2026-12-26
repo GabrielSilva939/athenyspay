@@ -1,16 +1,21 @@
 import { db } from '../db';
+import { emailErrorLabel } from '../email';
 
 export type TimelineItem = {
   at: string;
   title: string;
   detail: string | null;
   tone: 'neutral' | 'ok' | 'warn' | 'danger';
-  source: 'evento' | 'ledger' | 'webhook';
+  source: 'evento' | 'ledger' | 'webhook' | 'email';
 };
 
 type AuditRow = { action: string; actor_type: string; created_at: string; details: string | null };
 type LedgerRow = { type: string; amount_cents: number; description: string | null; created_at: string };
 type DeliveryRow = { event: string; status: string; attempts: number; last_status_code: number | null; last_error: string | null; created_at: string; delivered_at: string | null; endpoint_url: string };
+
+type EmailRow = { kind: string; to_email: string; status: string; last_error: string | null; created_at: string; sent_at: string | null };
+
+const EMAIL_NAME: Record<string, string> = { access_granted: 'E-mail de acesso', payment_paid: 'Recibo por e-mail', payment_expired: 'Aviso de Pix vencido' };
 
 const money = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -37,6 +42,8 @@ function auditItem(a: AuditRow): TimelineItem {
       };
     case 'payment.expired':
       return { at: a.created_at, title: 'Cobrança expirou', detail: 'Prazo do Pix encerrado sem pagamento', tone: 'warn', source: 'evento' };
+    case 'payment.access_resent':
+      return { at: a.created_at, title: 'Acesso reenviado', detail: d.changedEmail ? 'Com um novo e-mail do comprador' : actor, tone: 'neutral', source: 'evento' };
     case 'payment.refunded':
       return { at: a.created_at, title: 'Reembolso registrado', detail: actor, tone: 'danger', source: 'evento' };
     default:
@@ -52,20 +59,17 @@ const LEDGER_TITLE: Record<string, string> = {
 
 /** Linha do tempo completa de uma cobrança: eventos, lançamentos financeiros e entregas de webhook, em ordem cronológica. */
 export async function getPaymentTimeline(merchantId: string, paymentId: string): Promise<TimelineItem[]> {
-  const audits = await db().all<AuditRow>(
-    'SELECT action, actor_type, created_at, details FROM audit_logs WHERE target = ? AND merchant_id = ?',
-    [paymentId, merchantId],
-  );
-  const ledger = await db().all<LedgerRow>(
-    'SELECT type, amount_cents, description, created_at FROM ledger_entries WHERE ref_id = ? AND merchant_id = ?',
-    [paymentId, merchantId],
-  );
-  const deliveries = await db().all<DeliveryRow>(
-    `SELECT d.event, d.status, d.attempts, d.last_status_code, d.last_error, d.created_at, d.delivered_at, e.url AS endpoint_url
-     FROM webhook_deliveries d JOIN webhook_endpoints e ON e.id = d.endpoint_id
-     WHERE d.payment_id = ? AND d.merchant_id = ?`,
-    [paymentId, merchantId],
-  );
+  const [audits, ledger, deliveries, emails] = await Promise.all([
+    db().all<AuditRow>('SELECT action, actor_type, created_at, details FROM audit_logs WHERE target = ? AND merchant_id = ?', [paymentId, merchantId]),
+    db().all<LedgerRow>('SELECT type, amount_cents, description, created_at FROM ledger_entries WHERE ref_id = ? AND merchant_id = ?', [paymentId, merchantId]),
+    db().all<DeliveryRow>(
+      `SELECT d.event, d.status, d.attempts, d.last_status_code, d.last_error, d.created_at, d.delivered_at, e.url AS endpoint_url
+       FROM webhook_deliveries d JOIN webhook_endpoints e ON e.id = d.endpoint_id
+       WHERE d.payment_id = ? AND d.merchant_id = ?`,
+      [paymentId, merchantId],
+    ),
+    db().all<EmailRow>('SELECT kind, to_email, status, last_error, created_at, sent_at FROM email_outbox WHERE payment_id = ? AND merchant_id = ?', [paymentId, merchantId]),
+  ]);
 
   const items: TimelineItem[] = audits.map(auditItem);
   for (const l of ledger) {
@@ -82,7 +86,17 @@ export async function getPaymentTimeline(merchantId: string, paymentId: string):
       source: 'webhook',
     });
   }
+  for (const m of emails) {
+    const sent = m.status === 'sent';
+    items.push({
+      at: m.sent_at ?? m.created_at,
+      title: `${EMAIL_NAME[m.kind] ?? 'E-mail'}: ${sent ? 'enviado' : m.status === 'failed' ? 'não enviado' : 'na fila'}`,
+      detail: [m.to_email, sent ? null : emailErrorLabel(m.last_error)].filter(Boolean).join(' · '),
+      tone: sent ? 'ok' : m.status === 'failed' ? 'danger' : 'warn',
+      source: 'email',
+    });
+  }
   // Ordem cronológica crescente; em empate, eventos vêm antes de lançamentos e webhooks.
-  const rank = { evento: 0, ledger: 1, webhook: 2 } as const;
+  const rank = { evento: 0, ledger: 1, webhook: 2, email: 3 } as const;
   return items.sort((a, b) => (a.at === b.at ? rank[a.source] - rank[b.source] : a.at < b.at ? -1 : 1));
 }

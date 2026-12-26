@@ -7,7 +7,7 @@ type Item = { href: string; label: string; count?: number };
 type Group = { title?: string; items: Item[] };
 
 /** Menu lateral da página do produto: Visão geral, Configuração e Ferramentas. */
-export function ProductNav({ base, offers, bumps }: { base: string; offers: number; bumps: number }) {
+export function ProductNav({ base, offers, bumps, members }: { base: string; offers: number; bumps: number; members: boolean }) {
   const path = usePathname();
   const groups: Group[] = [
     { items: [{ href: base, label: 'Visão geral' }, { href: `${base}/links`, label: 'Links', count: offers }] },
@@ -17,6 +17,7 @@ export function ProductNav({ base, offers, bumps }: { base: string; offers: numb
         { href: `${base}/produto`, label: 'Produto' },
         { href: `${base}/pagamento`, label: 'Pagamento' },
         { href: `${base}/entrega`, label: 'Entrega' },
+        ...(members ? [{ href: `${base}/membros`, label: 'Área de membros' }] : []),
       ],
     },
     {

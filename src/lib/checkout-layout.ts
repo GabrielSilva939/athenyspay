@@ -255,8 +255,9 @@ export function videoEmbed(url: string | null): { type: 'iframe' | 'video'; src:
       if (/^[\w-]{6,20}$/.test(id)) return { type: 'iframe', src: `https://www.youtube-nocookie.com/embed/${id}?rel=0` };
     }
     if (host === 'vimeo.com') {
-      const id = u.pathname.match(/^\/(\d+)/)?.[1];
-      if (id) return { type: 'iframe', src: `https://player.vimeo.com/video/${id}` };
+      // Vídeo não listado traz uma chave depois do número: sem ela, o Vimeo recusa.
+      const [, id, hash] = u.pathname.match(/^\/(\d+)(?:\/([0-9a-f]{6,}))?/) ?? [];
+      if (id) return { type: 'iframe', src: `https://player.vimeo.com/video/${id}${hash ? `?h=${hash}` : ''}` };
     }
     if (u.protocol === 'https:' && /\.mp4$/i.test(u.pathname)) return { type: 'video', src: u.toString() };
   } catch {

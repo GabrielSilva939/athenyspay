@@ -2,8 +2,9 @@
 
 import { redirect } from 'next/navigation';
 import { requirePermission, requireMerchant, createApiKey, revokeApiKey, setOneTimeSecret } from '@/lib/auth';
-import { errorMessage, parseBRL } from '@/lib/util';
+import { AppError, errorMessage, parseBRL } from '@/lib/util';
 import { createPayment, refundPayment, markPaid, getPaymentForMerchant } from '@/lib/domain/payments';
+import { resendAccess } from '@/lib/domain/delivery';
 import { simulationEnabled } from '@/lib/domain/settings';
 import { createPaymentLink, deactivateRepeatedLinks, deletePaymentLink, setPaymentLinkActive } from '@/lib/domain/links';
 import { parseImage, saveCheckoutImage, setLinkPhoto } from '@/lib/domain/images';
@@ -66,6 +67,22 @@ export async function refundAction(fd: FormData) {
     fail(path, err);
   }
   back(path, 'Reembolso registrado e saldo ajustado. Falta devolver o Pix ao cliente, que ainda não é automático.');
+}
+
+export async function resendAccessAction(fd: FormData) {
+  const id = str(fd, 'id');
+  const path = `/dashboard/cobrancas/${id}`;
+  let message = '';
+  try {
+    const { merchant, user } = await requirePermission('links.manage');
+    const payment = await getPaymentForMerchant(merchant.id, id);
+    if (!payment) throw new AppError('Cobrança não encontrada.', 404, 'not_found');
+    const { to, sent } = await resendAccess(merchant, payment, str(fd, 'email'), user.id);
+    message = sent ? `Acesso enviado para ${to}.` : `O e-mail para ${to} está na fila e sai na próxima tentativa.`;
+  } catch (err) {
+    fail(path, err);
+  }
+  back(path, message);
 }
 
 export async function createLinkAction(_prev: { error: string } | null, fd: FormData): Promise<{ error: string }> {

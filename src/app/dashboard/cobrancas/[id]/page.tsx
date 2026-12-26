@@ -4,9 +4,11 @@ import QRCode from 'qrcode';
 import { requireMerchant } from '@/lib/auth';
 import { getPaymentForMerchant } from '@/lib/domain/payments';
 import { getPaymentTimeline } from '@/lib/domain/timeline';
+import { deliveryState } from '@/lib/domain/delivery';
 import { simulationEnabled } from '@/lib/domain/settings';
 import { CopyButton, StatusPoller } from '@/components/client-ui';
 import { RefundButton } from '@/components/charge-tools';
+import { DeliveryPanel } from '@/components/delivery-panel';
 import { Flash, Money, PaymentBadge } from '@/components/ui';
 import { formatBRL, formatDateTime, maskDocument } from '@/lib/util';
 import { simulatePaymentAction } from '../../actions';
@@ -28,9 +30,10 @@ export default async function PaymentDetail({
   if (!p) notFound();
 
   const payment = p as PaymentRow;
-  const [qr, timeline] = await Promise.all([
+  const [qr, timeline, delivery] = await Promise.all([
     payment.status === 'pending' ? QRCode.toString(payment.pix_code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null,
     getPaymentTimeline(merchant.id, payment.id),
+    deliveryState(merchant.id, payment),
   ]);
   const canSimulate = payment.status === 'pending' && simulationEnabled();
 
@@ -94,6 +97,7 @@ export default async function PaymentDetail({
               </div>
             </section>
           ) : null}
+          {delivery.canResend ? <DeliveryPanel payment={payment} state={delivery} /> : null}
           <section>
             <h2>Linha do tempo</h2>
             {timeline.length === 0 ? (

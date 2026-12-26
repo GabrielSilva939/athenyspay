@@ -1,6 +1,7 @@
 import { db } from '../db';
 import { AppError, assertAmountCents, newId, nowIso, parseBRL } from '../util';
 import { audit } from './audit';
+import { getArea, setAreaActive } from './area';
 import { parseImage } from './images';
 import { getProduct, type ProductRow } from './products';
 import type { PaymentLinkRow } from '../types';
@@ -10,7 +11,8 @@ import type { PaymentLinkRow } from '../types';
  * ofertas com preço e link próprios, upsell e promoção de saída.
  */
 
-export type Delivery = 'external' | 'email' | 'physical';
+/** 'members' é a área de membros da Athenys: no banco fica 'email' + member_areas ativa. */
+export type Delivery = 'members' | 'external' | 'email' | 'physical';
 
 export interface ProductSettings {
   internal_name: string | null;
@@ -49,6 +51,7 @@ export const CATEGORIES = [
 ] as const;
 
 export const DELIVERY_LABELS: Record<Delivery, { title: string; text: string }> = {
+  members: { title: 'Área de membros Athenys', text: 'Aulas e materiais na Athenys, com login do aluno' },
   external: { title: 'Área de membros externa', text: 'Seu curso ou conteúdo em outra plataforma' },
   email: { title: 'Acesso por e-mail', text: 'Link de acesso enviado ao comprador' },
   physical: { title: 'Produto físico', text: 'Enviado pelo correio ou transportadora' },
@@ -83,14 +86,18 @@ type Row = Omit<ProductSettings, 'confirm_email' | 'coupon_field' | 'request_add
 };
 
 export async function getProductSettings(productId: string, kind?: ProductRow['kind']): Promise<ProductSettings> {
-  const r = await db().first<Row>('SELECT * FROM product_settings WHERE product_id = ?', [productId]);
-  if (!r) return { ...DEFAULTS, delivery: kind === 'physical' ? 'physical' : 'email' };
+  const [r, area] = await Promise.all([
+    db().first<Row>('SELECT * FROM product_settings WHERE product_id = ?', [productId]),
+    getArea(productId),
+  ]);
+  const members = Boolean(area?.active);
+  if (!r) return { ...DEFAULTS, delivery: kind === 'physical' ? 'physical' : members ? 'members' : 'email' };
   return {
     internal_name: r.internal_name,
     category: r.category,
     guarantee_days: r.guarantee_days,
     video_url: r.video_url,
-    delivery: r.delivery,
+    delivery: r.delivery === 'email' && members ? 'members' : r.delivery,
     confirm_email: !!r.confirm_email,
     coupon_field: !!r.coupon_field,
     request_address: !!r.request_address,
@@ -120,6 +127,7 @@ export async function saveProductSettings(merchantId: string, productId: string,
   const merged = { ...(await getProductSettings(productId, product.kind)), ...patch };
   const values = COLS.map((c) => {
     const v = merged[c];
+    if (c === 'delivery' && v === 'members') return 'email';
     return typeof v === 'boolean' ? (v ? 1 : 0) : v;
   });
   await db().run(
@@ -128,6 +136,7 @@ export async function saveProductSettings(merchantId: string, productId: string,
      ON CONFLICT(product_id) DO UPDATE SET ${COLS.map((c) => `${c} = excluded.${c}`).join(', ')}, updated_at = excluded.updated_at`,
     [productId, ...values, nowIso()],
   );
+  if (patch.delivery) await setAreaActive(merchantId, productId, patch.delivery === 'members');
   await audit({ merchantId, actorType: 'merchant', actorId, action: 'product.settings_updated', target: productId, details: { fields: Object.keys(patch) } });
 }
 
@@ -238,7 +247,7 @@ export function offerLabel(o: OfferRow): string {
 export type Readiness = { key: string; label: string; detail: string; ok: boolean; href: string };
 
 export function readiness(product: ProductRow, s: ProductSettings, base: string): Readiness[] {
-  const deliveryOk = s.delivery === 'physical' || s.delivery === 'email' ? true : !!product.access_url;
+  const digitalLink = s.delivery === 'external' || s.delivery === 'email';
   return [
     {
       key: 'produto',
@@ -251,8 +260,8 @@ export function readiness(product: ProductRow, s: ProductSettings, base: string)
     {
       key: 'entrega',
       label: 'Entrega',
-      detail: DELIVERY_LABELS[s.delivery].title + (s.delivery === 'external' && !product.access_url ? ' (falta o link)' : ''),
-      ok: deliveryOk,
+      detail: DELIVERY_LABELS[s.delivery].title + (digitalLink && !product.access_url ? ' (falta o link)' : ''),
+      ok: !digitalLink || !!product.access_url,
       href: `${base}/entrega`,
     },
     { key: 'suporte', label: 'Suporte', detail: s.support_email ?? 'Informe um e-mail de suporte', ok: !!s.support_email, href: `${base}/entrega` },
