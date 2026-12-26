@@ -21,7 +21,7 @@ export type AppDef = {
   /** Cor da marca usada no nome do app dentro do bloco. */
   color: string;
   helpUrl?: string;
-  /** false = o formato segue a Cakto, mas ainda falta confirmar com uma conta real do app. */
+  /** false = conexão em testes: o formato ainda não foi confirmado na documentação do app. */
   confirmed: boolean;
   /** Passo a passo mostrado no painel do app. */
   steps: string[];
@@ -97,7 +97,6 @@ export const APPS: AppDef[] = [
     helpUrl: 'https://themembers.com.br',
     confirmed: false,
     steps: [
-      'Peça ao suporte da TheMembers para liberar o checkout Cakto na sua conta (a Athenys envia no mesmo formato).',
       'Na TheMembers, abra Plataforma > Configurações, copie a URL do webhook e o Token.',
       'Aqui, clique em + Adicionar e cole os dados.',
       'No produto da TheMembers, use o ID do produto abaixo.',

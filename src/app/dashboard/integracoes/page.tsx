@@ -8,24 +8,17 @@ import { countAppsByType, listApps, recentAppDeliveries } from '@/lib/domain/app
 import { CAKTO_EVENTS } from '@/lib/domain/webhook-orders';
 import { listProducts } from '@/lib/domain/products';
 import { hasPermission } from '@/lib/permissions';
-import { appUrl, formatDateTime } from '@/lib/util';
+import { formatDateTime } from '@/lib/util';
 import { createAppAction, removeAppAction, resendAppAction, testAppAction } from './actions';
 import './apps.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Apps' };
 
-const PARTNERS = [
-  {
-    name: 'Zedy',
-    text: 'Só a Zedy pode incluir um gateway no painel dela. Peça pelo chat de suporte, no canto superior direito da sua conta Zedy.',
-    link: { href: 'https://www.zedy.com.br', label: 'Abrir a Zedy' },
-  },
-  {
-    name: 'Vega',
-    text: 'Só a Vega pode incluir um gateway no painel dela. Peça ao comercial pelo WhatsApp, em dias úteis, das 9h às 18h.',
-    link: { href: 'https://api.whatsapp.com/send?phone=551135007861', label: 'Abrir o WhatsApp da Vega' },
-  },
+/** Checkouts de fora que vão ter a Athenys na lista de gateways. Quem faz a integração é a Athenys, não o lojista. */
+const CHECKOUTS = [
+  { id: 'zedy', name: 'Zedy', color: '#19c792' },
+  { id: 'vega', name: 'Vega', color: '#8f7bff' },
 ];
 
 const DELIVERY_STATUS: Record<string, { label: string; badge: string }> = {
@@ -62,23 +55,6 @@ export default async function IntegrationsPage({
   const productName = new Map(products.map((p) => [p.id, p.name]));
   const eventLabel = new Map(CAKTO_EVENTS.map((e) => [e.id, e.label]));
   const readyEvents = new Set(CAKTO_EVENTS.filter((e) => e.ready).map((e) => e.id));
-  const base = appUrl();
-  const partnerMessage = (platform: string) => `Olá, equipe ${platform}!
-
-Somos da ${merchant.brand_name} e usamos o Athenys Pay como gateway de pagamentos Pix. Queremos ter o Athenys Pay como opção de gateway no painel da ${platform}. O que vocês precisam para cadastrar a integração, e qual é o prazo?
-
-A API já está pronta:
-• O lojista cola só a chave secreta (Authorization: Bearer sk_...)
-• Criar cobrança Pix: POST ${base}/api/v1/payments (devolve QR Code e Pix copia e cola)
-• Aviso automático por cobrança: enviem postback_url e external_reference na criação e recebam criado, pago, expirado e estornado
-• Consultar cobrança: GET ${base}/api/v1/payments/{id}
-• Estorno: POST ${base}/api/v1/payments/{id}/refund
-• Especificação OpenAPI: ${base}/api/v1/openapi.json
-
-Podemos ajudar nos testes com uma chave de homologação da nossa conta.
-
-Obrigado!`;
-
   return (
     <>
       <PageHead title="Apps" description="Conecte a Athenys aos apps que você já usa: área de membros, nota fiscal, e-mail, WhatsApp e rastreamento." />
@@ -120,7 +96,7 @@ Obrigado!`;
               {open.description}
             </p>
             {open.confirmed ? null : (
-              <p className="app-note">Em validação: ainda falta confirmar esta conexão com uma conta real do {open.name}. Use o botão Testar antes de contar com ela.</p>
+              <p className="app-note">Conexão em testes. Depois de conectar, use o botão Testar para conferir se o {open.name} recebeu a venda.</p>
             )}
 
             <details className="app-steps" open={rows.length === 0}>
@@ -233,34 +209,20 @@ Obrigado!`;
         </div>
       ) : null}
 
-      <details className="section app-external">
-        <summary><strong>Usar a Athenys como gateway em outros checkouts</strong> <span className="small muted">(Zedy, Vega e plataformas com API)</span></summary>
-        <p className="small muted" style={{ margin: '4px 0 14px' }}>
-          O checkout próprio da Athenys já funciona sem integração. Para vender por outro checkout, é ele que precisa incluir a Athenys na lista de gateways. A nossa API já está pronta para isso.
+      <section className="section" style={{ marginTop: 34 }}>
+        <h2 style={{ margin: '0 0 4px' }}>Checkouts</h2>
+        <p className="small muted" style={{ margin: '0 0 14px' }}>
+          Em breve você vai poder escolher a Athenys como gateway dentro destes checkouts.
         </p>
-        <div className="grid grid-2">
-          {PARTNERS.map((p) => (
-            <div className="card" key={p.name}>
-              <div className="spread" style={{ alignItems: 'center' }}>
-                <h2 style={{ margin: 0 }}>{p.name}</h2>
-                <span className="badge badge-warn">Depende da {p.name}</span>
-              </div>
-              <p className="small muted" style={{ margin: '10px 0 14px' }}>{p.text}</p>
-              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                <CopyButton text={partnerMessage(p.name)} label="Copiar mensagem" className="btn btn-primary" />
-                <a className="btn" href={p.link.href} target="_blank" rel="noreferrer">{p.link.label}</a>
-              </div>
-              <details className="app-more">
-                <summary>Ver a mensagem</summary>
-                <pre>{partnerMessage(p.name)}</pre>
-              </details>
+        <div className="apps-grid">
+          {CHECKOUTS.map((c) => (
+            <div key={c.id} className="app-tile app-tile-soon">
+              <span className="app-word" style={{ color: c.color }}>{c.name}</span>
+              <span className="app-count app-count-soon">Em breve</span>
             </div>
           ))}
         </div>
-        <p className="small muted" style={{ marginTop: 14 }}>
-          Outra plataforma que aceite gateway por API pode usar a <Link href="/dashboard/docs">documentação</Link> e uma <Link href="/dashboard/api-keys">chave de API</Link> da sua conta.
-        </p>
-      </details>
+      </section>
     </>
   );
 }
