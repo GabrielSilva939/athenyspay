@@ -38,7 +38,7 @@ function auditItem(a: AuditRow): TimelineItem {
     case 'payment.expired':
       return { at: a.created_at, title: 'Cobrança expirou', detail: 'Prazo do Pix encerrado sem pagamento', tone: 'warn', source: 'evento' };
     case 'payment.refunded':
-      return { at: a.created_at, title: 'Reembolso realizado', detail: actor, tone: 'danger', source: 'evento' };
+      return { at: a.created_at, title: 'Reembolso registrado', detail: actor, tone: 'danger', source: 'evento' };
     default:
       return { at: a.created_at, title: a.action, detail: actor, tone: 'neutral', source: 'evento' };
   }

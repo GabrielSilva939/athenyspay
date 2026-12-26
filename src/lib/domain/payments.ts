@@ -403,11 +403,12 @@ export interface PaymentFilter {
   search?: string;
   merchantId?: string;
   limit?: number;
+  offset?: number;
   createdFrom?: string; // ISO
   createdTo?: string; // ISO
 }
 
-export async function listPayments(filter: PaymentFilter): Promise<PaymentRow[]> {
+function paymentWhere(filter: PaymentFilter): { sql: string; params: unknown[] } {
   const where: string[] = [];
   const params: unknown[] = [];
   if (filter.merchantId) {
@@ -431,9 +432,31 @@ export async function listPayments(filter: PaymentFilter): Promise<PaymentRow[]>
     const like = `%${filter.search.trim()}%`;
     params.push(like, like, like);
   }
-  const sql = `SELECT * FROM payments ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC LIMIT ?`;
-  params.push(Math.min(filter.limit ?? 100, 500));
-  return db().all<PaymentRow>(sql, params);
+  return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', params };
+}
+
+export async function listPayments(filter: PaymentFilter): Promise<PaymentRow[]> {
+  const w = paymentWhere(filter);
+  return db().all<PaymentRow>(`SELECT * FROM payments ${w.sql} ORDER BY created_at DESC, id LIMIT ? OFFSET ?`, [
+    ...w.params,
+    Math.min(filter.limit ?? 100, 500),
+    Math.max(0, filter.offset ?? 0),
+  ]);
+}
+
+export type PaymentTotals = Record<PaymentStatus, { count: number; amountCents: number; feeCents: number }>;
+
+/** Quantidade e valores por status, com os mesmos filtros da lista (menos o de status), em uma consulta só. */
+export async function paymentTotals(filter: Omit<PaymentFilter, 'status' | 'limit' | 'offset'>): Promise<PaymentTotals> {
+  const w = paymentWhere(filter);
+  const rows = await db().all<{ status: PaymentStatus; n: number; amount: number; fee: number }>(
+    `SELECT status, COUNT(*) AS n, SUM(amount_cents) AS amount, SUM(fee_cents) AS fee FROM payments ${w.sql} GROUP BY status`,
+    w.params,
+  );
+  const zero = () => ({ count: 0, amountCents: 0, feeCents: 0 });
+  const out: PaymentTotals = { pending: zero(), paid: zero(), expired: zero(), refunded: zero() };
+  for (const r of rows) out[r.status] = { count: r.n, amountCents: r.amount, feeCents: r.fee };
+  return out;
 }
 
 export interface MerchantStats {

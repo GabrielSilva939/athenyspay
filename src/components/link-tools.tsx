@@ -1,9 +1,10 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState } from 'react';
+import { useActionState, useRef, useState } from 'react';
 import { createLinkAction, deleteLinkAction } from '@/app/dashboard/actions';
 import { SubmitButton } from './client-ui';
 import { PhotoInput } from './photo-input';
+import { useDismiss } from './use-dismiss';
 
 /** Botão "Novo link" e a janela com o formulário. */
 export function NewLinkButton({ canCreate }: { canCreate: boolean }) {
@@ -36,21 +37,13 @@ export function NewLinkButton({ canCreate }: { canCreate: boolean }) {
 export function LinkMenu({ id, name, active, canDelete, aba, q }: { id: string; name: string; active: boolean; canDelete: boolean; aba: string; q: string }) {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return setConfirming(false);
-    const onDown = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('pointerdown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  const ref = useDismiss(open, () => {
+    setOpen(false);
+    setConfirming(false);
+  });
   return (
     <div className="lk-menu" ref={ref}>
-      <button type="button" className="btn-sm" aria-expanded={open} aria-label={`Mais opções de ${name}`} onClick={() => setOpen((o) => !o)}>⋯</button>
+      <button type="button" className="btn-sm" aria-expanded={open} aria-label={`Mais opções de ${name}`} onClick={() => { setOpen(!open); setConfirming(false); }}>⋯</button>
       {open ? (
         <div className="lk-pop">
           {active ? <a href={`/l/${id}`} target="_blank" rel="noreferrer">Abrir checkout</a> : null}

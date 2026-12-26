@@ -13,6 +13,7 @@ export default async function NewChargePage({ searchParams }: { searchParams: Pr
 
   return (
     <>
+      <Link className="ed-back" href="/dashboard/cobrancas">← Cobranças</Link>
       <PageHead title="Nova cobrança Pix" description="Gere um QR Code e um código copia e cola para o seu cliente pagar." />
       <Flash erro={sp.erro} />
       {!approved ? (

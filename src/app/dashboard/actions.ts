@@ -65,7 +65,7 @@ export async function refundAction(fd: FormData) {
   } catch (err) {
     fail(path, err);
   }
-  back(path, 'Reembolso realizado e saldo ajustado.');
+  back(path, 'Reembolso registrado e saldo ajustado. Falta devolver o Pix ao cliente, que ainda não é automático.');
 }
 
 export async function createLinkAction(_prev: { error: string } | null, fd: FormData): Promise<{ error: string }> {
