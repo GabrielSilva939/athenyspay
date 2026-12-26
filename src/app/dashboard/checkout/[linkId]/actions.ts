@@ -1,0 +1,41 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { requirePermission } from '@/lib/auth';
+import { cleanCheckoutInput, cleanExtrasInput, saveCheckoutExtras, saveCheckoutSettings, type CheckoutInput, type ExtrasInput } from '@/lib/domain/checkout';
+import { createOrderBump, removeOrderBump } from '@/lib/domain/growth';
+import { assertApproved } from '@/lib/domain/users';
+import { errorMessage } from '@/lib/util';
+
+export type EditorResult = { ok: true } | { ok: false; error: string };
+
+async function run(linkId: string, task: (merchantId: string, userId: string) => Promise<unknown>): Promise<EditorResult> {
+  try {
+    const { merchant, user } = await requirePermission('links.manage');
+    assertApproved(merchant);
+    await task(merchant.id, user.id);
+    revalidatePath(`/dashboard/checkout/${linkId}`);
+    revalidatePath(`/l/${linkId}`);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
+/** Salva textos, aparência, contador, garantia, depoimentos e campos do comprador. */
+export async function saveCheckoutAction(linkId: string, settings: CheckoutInput, extras: ExtrasInput): Promise<EditorResult> {
+  return run(linkId, async (merchantId, userId) => {
+    // Valida tudo antes de gravar, para nunca salvar só metade.
+    cleanCheckoutInput(settings);
+    cleanExtrasInput(extras);
+    await Promise.all([saveCheckoutSettings(merchantId, linkId, settings, userId), saveCheckoutExtras(merchantId, linkId, extras, userId)]);
+  });
+}
+
+export async function addBumpAction(linkId: string, title: string, description: string, amount: string): Promise<EditorResult> {
+  return run(linkId, (merchantId, userId) => createOrderBump(merchantId, linkId, title, description, amount, userId));
+}
+
+export async function removeBumpAction(linkId: string, bumpId: string): Promise<EditorResult> {
+  return run(linkId, (merchantId, userId) => removeOrderBump(merchantId, bumpId, userId));
+}
