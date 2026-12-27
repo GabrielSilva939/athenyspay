@@ -28,6 +28,38 @@ export function combinations(options: ProductOption[]): string[] {
   return options.reduce<string[][]>((acc, o) => acc.flatMap((c) => o.values.map((v) => [...c, v.label])), [[]]).map(variantLabel);
 }
 
+/** Escolha que já vem da loja no endereço do checkout, como `?cor=preto&tamanho=m&qtd=2`. */
+export type OrderChoice = { values: (string | null)[]; quantity: number | null };
+
+const slug = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+export function choiceFromLink(options: ProductOption[], query: Record<string, string | string[] | undefined>): OrderChoice {
+  const params = new Map(Object.entries(query).map(([k, v]) => [slug(k), ((Array.isArray(v) ? v[0] : v) ?? '').trim()]));
+  const n = Number(params.get('qtd') ?? params.get('quantidade') ?? '');
+  return {
+    // Opção com um valor só não depende do endereço.
+    values: options.map((o) => {
+      if (o.values.length === 1) return o.values[0].label;
+      const asked = params.get(slug(o.name)) ?? '';
+      return (o.values.find((v) => v.label === asked) ?? o.values.find((v) => slug(v.label) === slug(asked)))?.label ?? null;
+    }),
+    quantity: Number.isInteger(n) && n >= 1 ? Math.min(n, PHYSICAL_LIMITS.quantity) : null,
+  };
+}
+
+/** Parte do endereço que leva uma variação pronta para o checkout. */
+export function variantQuery(options: ProductOption[], label: string): string {
+  const values = label.split(' / ');
+  return `?${options
+    .map((o, i) => {
+      const short = slug(values[i]);
+      // "P" e "P+" ficariam iguais no formato curto: nesse caso vai o nome exato.
+      const clear = short && o.values.filter((v) => slug(v.label) === short).length === 1;
+      return `${slug(o.name)}=${clear ? short : encodeURIComponent(values[i])}`;
+    })
+    .join('&')}`;
+}
+
 /** Quantas unidades dá para comprar agora. Estoque vazio não limita. */
 export function maxQuantity(offer: Pick<PhysicalOffer, 'variants' | 'stock'>, variant: string | null): number {
   const v = variant === null ? undefined : offer.variants.find((x) => x.label === variant);

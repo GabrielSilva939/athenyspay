@@ -6,6 +6,8 @@ import { deadlineLabel, isOfferSoldOut, maxQuantity, quoteShipping, variantLabel
 import { UF_LIST } from '@/lib/uf';
 import { lookupCep, maskZip } from '@/lib/viacep';
 import type { CheckoutProps } from './checkout-form';
+import { ArrivalFilm, type ArrivalHandle } from './arrival-film';
+import { DeliveryFilm, type FilmHandle } from './delivery-film';
 import { Gallery } from './gallery';
 import { PixCountdown } from './pix-countdown';
 import { ExitPopup, brl, maskDocument, maskPhone, useCoupon } from './shared';
@@ -22,7 +24,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const digits = (v: string) => v.replace(/\D/g, '');
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** Checkout de produto físico: fotos e variações, 3 etapas e o Pix pago na mesma página. */
+/** Checkout de produto físico: resumo do pedido que veio da loja, 3 etapas e o Pix pago na mesma página. */
 export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffer }) {
   const { physical: offer } = props;
   const [f, setF] = useState<Fields>(EMPTY);
@@ -30,24 +32,29 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
   const [step, setStep] = useState(0);
   const [cep, setCep] = useState<'idle' | 'searching' | 'found' | 'manual'>('idle');
   const [cepNote, setCepNote] = useState('');
-  // Opção com um valor só já vem escolhida.
-  const [choice, setChoice] = useState<(string | null)[]>(() => offer.options.map((o) => (o.values.length === 1 ? o.values[0].label : null)));
+  // A escolha vem da loja, no endereço. Na prévia do painel, mostra a primeira variação disponível.
+  const [choice, setChoice] = useState<(string | null)[]>(() => props.choice?.values ?? offer.variants.find((v) => v.stock !== 0)?.label.split(' / ') ?? offer.options.map(() => null));
+  // Link aberto sem a escolha da loja: só aí o comprador escolhe aqui.
+  const [mustPick] = useState(() => choice.includes(null));
   const [pickError, setPickError] = useState('');
-  const [quantity, setQuantity] = useState(1);
+  const quantity = props.choice?.quantity ?? 1;
+  const [filming, setFilming] = useState(false);
   const [methodId, setMethodId] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [phase, setPhase] = useState<Phase>('form');
   const [pix, setPix] = useState<PixOrder | null>(null);
   const [error, setError] = useState('');
   const form = useRef<HTMLFormElement>(null);
-  const product = useRef<HTMLElement>(null);
+  const order = useRef<HTMLElement>(null);
+  const film = useRef<FilmHandle>(null);
+  const arrival = useRef<ArrivalHandle>(null);
   const zipAsked = useRef('');
   const store = `ath_pix_${props.linkId}`;
 
   const variant = choice.every((c): c is string => c !== null) && choice.length ? variantLabel(choice as string[]) : null;
   const picked = variant !== null || !offer.options.length;
-  const soldOut = isOfferSoldOut(offer);
   const max = maxQuantity(offer, variant);
+  const soldOut = isOfferSoldOut(offer) || (picked && max === 0);
   const units = Math.max(1, Math.min(quantity, max || 1));
   const bumps = props.bumps.filter((b) => selected.includes(b.id));
   const coupon = useCoupon(props.previewCoupon, selected, units);
@@ -61,6 +68,11 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
   const stockLeft = picked ? Math.min(offer.stock ?? Infinity, offer.variants.find((v) => v.label === variant)?.stock ?? Infinity) : Infinity;
   const cover = choice.map((c, i) => offer.options[i].values.find((v) => v.label === c)?.photo).find(Boolean) ?? null;
   const locked = phase !== 'form';
+  // Primeiro a foto da cor escolhida; as fotos de outras cores não entram no resumo.
+  const others = new Set(offer.options.flatMap((o, i) => o.values.filter((v) => v.label !== choice[i] && v.photo).map((v) => v.photo)));
+  const photos = cover ? [cover, ...offer.photos.filter((p) => p !== cover && !others.has(p))] : offer.photos;
+  const thumb = photos[0] ?? null;
+  const place = f.city.trim() || 'sua casa';
   const transparent = props.transparent;
 
   // Quem recarrega a página com um Pix em aberto volta direto para ele.
@@ -90,6 +102,45 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
       /* sem armazenamento */
     }
   }
+
+  // Com o endereço pronto, a cena do caminhão é montada enquanto o comprador confere o pagamento.
+  useEffect(() => {
+    if (!transparent || step !== 2 || calm()) return;
+    const css = getComputedStyle(form.current!);
+    const input = {
+      brand: props.brandName ?? '',
+      accent: css.getPropertyValue('--ck-accent').trim(),
+      onAccent: css.getPropertyValue('--ck-on').trim() || '#0a0a0b',
+      to: f.name.trim().split(/\s+/)[0],
+      place: [f.city.trim(), f.state].filter(Boolean).join(', '),
+      photo: thumb,
+      initial: props.title.slice(0, 1).toUpperCase(),
+    };
+    // Espera a etapa terminar de abrir.
+    const t = setTimeout(() => film.current?.prepare(input), 700);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, thumb]);
+
+  // Com o Pix na tela, o mapa do endereço é montado enquanto o comprador paga.
+  useEffect(() => {
+    if (phase !== 'pix' || calm() || digits(f.zip).length !== 8) return;
+    const css = getComputedStyle(form.current!);
+    const input = {
+      brand: props.brandName ?? '',
+      accent: css.getPropertyValue('--ck-accent').trim(),
+      onAccent: css.getPropertyValue('--ck-on').trim() || '#0a0a0b',
+      to: '',
+      place: '',
+      zip: digits(f.zip),
+      street: f.street,
+      photo: thumb,
+      initial: props.title.slice(0, 1).toUpperCase(),
+    };
+    const t = setTimeout(() => arrival.current?.prepare(input), 900);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
 
   function set(patch: Partial<Fields>) {
     setF((old) => ({ ...old, ...patch }));
@@ -153,7 +204,7 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
     if (picked) return false;
     const i = choice.indexOf(null);
     setPickError(`Escolha: ${offer.options[i].name}`);
-    product.current?.querySelector('.px-options')?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'center' });
+    order.current?.querySelector('.px-options')?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'center' });
     return true;
   }
 
@@ -186,18 +237,33 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
     fd.set('coupon', coupon.applied?.code ?? '');
     setError('');
     setPhase('loading');
-    requestAnimationFrame(() => form.current?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }));
-    const [r] = await Promise.all([
-      transparent.pay(fd).catch(() => ({ error: 'A conexão falhou. Confira a internet e tente de novo.' })),
-      wait(calm() ? 0 : TRUCK_LOAD_MS),
-    ]);
+    setFilming(true);
+    const paying = transparent.pay(fd).catch(() => ({ error: 'A conexão falhou. Confira a internet e tente de novo.' }));
+    const pic = order.current?.querySelector('.px-poster')?.getBoundingClientRect() ?? null;
+    const cinema = calm() ? false : ((await film.current?.play(pic)) ?? false);
+    setFilming(cinema);
+    if (!cinema) requestAnimationFrame(() => form.current?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }));
+    const [r] = await Promise.all([paying, wait(cinema || calm() ? 0 : TRUCK_LOAD_MS)]);
     if ('error' in r) {
+      film.current?.close();
+      setFilming(false);
       setError(r.error);
       setPhase('form');
       return;
     }
     remember(r.pix.id);
     setPix(r.pix);
+    if (cinema) {
+      await film.current?.leave();
+      setPhase('pix');
+      // O Pix já está no lugar quando a claridade abaixa.
+      requestAnimationFrame(() => {
+        form.current?.scrollIntoView({ block: 'start' });
+        film.current?.close();
+        setFilming(false);
+      });
+      return;
+    }
     if (!calm()) {
       setPhase('leaving');
       await wait(TRUCK_LEAVE_MS);
@@ -227,7 +293,7 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
       {bumps.length || discount || units > 1 || subtotal !== total ? <div><dt>Produtos</dt><dd>{brl(subtotal)}</dd></div> : null}
       <div><dt>Frete<small>{[method.name, deadlineLabel(method)].filter(Boolean).join(' · ')}</small></dt><dd className={method.cents ? '' : 'free'}>{method.cents ? brl(method.cents) : 'Grátis'}</dd></div>
       {discount ? <div className="ck-discount"><dt>Cupom {coupon.applied?.code}</dt><dd>-{brl(discount)}</dd></div> : null}
-      <div className="px-total"><dt>Total</dt><dd key={total}>{brl(total)}</dd></div>
+      <div className="px-total"><dt>Total</dt><dd><Ticker cents={total} /></dd></div>
     </>
   );
   const couponBox = props.couponField === false || locked ? null : (
@@ -251,59 +317,11 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
       {coupon.message ? <p className={`small ${coupon.applied ? 'ck-ok' : 'ck-err'}`} aria-live="polite">{coupon.message}</p> : null}
     </div>
   );
-  const thumb = cover ?? offer.photos[0] ?? null;
 
   return (
     <div className="px">
+      <Ambient photo={thumb} />
       <div className="px-grid">
-        <section className="px-product" ref={product} aria-label="Produto">
-          <Gallery photos={offer.photos} title={props.title} focus={cover} />
-          <div className="px-info">
-            <h1>{props.title}</h1>
-            <div className="px-price">{brl(props.priceCents)}</div>
-            {props.description ? <p>{props.description}</p> : null}
-            {offer.options.length ? (
-              <div className="px-options">
-                {offer.options.map((o, i) => (
-                  <fieldset key={o.name} disabled={locked}>
-                    <legend>{o.name}{choice[i] ? <b>{choice[i]}</b> : null}</legend>
-                    <div className={o.values.some((v) => v.photo) ? 'pics' : ''}>
-                      {o.values.map((v) => {
-                        const out = gone(i, v.label);
-                        return (
-                          <button
-                            key={v.label}
-                            type="button"
-                            className={`${choice[i] === v.label ? 'on' : ''}${out ? ' out' : ''}`}
-                            aria-pressed={choice[i] === v.label}
-                            disabled={out}
-                            title={out ? 'Esgotado' : v.label}
-                            onClick={() => { setChoice((c) => c.map((x, j) => (j === i ? v.label : x))); setPickError(''); }}
-                          >
-                            {v.photo ? <img src={v.photo} alt="" /> : null}<span>{v.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </fieldset>
-                ))}
-                {pickError ? <p className="px-err" role="alert">{pickError}</p> : null}
-              </div>
-            ) : null}
-            <div className="px-qty">
-              <span id="px-qty">Quantidade</span>
-              <div role="group" aria-labelledby="px-qty">
-                <button type="button" aria-label="Menos uma" disabled={locked || units <= 1} onClick={() => setQuantity(units - 1)}>−</button>
-                <output aria-live="polite">{units}</output>
-                <button type="button" aria-label="Mais uma" disabled={locked || units >= max} onClick={() => setQuantity(units + 1)}>+</button>
-              </div>
-            </div>
-            {soldOut ? <p className="px-err">Produto esgotado.</p> : stockLeft > 0 && stockLeft <= 10 ? <p className="px-left">{stockLeft === 1 ? 'Última unidade' : `Restam ${stockLeft} unidades`}</p> : null}
-            {props.salesCount ? <p className="px-sales"><span className="ck-dot" aria-hidden="true" /> {props.salesCount} {props.salesCount === 1 ? 'pessoa comprou' : 'pessoas compraram'} nas últimas 24 horas</p> : null}
-            {props.message ? <p className="ck-note">{props.message}</p> : null}
-          </div>
-        </section>
-
         <form className="px-form" ref={form} onSubmit={submit} noValidate>
           <TrackingFields linkId={props.linkId} />
           <input type="hidden" name="quantity" value={units} />
@@ -311,10 +329,10 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
 
           <Progress at={phase === 'form' ? step : phase === 'pix' ? 3 : 2} />
 
-          {phase === 'loading' || phase === 'leaving' ? <TruckScene phase={phase} brand={props.brandName ?? ''} photo={thumb} /> : null}
-          {phase === 'pix' && pix ? <PixPanel pix={pix} onBack={backToForm} /> : null}
+          {(phase === 'loading' || phase === 'leaving') && !filming ? <TruckScene phase={phase} brand={props.brandName ?? ''} photo={thumb} /> : null}
+          {phase === 'pix' && pix ? <PixPanel pix={pix} onBack={backToForm} onPaid={() => arrival.current?.play() ?? Promise.resolve()} /> : null}
 
-          <div hidden={phase !== 'form'} className="px-steps">
+          <div hidden={phase !== 'form' && !(filming && phase === 'loading')} className="px-steps">
             <Step i={0} at={step} onEdit={goTo} done={<>{f.name}<br />{f.email} · {f.phone}</>} hint="Para enviar o pedido e avisar você de cada passo.">
               <Field label="Nome completo" error={errors.name}><input name="name" autoComplete="name" maxLength={120} value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field>
               <Field label="E-mail" error={errors.email}><input name="email" type="email" autoComplete="email" maxLength={160} value={f.email} onChange={(e) => set({ email: e.target.value })} /></Field>
@@ -398,14 +416,50 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
           </div>
         </form>
 
-        <aside className="px-side" aria-label="Resumo do pedido">
-          <div className="ck-card">
-            <h2>Resumo do pedido</h2>
-            <div className="px-item">
-              <span className="px-item-pic">{thumb ? <img src={thumb} alt="" /> : props.title.slice(0, 1).toUpperCase()}<em>{units}</em></span>
-              <span><strong>{props.title}</strong>{variant ? <small>{variant}</small> : null}</span>
-              <b>{brl(products)}</b>
+        <aside className="px-side" aria-labelledby="px-order">
+          <section className="px-order" ref={order}>
+            <div className="px-poster">
+              <Gallery photos={photos} title={props.title} />
+              <h2 id="px-order">Resumo do seu pedido</h2>
+              <div className="px-caption">
+                <div><h1>{props.title}</h1><p>{[...choice.filter(Boolean), `${units} ${units === 1 ? 'unidade' : 'unidades'}`].join(' · ')}</p></div>
+                <b>{brl(products)}</b>
+              </div>
             </div>
+            {soldOut ? <p className="px-err">{variant && !isOfferSoldOut(offer) ? `${variant} está esgotado. Volte à loja e escolha outra opção.` : 'Produto esgotado.'}</p> : stockLeft > 0 && stockLeft <= 10 ? <p className="px-left">{stockLeft === 1 ? 'Última unidade' : `Restam ${stockLeft} unidades`}</p> : null}
+            {mustPick ? (
+              <div className="px-options">
+                {offer.options.map((o, i) => (
+                  <fieldset key={o.name} disabled={locked}>
+                    <legend>{o.name}{choice[i] ? <b>{choice[i]}</b> : null}</legend>
+                    <div className={o.values.some((v) => v.photo) ? 'pics' : ''}>
+                      {o.values.map((v) => {
+                        const out = gone(i, v.label);
+                        return (
+                          <button
+                            key={v.label}
+                            type="button"
+                            className={`${choice[i] === v.label ? 'on' : ''}${out ? ' out' : ''}`}
+                            aria-pressed={choice[i] === v.label}
+                            disabled={out}
+                            title={out ? 'Esgotado' : v.label}
+                            onClick={() => { setChoice((c) => c.map((x, j) => (j === i ? v.label : x))); setPickError(''); }}
+                          >
+                            {v.photo ? <img src={v.photo} alt="" /> : null}<span>{v.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                ))}
+                {pickError ? <p className="px-err" role="alert">{pickError}</p> : null}
+              </div>
+            ) : null}
+            {props.salesCount ? <p className="px-sales"><span className="ck-dot" aria-hidden="true" /> {props.salesCount} {props.salesCount === 1 ? 'pessoa comprou' : 'pessoas compraram'} nas últimas 24 horas</p> : null}
+            {props.message ? <p className="ck-note">{props.message}</p> : null}
+          </section>
+
+          <div className="ck-card">
             {bumps.map((b) => (
               <div className="px-item in" key={b.id}>
                 <span className="px-item-pic">{b.photo ? <img src={b.photo} alt="" /> : '+'}</span>
@@ -442,9 +496,56 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
           ) : null}
         </aside>
       </div>
+      {transparent ? <DeliveryFilm handle={film} photo={thumb} place={place} theme={() => themeOf(form.current)} /> : null}
+      {transparent ? <ArrivalFilm handle={arrival} amount={brl(pix?.amountCents ?? total)} zip={f.zip} delivery={[method.name, deadlineLabel(method)].filter(Boolean).join(', ')} theme={() => themeOf(form.current)} /> : null}
       {props.exitPopup && !locked ? <ExitPopup linkId={props.linkId} promo={props.exitPopup} onAccept={coupon.use} /> : null}
     </div>
   );
+}
+
+/** Cores do checkout para a tela do filme, que fica fora da árvore da página. */
+function themeOf(el: Element | null): React.CSSProperties {
+  if (!el) return {};
+  const css = getComputedStyle(el);
+  return Object.fromEntries(['--bg', '--text', '--ck-accent', '--ck-on'].map((k) => [k, css.getPropertyValue(k)]));
+}
+
+/** Valor que conta até o novo total, em vez de trocar de repente. */
+function Ticker({ cents }: { cents: number }) {
+  const [shown, setShown] = useState(cents);
+  const from = useRef(cents);
+  useEffect(() => {
+    if (from.current === cents) return;
+    const start = from.current;
+    let begin = 0;
+    let id = 0;
+    const tick = (now: number) => {
+      begin ||= now;
+      const x = calm() ? 1 : Math.min(1, (now - begin) / 520);
+      from.current = Math.round(start + (cents - start) * (1 - (1 - x) ** 4));
+      setShown(from.current);
+      if (x < 1) id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [cents]);
+  return <>{brl(shown)}</>;
+}
+
+/** A cor da foto ilumina o fundo da página, como a luz de uma vitrine. */
+function Ambient({ photo }: { photo: string | null }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!photo) return;
+    const img = new Image();
+    img.onload = () => {
+      canvas.current?.getContext('2d')?.drawImage(img, 0, 0, 16, 16);
+      setOn(true);
+    };
+    img.src = photo;
+  }, [photo]);
+  return photo ? <canvas ref={canvas} className={`px-ambient${on ? ' on' : ''}`} width={16} height={16} aria-hidden="true" /> : null;
 }
 
 function Field({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
@@ -485,7 +586,7 @@ function Progress({ at }: { at: number }) {
   );
 }
 
-function PixPanel({ pix, onBack }: { pix: PixOrder; onBack: () => void }) {
+function PixPanel({ pix, onBack, onPaid }: { pix: PixOrder; onBack: () => void; onPaid: () => Promise<void> }) {
   const [status, setStatus] = useState<'pending' | 'paid' | 'expired'>('pending');
   useEffect(() => {
     if (status !== 'pending') return;
@@ -495,6 +596,7 @@ function PixPanel({ pix, onBack }: { pix: PixOrder; onBack: () => void }) {
         const s = r.ok ? ((await r.json()) as { status: string }).status : 'pending';
         if (s === 'paid') {
           setStatus('paid');
+          await onPaid();
           window.location.assign(`/pay/${pix.id}`);
         } else if (s === 'expired') setStatus('expired');
       } catch {

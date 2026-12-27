@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { AddressFields } from '@/components/address-fields';
-import type { PhysicalOffer, PixOrder } from '@/lib/physical';
+import type { OrderChoice, PhysicalOffer, PixOrder } from '@/lib/physical';
 import { PhysicalCheckout } from './physical-checkout';
 import { ExitPopup, brl, maskDocument, maskPhone, useCoupon, type PreviewCoupon } from './shared';
 import { TrackingFields } from './tracking-fields';
@@ -41,7 +41,9 @@ export interface CheckoutProps {
   previewCoupon: PreviewCoupon;
   /** Produto físico: fotos, variações e frete. Com ele, o checkout é o de 3 etapas com o Pix na própria página. */
   physical?: PhysicalOffer | null;
-  /** Nome da loja, na placa do caminhão da animação. */
+  /** Cor, tamanho e quantidade que o comprador já escolheu na loja. */
+  choice?: OrderChoice;
+  /** Nome da loja, no caminhão da animação. */
   brandName?: string;
   /** Só no checkout publicado: sem estas ações (prévia do painel), nada é cobrado. */
   transparent?: TransparentActions;

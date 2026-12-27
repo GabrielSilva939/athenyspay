@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { OptionsEditor } from '@/components/produto/options-editor';
 import { Empty } from '@/components/ui';
 import { getOptions, listPhotos } from '@/lib/domain/physical';
+import { appUrl } from '@/lib/util';
 import { loadProduct } from '../load';
 import { saveOptionsAction } from '../physical-actions';
 
@@ -24,12 +25,13 @@ export default async function VariantsPage({ params }: { params: Promise<{ id: s
     <>
       <div className="small muted">Configuração</div>
       <h2 className="pd-h">Variações</h2>
-      <p className="small muted">Cor, tamanho ou modelo. O comprador escolhe no checkout e a escolha vem no pedido. Sem variações, deixe vazio.</p>
+      <p className="small muted">Cor, tamanho ou modelo. O comprador escolhe na sua loja e chega ao checkout com a escolha pronta. Sem variações, deixe vazio.</p>
       <OptionsEditor
         initial={options}
         variants={variants}
         photos={photos.map((p) => p.url)}
         photosHref={`${base}/produto`}
+        checkoutUrl={`${appUrl()}/l/${product.link_id}`}
         save={saveOptionsAction.bind(null, product.id)}
       />
     </>

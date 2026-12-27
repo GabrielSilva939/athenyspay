@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { combinations, deadlineLabel, isOfferSoldOut, maxQuantity, quoteShipping } from '../../src/lib/physical';
+import { choiceFromLink, combinations, deadlineLabel, isOfferSoldOut, maxQuantity, quoteShipping, variantQuery } from '../../src/lib/physical';
 
 process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'athenys-physical-')), 'physical.db');
 process.env.PIX_KEY = 'athenys@teste.com.br';
@@ -138,4 +138,19 @@ test('order bump com foto e exclusão do link que o usava', async () => {
   assert.equal((await d.growth.listOrderBumps(link))[0].photo, '/api/public/checkout-imagem/img_x');
   await d.links.deletePaymentLink(merchantId, link, admin);
   assert.equal(await d.db.db().first('SELECT bump_id FROM bump_photos'), undefined);
+});
+
+test('a escolha feita na loja chega pelo endereço do checkout', () => {
+  const v = (label: string) => ({ label, photo: null });
+  const options = [{ name: 'Cor', values: [v('Verde-musgo'), v('Azul céu')] }, { name: 'Tamanho', values: [v('P'), v('P+'), v('38/40')] }];
+  // O link que o painel mostra volta sempre para a mesma variação, mesmo com nomes parecidos.
+  for (const label of combinations(options)) {
+    const query = Object.fromEntries(new URLSearchParams(variantQuery(options, label)));
+    assert.equal(choiceFromLink(options, query).values.join(' / '), label);
+  }
+  assert.equal(variantQuery(options, 'Azul céu / 38/40'), '?cor=azul-ceu&tamanho=38-40');
+  assert.deepEqual(choiceFromLink(options, { cor: 'VERDE MUSGO', qtd: '3' }), { values: ['Verde-musgo', null], quantity: 3 });
+  assert.deepEqual(choiceFromLink(options, { cor: 'roxo', qtd: '-1' }), { values: [null, null], quantity: null });
+  assert.equal(choiceFromLink(options, { qtd: '999' }).quantity, 10);
+  assert.deepEqual(choiceFromLink([{ name: 'Cor', values: [v('Única')] }], {}).values, ['Única']);
 });

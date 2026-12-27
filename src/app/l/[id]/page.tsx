@@ -7,6 +7,7 @@ import { getCheckoutExtras, getCheckoutLayout, getCheckoutSettings, recentBuyers
 import { checkoutTheme, themeVars } from '@/lib/checkout-layout';
 import { BuyerToasts, ChatBubble, RowsView } from '@/components/checkout/blocks';
 import { loadPhysicalOffer } from '@/lib/domain/physical';
+import { choiceFromLink } from '@/lib/physical';
 import { getProductByLink, isSoldOut } from '@/lib/domain/products';
 import { getSettings } from '@/lib/domain/settings';
 import { getProductSettings, videoEmbed } from '@/lib/domain/product-shell';
@@ -21,8 +22,8 @@ export const metadata = { title: 'Checkout', robots: { index: false, follow: fal
 
 const DEFAULT_ACCENT = '#D9A84E';
 
-export default async function PaymentLinkPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default async function PaymentLinkPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   const link = await getActivePaymentLink(id);
   if (!link) notFound();
   const [merchant, custom, extras, bumps, pixels, product, settings, layout] = await Promise.all([
@@ -93,6 +94,7 @@ export default async function PaymentLinkPage({ params }: { params: Promise<{ id
           kind={product?.kind ?? null}
           soldOut={product ? isSoldOut(product) : false}
           physical={physical}
+          choice={physical ? choiceFromLink(physical.options, query) : undefined}
           brandName={brandName}
           transparent={physical ? { pay: payTransparentAction.bind(null, link.id), resume: resumePixAction.bind(null, link.id) } : undefined}
           bumps={bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents, photo: b.photo }))}

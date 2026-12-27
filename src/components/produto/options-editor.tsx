@@ -3,16 +3,18 @@
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { PHYSICAL_LIMITS, combinations, type ProductOption, type Variant } from '@/lib/physical';
+import { CopyButton } from '@/components/client-ui';
+import { PHYSICAL_LIMITS, combinations, variantQuery, type ProductOption, type Variant } from '@/lib/physical';
 
 const SUGGESTED = ['Cor', 'Tamanho', 'Modelo', 'Voltagem'];
 
 /** Opções do produto (Cor, Tamanho), a foto de cada valor e o estoque de cada combinação. */
-export function OptionsEditor({ initial, variants, photos, photosHref, save }: {
+export function OptionsEditor({ initial, variants, photos, photosHref, checkoutUrl, save }: {
   initial: ProductOption[];
   variants: Variant[];
   photos: string[];
   photosHref: string;
+  checkoutUrl: string;
   save: (options: ProductOption[], stock: Record<string, string>) => Promise<{ ok: true } | { ok: false; error: string }>;
 }) {
   const router = useRouter();
@@ -110,6 +112,19 @@ export function OptionsEditor({ initial, variants, photos, photosHref, save }: {
               <label key={l}><span>{l}</span><input inputMode="numeric" placeholder="Sem controle" value={stock[l] ?? saved.get(l) ?? ''} onChange={(e) => { setMsg(null); setStock((s) => ({ ...s, [l]: e.target.value.replace(/\D/g, '') })); }} /></label>
             ))}
           </div>
+        </div>
+      ) : null}
+
+      {variants.length ? (
+        <div className="card">
+          <h3>Link de compra de cada variação</h3>
+          <p className="small muted">Coloque no botão de comprar da sua loja. O comprador já chega com a escolha no resumo do pedido. Para mais de uma unidade, acrescente <code>&amp;qtd=2</code> no fim.</p>
+          <ul className="op-links">
+            {variants.map((v) => {
+              const url = checkoutUrl + variantQuery(initial, v.label);
+              return <li key={v.label}><span>{v.label}</span><code>{url.replace(/^https?:\/\//, '')}</code><CopyButton text={url} label="Copiar link" className="btn btn-sm" /></li>;
+            })}
+          </ul>
         </div>
       ) : null}
 
