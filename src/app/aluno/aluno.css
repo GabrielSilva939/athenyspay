@@ -1,0 +1,86 @@
+/* Área de membros (lado do aluno). Sempre escura, independente do tema do painel. */
+.al { --al-accent: #D9A84E; --al-on-accent: #0A0A0B; --al-line: #26262a; --al-dim: #a59f93; min-height: 100vh; background: #0A0A0B; color: #EFE9DD; font-size: 15px; color-scheme: dark; }
+.al a { color: inherit; } .al p { color: var(--al-dim); }
+.al h1, .al .al-brand, .al-cover span, .al-course-img span { font-family: Cinzel, Georgia, serif; }
+.al h1 { font-weight: 500; letter-spacing: 0; }
+.al :focus-visible { outline: 2px solid var(--al-accent); outline-offset: 3px; border-radius: 4px; }
+.al-wrap { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
+.al-h1 { font-size: 28px; margin: 28px 0 18px; }
+.al-muted { color: var(--al-dim); }
+
+.al-preview { display: flex; justify-content: center; gap: 8px 18px; flex-wrap: wrap; padding: 9px 20px; background: #241c0f; color: #F3DCA4; font-size: 13.5px; }
+.al-preview a { font-weight: 600; text-decoration: underline; }
+.al-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; max-width: 1160px; margin: 0 auto; padding: 18px 28px; }
+.al-brand { color: var(--al-accent) !important; font-size: 17px; letter-spacing: .06em; } .al-brand:hover { text-decoration: none; }
+.al-account { display: flex; align-items: center; gap: 16px; font-size: 14px; color: var(--al-dim); }
+
+.al-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 26px; border-radius: 999px; border: 1px solid transparent; background: var(--al-accent); color: var(--al-on-accent) !important; font-weight: 600; font-size: 15px; cursor: pointer; transition: filter .15s; }
+.al-btn:hover { filter: brightness(1.1); text-decoration: none; } .al-btn:disabled { opacity: .6; cursor: default; }
+.al-btn.ghost { background: transparent; border-color: #3a3a40; color: #EFE9DD !important; } .al-btn.ghost:hover { border-color: var(--al-accent); filter: none; }
+.al-text { display: inline-block; background: none; border: 0; padding: 8px 0; color: var(--al-dim) !important; font-size: 14px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.al-text:hover { color: #EFE9DD !important; }
+
+.al-progress { display: flex; align-items: center; gap: 14px; font-size: 13.5px; color: var(--al-dim); font-variant-numeric: tabular-nums; }
+.al-progress > div { flex: 1; height: 4px; border-radius: 4px; background: rgba(239, 233, 221, .16); overflow: hidden; } .al-progress i { display: block; height: 100%; background: var(--al-accent); }
+
+/* Entrada */
+.al-login { display: grid; place-items: center; padding: 32px 20px; background: radial-gradient(90% 60% at 50% 0%, #241c0f 0%, #0A0A0B 70%); }
+.al-login-box { width: 100%; max-width: 400px; } .al-login-box .al-brand { letter-spacing: .3em; font-size: 14px; }
+.al-login h1 { font-size: 30px; line-height: 1.25; margin: 22px 0 12px; } .al-login p b { color: #EFE9DD; font-weight: 600; overflow-wrap: anywhere; }
+.al-login form { margin-top: 20px; } .al-login form + form { margin-top: 10px; } .al-login label { display: block; color: #EFE9DD; font-size: 14px; margin-bottom: 8px; }
+.al-login input:not([type='hidden']) { width: 100%; height: 50px; padding: 0 16px; margin: 0 0 14px; background: #121214; border: 1px solid #3a3a40; border-radius: 12px; color: #EFE9DD; font-size: 16px; }
+.al-login .al-btn { width: 100%; } .al-login .al-code { font-size: 24px; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
+.al-error { padding: 12px 14px; border-radius: 12px; background: rgba(255, 107, 91, .12); color: #ff9a8e; font-size: 14px; }
+
+/* Meus acessos */
+.al-courses { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 30px 22px; padding-bottom: 60px; }
+.al-course { display: grid; gap: 4px; align-content: start; } .al-course:hover { text-decoration: none; } .al-course > small { color: var(--al-dim); margin-bottom: 6px; }
+.al-course > strong { margin-top: 8px; font-size: 16px; }
+.al-course-img { aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden; display: grid; place-items: center; background: linear-gradient(150deg, #241c0f, #121214); } .al-course-img span { font-size: 52px; color: var(--al-accent); }
+.al-course-img img { width: 100%; height: 100%; object-fit: cover; transition: transform .4s; } .al-course:hover img { transform: scale(1.04); }
+.al-empty { padding: 40px 0; max-width: 560px; } .al-empty strong { font-size: 18px; } .al-empty p { margin-top: 8px; }
+
+/* Curso */
+.al-hero { position: relative; overflow: hidden; background: radial-gradient(70% 120% at 82% 0%, #2c210f 0%, #0A0A0B 72%); }
+.al-hero > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; }
+.al-hero.has-banner::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, #0A0A0B 2%, rgba(10, 10, 11, .55) 55%, rgba(10, 10, 11, .35)), linear-gradient(to right, rgba(10, 10, 11, .75), transparent 70%); }
+.al-hero .al-wrap { position: relative; z-index: 1; padding-top: 60px; padding-bottom: 38px; } .al-hero.has-banner .al-wrap { padding-top: 150px; }
+.al-hero h1 { font-size: clamp(30px, 4.6vw, 48px); line-height: 1.15; margin: 0 0 14px; max-width: 18ch; text-wrap: balance; } .al-hero p { max-width: 56ch; font-size: 16px; color: #cfc8ba; }
+.al-hero-go { display: flex; align-items: center; gap: 12px 18px; flex-wrap: wrap; margin: 24px 0 26px; } .al-hero-go span { color: #cfc8ba; font-size: 14.5px; }
+.al-hero .al-progress { max-width: 460px; }
+.al-module { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 30px; padding: 30px 0; border-bottom: 1px solid var(--al-line); }
+.al-cover { aspect-ratio: 3 / 4; border-radius: 12px; overflow: hidden; display: grid; place-items: center; background: linear-gradient(160deg, #2a200f, #121214 75%); align-self: start; } .al-cover img { width: 100%; height: 100%; object-fit: cover; }
+.al-cover span { font-size: 38px; color: var(--al-accent); }
+.al-module header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 8px; } .al-module h2 { font-size: 20px; margin: 0; } .al-module header small { color: var(--al-dim); font-size: 13.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.al-lessons { list-style: none; margin: 0; padding: 0; }
+.al-lesson { display: flex; align-items: center; gap: 14px; padding: 13px 10px; border-radius: 10px; } .al-lesson:hover { background: #17171a; text-decoration: none; }
+.al-lesson span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .al-lesson small { color: var(--al-dim); font-size: 13px; white-space: nowrap; }
+.al-lesson.locked { color: #8a857b; } .al-lesson.locked:hover { background: none; }
+.al-lesson.on { background: #1E1E21; font-weight: 600; }
+.al-mark { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid #4a4a50; display: grid; place-items: center; flex: none; font-style: normal; font-size: 12px; font-weight: 700; } .al-mark.done { background: var(--al-accent); border-color: transparent; color: var(--al-on-accent); }
+.al-foot { padding: 30px 0 60px; color: var(--al-dim); font-size: 14px; } .al-foot a { margin-left: 10px; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Aula */
+.al-watch { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 40px; align-items: start; padding-top: 8px; padding-bottom: 70px; }
+.al-back { display: inline-block; margin-bottom: 14px; font-size: 14px; color: var(--al-dim) !important; }
+.al-video { aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #000; } .al-video iframe, .al-video video { width: 100%; height: 100%; border: 0; display: block; }
+.al-watch .al-h1 { font-size: 26px; line-height: 1.3; margin: 22px 0 16px; }
+.al-actions { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 22px; border-bottom: 1px solid var(--al-line); } .al-actions nav { display: flex; gap: 10px; }
+.al-text-body { padding-top: 20px; max-width: 68ch; } .al-text-body p { color: #d8d1c3; font-size: 16px; line-height: 1.7; margin-bottom: 16px; white-space: pre-line; overflow-wrap: anywhere; } .al-text-body a { color: var(--al-accent); text-decoration: underline; }
+.al-materials { padding-top: 22px; } .al-materials ul { list-style: none; margin: 0; padding: 0; } .al-materials a { display: flex; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--al-line); } .al-materials small { color: var(--al-accent); font-size: 13.5px; white-space: nowrap; } .al-materials span { overflow-wrap: anywhere; min-width: 0; }
+.al-watch aside { position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow-y: auto; scrollbar-width: thin; } .al-watch aside h2 { font-size: 16px; } .al-watch aside .al-progress { margin-bottom: 12px; }
+.al-watch details { border-top: 1px solid var(--al-line); } .al-watch summary { padding: 14px 4px; cursor: pointer; font-weight: 600; } .al-watch details .al-lessons { padding-bottom: 10px; } .al-watch aside .al-lesson { padding: 10px; font-size: 14px; }
+
+@media (max-width: 900px) {
+  .al-watch { grid-template-columns: minmax(0, 1fr); gap: 34px; } .al-watch aside { position: static; max-height: none; }
+}
+@media (max-width: 640px) {
+  .al-wrap, .al-top { padding-left: 18px; padding-right: 18px; }
+  .al-hero .al-wrap { padding-top: 34px; padding-bottom: 28px; } .al-hero.has-banner .al-wrap { padding-top: 110px; }
+  .al-module { grid-template-columns: 64px minmax(0, 1fr); gap: 14px; padding: 26px 0; } .al-cover { border-radius: 8px; } .al-cover span { font-size: 22px; } .al-module h2 { font-size: 17px; }
+  .al-module > div:last-child { display: contents; } .al-module header { align-self: center; margin: 0; flex-direction: column; gap: 4px; justify-content: center; } .al-module .al-lessons { grid-column: 1 / -1; }
+  .al-lesson { padding: 13px 4px; }
+  .al-video { margin: 0 -18px; border-radius: 0; }
+  .al-actions, .al-actions form, .al-actions nav { width: 100%; } .al-actions .al-btn { width: 100%; } .al-actions nav .al-btn { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .al * { transition: none !important; } }

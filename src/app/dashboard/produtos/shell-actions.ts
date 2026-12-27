@@ -46,7 +46,7 @@ function cleanGuarantee(raw: string): number {
   return n;
 }
 function cleanDelivery(raw: string): Delivery {
-  return raw === 'external' || raw === 'physical' ? raw : 'email';
+  return raw === 'members' || raw === 'external' || raw === 'physical' ? raw : 'email';
 }
 function cleanShipping(raw: string): number {
   const v = raw ? parseBRL(raw) : 0;
@@ -75,7 +75,7 @@ export async function createProductWizardAction(fd: FormData) {
         name: str(fd, 'name'),
         description,
         price: str(fd, 'price'),
-        accessUrl: delivery === 'physical' ? '' : str(fd, 'accessUrl'),
+        accessUrl: delivery === 'physical' || delivery === 'members' ? '' : str(fd, 'accessUrl'),
         shipping: str(fd, 'shipping'),
         stock: str(fd, 'stock'),
       },
@@ -102,6 +102,7 @@ export async function createProductWizardAction(fd: FormData) {
     if (productId) go(`/dashboard/produtos/${productId}`, 'erro', errorMessage(err));
     go('/dashboard/produtos/novo', 'erro', errorMessage(err));
   }
+  if (str(fd, 'delivery') === 'members') go(`/dashboard/produtos/${productId}/membros`, 'ok', 'Produto criado e checkout no ar. Agora é só montar as aulas.');
   go(`/dashboard/produtos/${productId}`, 'ok', 'Produto criado. O checkout já está no ar.');
 }
 
@@ -167,8 +168,10 @@ export async function saveDeliveryAction(fd: FormData) {
           }
         : {
             kind: 'digital',
-            access_url: cleanHttpsUrl(str(fd, 'accessUrl'), 'Link de acesso'),
-            access_note: str(fd, 'accessNote').slice(0, 400) || null,
+            // Na área da Athenys o link antigo fica guardado: ele volta se o canal mudar de novo.
+            ...(delivery === 'members'
+              ? {}
+              : { access_url: cleanHttpsUrl(str(fd, 'accessUrl'), 'Link de acesso'), access_note: str(fd, 'accessNote').slice(0, 400) || null }),
             shipping_cents: 0,
             stock: null,
           },
@@ -192,6 +195,7 @@ export async function saveDeliveryAction(fd: FormData) {
   } catch (err) {
     go(path, 'erro', errorMessage(err));
   }
+  if (str(fd, 'delivery') === 'members' && str(fd, 'was') !== 'members') go(`/dashboard/produtos/${id}/membros`, 'ok', 'Área de membros ativada. Agora é só montar as aulas.');
   go(path, 'ok', 'Entrega salva.');
 }
 

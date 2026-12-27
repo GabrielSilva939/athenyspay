@@ -1,5 +1,6 @@
 import { requireAdmin } from '@/lib/auth';
 import { getSettings, simulationEnabled } from '@/lib/domain/settings';
+import { emailProviderStatus } from '@/lib/email';
 import { saveSettingsAction } from '../../actions';
 import { Flash, PageHead } from '@/components/ui';
 
@@ -10,6 +11,7 @@ export default async function AdminSettings({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const s = await getSettings();
   const feeBps = s.defaultFeeBps;
+  const email = emailProviderStatus();
 
   return (
     <>
@@ -54,9 +56,16 @@ export default async function AdminSettings({ searchParams }: { searchParams: Pr
               <tr><th>Simulação de Pix</th><td className="right">{simulationEnabled() ? 'Ativa' : 'Desativada'}</td></tr>
               <tr><th>Banco</th><td className="right">{process.env.CLOUDFLARE_D1_DATABASE_ID ? 'Cloudflare D1' : 'SQLite (local)'}</td></tr>
               <tr><th>Cron de manutenção</th><td className="right">{process.env.CRON_SECRET ? 'Protegido' : 'Sem CRON_SECRET'}</td></tr>
+              <tr><th>Envio de e-mails</th><td className="right">{email.configured ? `${email.provider === 'smtp' ? 'SMTP' : 'Resend'} · ${email.from}` : 'Falta configurar'}</td></tr>
               <tr><th>Webhooks locais</th><td className="right">{process.env.ALLOW_LOCAL_WEBHOOKS === 'true' ? 'Permitidos (dev)' : 'Bloqueados'}</td></tr>
             </tbody>
           </table>
+          {email.configured ? null : (
+            <p className="small" style={{ marginTop: 14 }}>
+              Para enviar os acessos aos compradores, defina na Vercel <code>SMTP_USER</code> (o Gmail da Athenys) e <code>SMTP_PASS</code> (a senha de app dessa conta) e publique de novo.
+              Com domínio próprio, use <code>RESEND_API_KEY</code> e <code>EMAIL_FROM</code>.
+            </p>
+          )}
           <p className="small" style={{ marginTop: 14 }}>
             Integrações com adquirentes e BaaS serão configuradas nesta área depois da fase de estrutura.
           </p>

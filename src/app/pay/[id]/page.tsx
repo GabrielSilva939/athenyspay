@@ -6,7 +6,9 @@ import { getCheckoutSettings } from '@/lib/domain/checkout';
 import { getPaymentChecked } from '@/lib/domain/payments';
 import { getProductByLink, getShipping } from '@/lib/domain/products';
 import { getProductSettings } from '@/lib/domain/product-shell';
-import { CopyButton, StatusPoller } from '@/components/client-ui';
+import { orderLoginAction } from '@/app/aluno/actions';
+import { CopyButton, StatusPoller, SubmitButton } from '@/components/client-ui';
+import { emailProviderStatus } from '@/lib/email';
 import { PixCountdown } from '@/components/checkout/checkout-form';
 import { PixelScripts, loadPixels } from '@/components/pixels';
 import { formatBRL, formatDateTime } from '@/lib/util';
@@ -17,6 +19,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Pagamento', robots: { index: false, follow: false } };
 
 const DEFAULT_ACCENT = '#D9A84E';
+const maskEmail = (e: string) => e.replace(/^(.{1,2})[^@]*/, '$1***');
 
 export default async function CheckoutPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -32,6 +35,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
     loadPixels(payment.merchant_id),
   ]);
   const ps = product ? await getProductSettings(product.id, product.kind) : null;
+  const members = ps?.delivery === 'members';
   const upsell = ps?.upsell_link_id ? await db().first<{ id: string; name: string; amount_cents: number }>('SELECT id, name, amount_cents FROM payment_links WHERE id = ? AND active = 1 AND merchant_id = ?', [ps.upsell_link_id, payment.merchant_id]) : null;
   const merchantColor = merchant?.brand_color && merchant.brand_color !== '#ff7a00' ? merchant.brand_color : DEFAULT_ACCENT;
   const accent = custom?.accent_color ?? merchantColor;
@@ -88,11 +92,19 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
             <h1 className="ck-title">Pagamento confirmado!</h1>
             <p>{custom?.success_message || `Obrigado, ${payment.customer_name.split(' ')[0]}. Recebemos ${formatBRL(payment.amount_cents)} em ${formatDateTime(payment.paid_at)}.`}</p>
 
-            {product?.kind === 'digital' && product.access_url ? (
+            {product?.kind === 'digital' && (members || product.access_url) ? (
               <div className="ck-access">
                 <strong>Seu acesso está liberado</strong>
-                {product.access_note ? <p>{product.access_note}</p> : null}
-                <a className="ck-submit" href={product.access_url} target="_blank" rel="noopener noreferrer">Acessar {product.name}</a>
+                {!members && product.access_note ? <p>{product.access_note}</p> : null}
+                {members ? (
+                  <form action={orderLoginAction}>
+                    <input type="hidden" name="paymentId" value={payment.id} />
+                    <SubmitButton className="ck-submit" pendingLabel="Entrando…">Entrar na área de membros</SubmitButton>
+                  </form>
+                ) : (
+                  <a className="ck-submit" href={product.access_url!} target="_blank" rel="noopener noreferrer">Acessar {product.name}</a>
+                )}
+                {emailProviderStatus().configured && payment.customer_email ? <p className="ck-access-mail">O acesso também vai para o seu e-mail ({maskEmail(payment.customer_email)}). Se não achar, olhe o spam.</p> : null}
               </div>
             ) : null}
 

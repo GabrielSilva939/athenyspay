@@ -2,7 +2,27 @@
 
 import { useState } from 'react';
 
-type Delivery = 'email' | 'external' | 'physical';
+import type { Delivery } from '@/lib/domain/product-shell';
+
+/** Canais de entrega, na ordem em que aparecem no cadastro e na página Entrega. */
+export const DELIVERY_CHOICES: [Delivery, string, string][] = [
+  ['members', 'Área de membros Athenys', 'Suas aulas e materiais aqui, com login do aluno'],
+  ['email', 'Acesso por e-mail', 'Enviamos o seu link para o comprador'],
+  ['external', 'Área de membros externa', 'Seu curso em outra plataforma'],
+  ['physical', 'Produto físico', 'Enviado pelo correio ou transportadora'],
+];
+
+/** O que a Athenys faz em cada canal depois que o Pix é pago. */
+export function DeliveryNote({ delivery }: { delivery: Delivery }) {
+  if (delivery === 'physical') return null;
+  return (
+    <p className="small muted">
+      {delivery === 'members'
+        ? 'Quando o Pix é pago, a Athenys cria o acesso do aluno e manda o link de entrada para o e-mail dele. Você monta as aulas em Área de membros, no menu do produto.'
+        : 'Quando o Pix é pago, a Athenys manda este link direto para o e-mail do comprador. O botão de acesso também aparece na tela do pedido.'}
+    </p>
+  );
+}
 
 export function DeliveryFields(props: {
   delivery: Delivery;
@@ -16,12 +36,8 @@ export function DeliveryFields(props: {
   const [d, setD] = useState<Delivery>(props.delivery);
   return (
     <>
-      <div className="choice-grid three">
-        {([
-          ['email', 'Acesso por e-mail', 'Link de acesso liberado ao comprador'],
-          ['external', 'Área de membros externa', 'Seu curso em outra plataforma'],
-          ['physical', 'Produto físico', 'Enviado pelo correio ou transportadora'],
-        ] as const).map(([v, t, s]) => (
+      <div className="choice-grid">
+        {DELIVERY_CHOICES.map(([v, t, s]) => (
           <label key={v} className={`choice${d === v ? ' on' : ''}`}>
             <input type="radio" name="delivery" value={v} checked={d === v} onChange={() => setD(v)} />
             <strong>{t}</strong>
@@ -41,11 +57,13 @@ export function DeliveryFields(props: {
           </div>
           <p className="small muted">O checkout pede o endereço de entrega e soma o frete. Os pedidos pagos aparecem em Produtos → Pedidos para enviar.</p>
         </div>
+      ) : d === 'members' ? (
+        <div style={{ marginTop: 16 }}><DeliveryNote delivery={d} /></div>
       ) : (
         <div style={{ marginTop: 16 }}>
-          <label>Link de acesso{d === 'external' ? '' : ' (opcional)'}<input name="accessUrl" type="url" required={d === 'external'} maxLength={500} defaultValue={props.accessUrl} placeholder="https://membros.seusite.com" /></label>
+          <label>Link de acesso<input name="accessUrl" type="url" required maxLength={500} defaultValue={props.accessUrl} placeholder="https://membros.seusite.com" /></label>
           <label>Instruções de acesso (opcional)<input name="accessNote" maxLength={400} defaultValue={props.accessNote} placeholder="Use o e-mail da compra para entrar." /></label>
-          <p className="small muted">Depois que o Pix é confirmado, o comprador vê o botão de acesso na tela do pedido.</p>
+          <DeliveryNote delivery={d} />
         </div>
       )}
     </>

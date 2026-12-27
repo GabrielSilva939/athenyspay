@@ -12,7 +12,9 @@ import { getSettings } from './settings';
 import { assertSafeWebhookUrl, emitEvent, savePostback } from './webhooks';
 import { sendPurchaseToMeta } from './tracking';
 import { notifyMerchantUsers, pushMessages } from './push';
+import { deliverPurchase } from './delivery';
 import { queueCustomerNotification } from './notifications';
+import { revokeForPayment } from './students';
 import { assertApproved } from './users';
 import type { MerchantRow, PaymentRow, PaymentStatus } from '../types';
 
@@ -392,6 +394,7 @@ export async function refundPayment(merchant: MerchantRow, paymentId: string, ac
   );
   if (result.changes === 0) throw new AppError('A cobrança foi alterada por outra ação.', 409, 'conflict');
 
+  await revokeForPayment(p);
   const updated = (await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ?', [p.id]))!;
   await audit({ merchantId: merchant.id, actorType: actor.type === 'api' ? 'api' : 'merchant', actorId: actor.id ?? null, action: 'payment.refunded', target: p.id });
   await emitEvent(merchant.id, 'payment.refunded', serializePayment(updated), p.id);
@@ -522,5 +525,8 @@ export async function expireDuePayments(limit = 200): Promise<number> {
 
 async function notifyCustomer(merchantId: string, p: PaymentRow, kind: 'payment_paid' | 'payment_expired'): Promise<void> {
   const merchant = await db().first<MerchantRow>('SELECT * FROM merchants WHERE id = ?', [merchantId]);
-  if (merchant) await queueCustomerNotification(merchant, p, kind);
+  if (!merchant) return;
+  // O e-mail de acesso já traz os dados da compra: nesse caso, o recibo não sai repetido.
+  if (kind === 'payment_paid' && (await deliverPurchase(merchant, p))) return;
+  await queueCustomerNotification(merchant, p, kind);
 }
