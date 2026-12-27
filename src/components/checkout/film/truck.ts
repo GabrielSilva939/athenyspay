@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { drawn, fitText, seeded } from './tools';
+import { brandBand, drawn, fitText, seeded, type Logo } from './tools';
 import { glow } from './world';
 
-export type Label = { brand: string; accent: string; onAccent: string; to: string; place: string };
+export type Label = { brand: string; logo?: Logo | null; accent: string; onAccent: string; to: string; place: string };
 
 /** Medidas do baú, em metros. A traseira fica em z = 0 e o caminhão aponta para -z. */
 const W = 2.4;
@@ -38,23 +38,19 @@ export const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 
 const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
 
 /** Lateral e portas pintadas com o nome e a cor da loja. */
-function livery(w: number, h: number, { brand, accent, onAccent }: Label, rear: boolean) {
+function livery(w: number, h: number, label: Label, rear: boolean) {
   return drawn(w, h, (g) => {
     g.fillStyle = PAINT;
     g.fillRect(0, 0, w, h);
-    const band = h * (rear ? 0.3 : 0.34);
-    const y = h * (rear ? 0.3 : 0.33);
-    g.fillStyle = accent;
-    g.fillRect(0, y, w, band);
+    const band = h * (label.logo ? 0.42 : rear ? 0.3 : 0.34);
+    const y = h * (rear ? 0.3 : 0.33) - (label.logo ? h * 0.05 : 0);
+    brandBand(g, label, 0, y, w, band, rear ? 0.84 : 0.7);
     if (!rear) {
+      g.fillStyle = label.accent;
       g.globalAlpha = 0.35;
       g.fillRect(0, y + band + h * 0.035, w, h * 0.022);
       g.globalAlpha = 1;
     }
-    g.fillStyle = onAccent;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    fitText(g, brand, w / 2, y + band / 2 + h * 0.008, w * (rear ? 0.84 : 0.7), band * 0.62);
     // Sujeira leve de estrada na parte de baixo.
     const dirt = g.createLinearGradient(0, h * 0.7, 0, h);
     dirt.addColorStop(0, 'rgba(150,118,92,0)');
@@ -324,11 +320,9 @@ export function buildParcel(label: Label, photo: HTMLCanvasElement | null, initi
   c.fillStyle = '#fbf8f1';
   c.fillRect(312, 236, 400, 330);
   c.restore();
-  c.fillStyle = label.accent;
-  c.fillRect(312, 236, 400, 74);
+  brandBand(c, label, 312, 236, 400, 80, 0.86);
+  c.textAlign = 'left';
   c.textBaseline = 'middle';
-  c.fillStyle = label.onAccent;
-  fitText(c, label.brand, 336, 275, 352, 40);
   c.fillStyle = '#7a746a';
   c.font = '500 22px Inter, system-ui, sans-serif';
   c.fillText('Para', 336, 344);

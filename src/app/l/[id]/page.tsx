@@ -12,6 +12,7 @@ import { getProductByLink, isSoldOut } from '@/lib/domain/products';
 import { getSettings } from '@/lib/domain/settings';
 import { getProductSettings, videoEmbed } from '@/lib/domain/product-shell';
 import { PixelScripts, loadPixels } from '@/components/pixels';
+import { StoreBrand } from '@/components/checkout/store-brand';
 import { CheckoutForm, OfferTimer } from '@/components/checkout/checkout-form';
 import { payLinkAction, payTransparentAction, previewCouponAction, resumePixAction } from './actions';
 import type { MerchantRow } from '@/lib/types';
@@ -62,12 +63,7 @@ export default async function PaymentLinkPage({ params, searchParams }: { params
     >
       {extras.timer_minutes > 0 ? <OfferTimer linkId={link.id} minutes={extras.timer_minutes} text={extras.timer_text} /> : null}
       <header className="ck-top">
-        <div className="ck-brand">
-          <div className="ck-logo" style={{ background: merchant?.brand_logo_url ? 'transparent' : accent }}>
-            {merchant?.brand_logo_url ? <img src={merchant.brand_logo_url} alt="" /> : brandName.slice(0, 1).toUpperCase()}
-          </div>
-          <strong>{brandName}</strong>
-        </div>
+        <StoreBrand name={brandName} logo={merchant?.brand_logo_url ?? null} accent={accent} />
         <span className="ck-secure">🔒 Ambiente seguro</span>
       </header>
 
@@ -96,6 +92,7 @@ export default async function PaymentLinkPage({ params, searchParams }: { params
           physical={physical}
           choice={physical ? choiceFromLink(physical.options, query) : undefined}
           brandName={brandName}
+          brandLogo={merchant?.brand_logo_url ?? null}
           storeUrl={ps?.sales_page_url ?? merchant?.website ?? null}
           transparent={physical ? { pay: payTransparentAction.bind(null, link.id), resume: resumePixAction.bind(null, link.id) } : undefined}
           bumps={bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents, photo: b.photo }))}

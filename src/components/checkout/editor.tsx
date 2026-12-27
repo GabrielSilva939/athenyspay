@@ -8,6 +8,7 @@ import { CopyButton } from '@/components/client-ui';
 import { RowsView } from './blocks';
 import { CheckoutForm, type CheckoutProps, type CheckoutTestimonial } from './checkout-form';
 import { ImageField, type UploadImage } from './image-field';
+import { StoreBrand } from './store-brand';
 
 type Values = {
   headline: string;
@@ -244,10 +245,7 @@ export function CheckoutEditor({
           >
             {v.timerMinutes > 0 ? <div className="ck-timer"><span>{v.timerText || 'Oferta por tempo limitado'}</span><b>{String(v.timerMinutes).padStart(2, '0')}:00</b></div> : null}
             <div className="ck-top">
-              <div className="ck-brand">
-                <div className="ck-logo" style={{ background: brand.logo ? 'transparent' : accent }}>{brand.logo ? <img src={brand.logo} alt="" /> : brand.name.slice(0, 1).toUpperCase()}</div>
-                <strong>{brand.name}</strong>
-              </div>
+              <StoreBrand name={brand.name} logo={brand.logo} accent={accent} />
               <span className="ck-secure">🔒 Ambiente seguro</span>
             </div>
             {safeUrl(v.bannerUrl) ? <img className="ck-banner" src={safeUrl(v.bannerUrl)} alt="" /> : null}

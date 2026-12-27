@@ -12,7 +12,7 @@ const SETTLED_AT = 6;
 /** Quanto o aviso de aprovado espera pelo mapa, se ele ainda não ficou pronto. */
 const PATIENCE_MS = 1800;
 
-type Input = Omit<MapInput, 'photo'> & { photo: string | null };
+type Input = Omit<MapInput, 'photo' | 'logo'> & { photo: string | null; logo: string | null };
 export type ArrivalHandle = {
   /** Monta o mapa enquanto o Pix ainda está na tela. */
   prepare: (input: Input) => void;
@@ -22,7 +22,8 @@ export type ArrivalHandle = {
 
 async function build(input: Input): Promise<MapFilm | null> {
   const [map, tools] = await Promise.all([import('./film/map'), import('./film/tools')]);
-  const film = await map.createMapFilm({ ...input, photo: await tools.squarePhoto(input.photo, 384) });
+  const [photo, logo] = await Promise.all([tools.squarePhoto(input.photo, 384), tools.readLogo(input.logo)]);
+  const film = await map.createMapFilm({ ...input, photo, logo });
   if (!film) return null;
   film.resize(window.innerWidth, window.innerHeight);
   await film.warm();

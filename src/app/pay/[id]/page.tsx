@@ -12,6 +12,7 @@ import { orderLoginAction } from '@/app/aluno/actions';
 import { CopyButton, StatusPoller, SubmitButton } from '@/components/client-ui';
 import { emailProviderStatus } from '@/lib/email';
 import { PixCountdown } from '@/components/checkout/pix-countdown';
+import { StoreBrand } from '@/components/checkout/store-brand';
 import { PixelScripts, loadPixels } from '@/components/pixels';
 import { formatBRL, formatDateTime } from '@/lib/util';
 import type { MerchantRow } from '@/lib/types';
@@ -51,12 +52,7 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   return (
     <div className={`ck${theme?.mode === 'light' ? ' ck-light' : ''}`} style={(theme ? themeVars(theme) : { '--ck-accent': accent, '--orange': accent }) as CSSProperties}>
       <header className="ck-top">
-        <div className="ck-brand">
-          <div className="ck-logo" style={{ background: merchant?.brand_logo_url ? 'transparent' : accent }}>
-            {merchant?.brand_logo_url ? <img src={merchant.brand_logo_url} alt="" /> : brandName.slice(0, 1).toUpperCase()}
-          </div>
-          <strong>{brandName}</strong>
-        </div>
+        <StoreBrand name={brandName} logo={merchant?.brand_logo_url ?? null} accent={accent} />
         <span className="ck-secure">Pedido #{orderNo}</span>
       </header>
 

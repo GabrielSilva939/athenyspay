@@ -182,7 +182,7 @@ export async function saveBrandingAction(fd: FormData) {
   const path = '/dashboard/configuracoes';
   try {
     const { merchant } = await requirePermission('settings.manage');
-    await updateBranding(merchant.id, str(fd, 'brand_color') || '#ff7a00', str(fd, 'brand_logo_url'));
+    await updateBranding(merchant.id, str(fd, 'brand_color') || '#ff7a00', str(fd, 'imageData') || (fd.get('removeImage') ? null : undefined));
   } catch (err) {
     fail(path, err);
   }

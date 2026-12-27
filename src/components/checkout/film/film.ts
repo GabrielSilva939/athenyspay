@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, easeIn, noiseTexture, path, ramp, squarePhoto } from './tools';
+import { clamp, easeIn, noiseTexture, path, ramp, readLogo, squarePhoto } from './tools';
 import { buildParcel, buildTruck, forgetWhite, type Label } from './truck';
 import { HAZE, SUN, buildMountains, buildParticles, buildPosts, buildRoad, buildSky, forgetGlow, type Reflection } from './world';
 
@@ -13,7 +13,7 @@ import { HAZE, SUN, buildMountains, buildParticles, buildPosts, buildRoad, build
 const HOLD_AT = 2.75;
 const FILM_END = 5.7;
 
-export type FilmInput = Label & { photo: string | null; initial: string };
+export type FilmInput = Omit<Label, 'logo'> & { logo: string | null; photo: string | null; initial: string };
 export type Film = {
   canvas: HTMLCanvasElement;
   resize: (w: number, h: number) => void;
@@ -60,7 +60,8 @@ export async function createFilm(input: FilmInput): Promise<Film | null> {
   } catch {
     return null;
   }
-  const photo = await squarePhoto(input.photo);
+  const [photo, logo] = await Promise.all([squarePhoto(input.photo), readLogo(input.logo)]);
+  const label = { ...input, logo };
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
@@ -79,8 +80,8 @@ export async function createFilm(input: FilmInput): Promise<Film | null> {
   const sky = buildSky(noise);
   const mountains = buildMountains();
   const posts = buildPosts();
-  const { truck, body, doors, wheels, tails, red, lamps, beams } = buildTruck(input);
-  const { parcel, flaps, tape, ends, product, photoSize } = buildParcel(input, photo, input.initial);
+  const { truck, body, doors, wheels, tails, red, lamps, beams } = buildTruck(label);
+  const { parcel, flaps, tape, ends, product, photoSize } = buildParcel(label, photo, input.initial);
   body.add(parcel);
   mirrored.add(sky, mountains, posts, truck);
   scene.add(mirrored);

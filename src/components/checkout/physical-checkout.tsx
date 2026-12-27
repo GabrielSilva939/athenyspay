@@ -69,9 +69,10 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
   const stockLeft = picked ? Math.min(offer.stock ?? Infinity, offer.variants.find((v) => v.label === variant)?.stock ?? Infinity) : Infinity;
   const cover = choice.map((c, i) => offer.options[i].values.find((v) => v.label === c)?.photo).find(Boolean) ?? null;
   const locked = phase !== 'form';
-  // Primeiro a foto da cor escolhida; as fotos de outras cores não entram no resumo.
-  const others = new Set(offer.options.flatMap((o, i) => o.values.filter((v) => v.label !== choice[i] && v.photo).map((v) => v.photo)));
+  // Primeiro a foto da cor escolhida e as do produto; por último as das outras cores, com o nome delas.
+  const others = new Map(offer.options.flatMap((o, i) => o.values.flatMap((v) => (v.label !== choice[i] && v.photo && v.photo !== cover ? [[v.photo, `${o.name} ${v.label}`] as const] : []))));
   const photos = cover ? [cover, ...offer.photos.filter((p) => p !== cover && !others.has(p))] : offer.photos;
+  const gallery = [...photos.map((src) => ({ src, other: null })), ...(cover ? [...others].map(([src, other]) => ({ src, other })) : [])];
   const thumb = photos[0] ?? null;
   const place = f.city.trim() || 'sua casa';
   const transparent = props.transparent;
@@ -110,6 +111,7 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
     const css = getComputedStyle(form.current!);
     const input = {
       brand: props.brandName ?? '',
+      logo: props.brandLogo ?? null,
       accent: css.getPropertyValue('--ck-accent').trim(),
       onAccent: css.getPropertyValue('--ck-on').trim() || '#0a0a0b',
       to: f.name.trim().split(/\s+/)[0],
@@ -130,6 +132,7 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
     const css = getComputedStyle(form.current!);
     const input = {
       brand: props.brandName ?? '',
+      logo: props.brandLogo ?? null,
       accent: css.getPropertyValue('--ck-accent').trim(),
       onAccent: css.getPropertyValue('--ck-on').trim() || '#0a0a0b',
       from: route.from,
@@ -425,14 +428,13 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
 
         <aside className="px-side" aria-labelledby="px-order">
           <section className="px-order" ref={order}>
-            <div className="px-poster">
-              <Gallery photos={photos} title={props.title} />
+            <Gallery photos={gallery} title={props.title} chosen={choice.filter(Boolean).join(' · ')}>
               <h2 id="px-order">Resumo do seu pedido</h2>
               <div className="px-caption">
                 <div><h1>{props.title}</h1><p>{[...choice.filter(Boolean), `${units} ${units === 1 ? 'unidade' : 'unidades'}`].join(' · ')}</p></div>
                 <b>{brl(products)}</b>
               </div>
-            </div>
+            </Gallery>
             {soldOut ? <p className="px-err">{variant && !isOfferSoldOut(offer) ? `${variant} está esgotado. Volte à loja e escolha outra opção.` : 'Produto esgotado.'}</p> : stockLeft > 0 && stockLeft <= 10 ? <p className="px-left">{stockLeft === 1 ? 'Última unidade' : `Restam ${stockLeft} unidades`}</p> : null}
             {mustPick ? (
               <div className="px-options">

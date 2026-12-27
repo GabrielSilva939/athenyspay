@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CAPITALS, NEIGHBORS, STATES, findRoute, project, roads, type Point } from './route';
 import type { City } from '@/lib/physical';
-import { clamp, drawn, fitText, ramp } from './tools';
+import { brandBand, clamp, drawn, fitText, ramp } from './tools';
 import { buildTruck, forgetWhite, type Label } from './truck';
 import { forgetGlow } from './world';
 
@@ -314,12 +314,7 @@ export async function createMapFilm(input: MapInput): Promise<MapFilm | null> {
   const roof = drawn(1024, 464, (g) => {
     g.fillStyle = '#4a4850';
     g.fillRect(0, 0, 1024, 464);
-    g.fillStyle = input.accent;
-    g.fillRect(0, 110, 1024, 244);
-    g.fillStyle = input.onAccent;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    fitText(g, input.brand, 512, 238, 880, 150);
+    brandBand(g, input, 0, input.logo ? 70 : 110, 1024, input.logo ? 324 : 244, 0.86);
   });
   const top = new THREE.Mesh(new THREE.PlaneGeometry(5.3, 2.44).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), new THREE.MeshLambertMaterial({ map: roof }));
   top.position.set(0, 3.56, -2.65);

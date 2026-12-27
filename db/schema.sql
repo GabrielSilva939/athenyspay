@@ -630,6 +630,16 @@ CREATE TABLE IF NOT EXISTS checkout_images (
 );
 CREATE INDEX IF NOT EXISTS idx_checkout_images_link ON checkout_images(link_id);
 
+-- Logo enviado pela loja. O endereço dele fica em merchants.brand_logo_url.
+CREATE TABLE IF NOT EXISTS brand_logos (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  mime TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_brand_logos_merchant ON brand_logos(merchant_id);
+
 -- Foto do link de pagamento. Sem ela, o checkout usa a imagem do produto, quando houver.
 CREATE TABLE IF NOT EXISTS link_photos (
   link_id TEXT PRIMARY KEY REFERENCES payment_links(id),

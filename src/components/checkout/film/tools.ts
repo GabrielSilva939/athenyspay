@@ -134,3 +134,69 @@ float other(vec2 p){ return texture2D(tNoise, p / 8.).b; }
 float grit(vec2 p){ return texture2D(tNoise, p / 128.).g; }
 float fbm(vec2 p){ return texture2D(tNoise, p / 8.).a; }
 `;
+
+export type Logo = { image: HTMLCanvasElement; paper: string };
+
+/**
+ * Logo da loja sem as sobras em volta, com a cor de fundo em que ele fica legível: a do próprio arquivo,
+ * quando ele não é transparente; senão clara para logo escuro e escura para logo claro.
+ */
+export async function readLogo(url: string | null): Promise<Logo | null> {
+  if (!url) return null;
+  try {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight));
+    const [w, h] = [Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k))];
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(img, 0, 0, w, h);
+    const px = g.getImageData(0, 0, w, h).data;
+    if (px[3] > 250) return { image: c, paper: `rgb(${px[0]} ${px[1]} ${px[2]})` };
+    let [left, right, top, bottom, light, count] = [w, 0, h, 0, 0, 0];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (px[i + 3] < 40) continue;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+        light += px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11;
+        count++;
+      }
+    }
+    if (!count) return null;
+    const image = document.createElement('canvas');
+    image.width = right - left + 1;
+    image.height = bottom - top + 1;
+    image.getContext('2d')!.drawImage(c, -left, -top);
+    return { image, paper: light / count > 150 ? '#26262c' : '#f6efe3' };
+  } catch {
+    return null;
+  }
+}
+
+/** Faixa com a marca da loja: o logo ou, sem ele, o nome sobre a cor da loja. */
+export function brandBand(g: CanvasRenderingContext2D, label: { brand: string; accent: string; onAccent: string; logo?: Logo | null }, x: number, y: number, w: number, h: number, room: number) {
+  g.fillStyle = label.logo?.paper ?? label.accent;
+  g.fillRect(x, y, w, h);
+  if (!label.logo) {
+    g.fillStyle = label.onAccent;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    fitText(g, label.brand, x + w / 2, y + h * 0.52, w * room, h * 0.62);
+    return;
+  }
+  g.fillStyle = label.accent;
+  g.fillRect(x, y, w, h * 0.06);
+  g.fillRect(x, y + h * 0.94, w, h * 0.06);
+  const { image } = label.logo;
+  const k = Math.min((w * room) / image.width, (h * 0.66) / image.height);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(image, x + (w - image.width * k) / 2, y + (h - image.height * k) / 2, image.width * k, image.height * k);
+}

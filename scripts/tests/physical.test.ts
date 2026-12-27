@@ -168,3 +168,24 @@ test('a escolha feita na loja chega pelo endereço do checkout', () => {
   assert.equal(choiceFromLink(options, { qtd: '999' }).quantity, 10);
   assert.deepEqual(choiceFromLink([{ name: 'Cor', values: [v('Única')] }], {}).values, ['Única']);
 });
+
+test('logo da loja: envia, troca, mantém ao mudar só a cor e volta para as iniciais', async () => {
+  const row = async () => d.users.getMerchantById(merchantId);
+  const files = async () => (await d.db.db().all('SELECT id FROM brand_logos WHERE merchant_id = ?', [merchantId])).length;
+  await d.merchants.updateBranding(merchantId, '#9c4a2b', PNG);
+  const first = (await row()).brand_logo_url;
+  assert.match(first, /^\/api\/public\/logo\/logo_[a-f0-9]{24}$/);
+  assert.equal((await d.merchants.getBrandLogo(first.split('/').pop())).mime, 'image/png');
+  await d.merchants.updateBranding(merchantId, '#112233', undefined);
+  assert.equal((await row()).brand_logo_url, first);
+  assert.equal((await row()).brand_color, '#112233');
+  await d.merchants.updateBranding(merchantId, '#112233', PNG);
+  assert.notEqual((await row()).brand_logo_url, first);
+  assert.equal(await files(), 1);
+  assert.equal(await d.merchants.getBrandLogo(first.split('/').pop()), undefined);
+  await assert.rejects(d.merchants.updateBranding(merchantId, '#112233', 'data:image/svg+xml;base64,PHN2Zy8+'));
+  await assert.rejects(d.merchants.updateBranding(merchantId, 'vermelho', null), /#RRGGBB/);
+  await d.merchants.updateBranding(merchantId, '#112233', null);
+  assert.equal((await row()).brand_logo_url, null);
+  assert.equal(await files(), 0);
+});
