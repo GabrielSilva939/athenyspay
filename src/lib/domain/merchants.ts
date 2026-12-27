@@ -1,6 +1,7 @@
 import { db } from '../db';
-import { AppError, isValidDocument, nowIso } from '../util';
+import { AppError, isValidDocument, newId, nowIso } from '../util';
 import { audit } from './audit';
+import { parseImage } from './images';
 import type { MerchantRow } from '../types';
 
 export interface ProfileInput {
@@ -35,16 +36,27 @@ export async function updateProfile(merchantId: string, input: ProfileInput): Pr
   await audit({ merchantId, actorType: 'merchant', action: 'merchant.profile_updated' });
 }
 
-export async function updateBranding(merchantId: string, color: string, logoUrl: string): Promise<void> {
+/** Cor e logo do checkout. `logo`: imagem nova (data URL), `null` para tirar ou `undefined` para manter o atual. */
+export async function updateBranding(merchantId: string, color: string, logo: string | null | undefined): Promise<void> {
   if (!/^#[0-9a-fA-F]{6}$/.test(color)) throw new AppError('Use uma cor no formato #RRGGBB.');
-  if (logoUrl && !/^https:\/\/[^\s]+$/.test(logoUrl)) throw new AppError('O logo precisa ser uma URL HTTPS.');
-  await db().run('UPDATE merchants SET brand_color = ?, brand_logo_url = ?, updated_at = ? WHERE id = ?', [
-    color,
-    logoUrl || null,
-    nowIso(),
-    merchantId,
-  ]);
+  const now = nowIso();
+  if (logo === undefined) {
+    await db().run('UPDATE merchants SET brand_color = ?, updated_at = ? WHERE id = ?', [color, now, merchantId]);
+  } else {
+    let id = '';
+    if (logo) {
+      const img = parseImage(logo);
+      id = newId('logo');
+      await db().run('INSERT INTO brand_logos (id, merchant_id, mime, data, created_at) VALUES (?, ?, ?, ?, ?)', [id, merchantId, img.mime, img.data, now]);
+    }
+    await db().run('UPDATE merchants SET brand_color = ?, brand_logo_url = ?, updated_at = ? WHERE id = ?', [color, id ? `/api/public/logo/${id}` : null, now, merchantId]);
+    await db().run('DELETE FROM brand_logos WHERE merchant_id = ? AND id <> ?', [merchantId, id]);
+  }
   await audit({ merchantId, actorType: 'merchant', action: 'merchant.branding_updated' });
+}
+
+export async function getBrandLogo(id: string): Promise<{ mime: string; data: string } | undefined> {
+  return db().first<{ mime: string; data: string }>('SELECT mime, data FROM brand_logos WHERE id = ?', [id]);
 }
 
 /** Envia o cadastro para análise. Exige razão social e documento. */

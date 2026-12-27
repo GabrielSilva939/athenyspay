@@ -7,7 +7,7 @@ import { prepareImage } from '../prepare-image';
  * Selecionar ou arrastar a imagem do produto. A imagem é reduzida no navegador (até 1000 px, JPEG)
  * e vai no formulário como data URL no campo oculto "imageData".
  */
-export function ImagePicker({ current, allowRemove = false, alt = 'Imagem do produto', hint = 'quadrada fica melhor', ratio, max }: {
+export function ImagePicker({ current, allowRemove = false, alt = 'Imagem do produto', hint = 'quadrada fica melhor', ratio, max, keepAlpha = false }: {
   current?: string | null;
   allowRemove?: boolean;
   alt?: string;
@@ -16,6 +16,8 @@ export function ImagePicker({ current, allowRemove = false, alt = 'Imagem do pro
   ratio?: string;
   /** Maior lado da imagem enviada, em pixels. */
   max?: number;
+  /** Guarda o fundo transparente e mostra a imagem inteira, sem cortar (logo). */
+  keepAlpha?: boolean;
 }) {
   const [preview, setPreview] = useState<string | null>(current ?? null);
   const [data, setData] = useState('');
@@ -28,7 +30,7 @@ export function ImagePicker({ current, allowRemove = false, alt = 'Imagem do pro
     setError(null);
     if (!file) return;
     try {
-      const out = await prepareImage(file, { max });
+      const out = await prepareImage(file, { max, keepAlpha });
       setData(out);
       setPreview(out);
       setRemoved(false);
@@ -42,7 +44,7 @@ export function ImagePicker({ current, allowRemove = false, alt = 'Imagem do pro
       <input type="hidden" name="imageData" value={data} />
       {removed ? <input type="hidden" name="removeImage" value="on" /> : null}
       <div
-        className={`img-drop${drag ? ' drag' : ''}${preview ? ' has' : ''}`}
+        className={`img-drop${drag ? ' drag' : ''}${preview ? ' has' : ''}${keepAlpha ? ' whole' : ''}`}
         style={ratio ? { aspectRatio: ratio } : undefined}
         role="button"
         tabIndex={0}

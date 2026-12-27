@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { UF_LIST } from '@/lib/uf';
+import { lookupCep, maskZip } from '@/lib/viacep';
 
 export interface AddressDefaults {
   zip?: string | null;
@@ -29,11 +30,6 @@ export function AddressFields({ defaults, disabled }: { defaults: AddressDefault
   const [manual, setManual] = useState(false);
   const locked = lookup === 'found' && !manual;
 
-  function formatZip(v: string) {
-    const d = v.replace(/\D/g, '').slice(0, 8);
-    return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
-  }
-
   async function search(value: string) {
     const digits = value.replace(/\D/g, '');
     if (digits.length !== 8) {
@@ -42,18 +38,18 @@ export function AddressFields({ defaults, disabled }: { defaults: AddressDefault
     }
     setLookup('searching');
     try {
-      const res = await fetch(`https://viacep.com.br/ws/${digits}/json/`, { headers: { accept: 'application/json' } });
-      const json = res.ok ? await res.json() : null;
-      if (!json || json.erro) {
+      const found = await lookupCep(digits);
+      if (!found) {
         setLookup('not_found');
         setManual(true);
         return;
       }
-      setStreet(json.logradouro ?? '');
-      setDistrict(json.bairro ?? '');
-      setCity(json.localidade ?? '');
-      setState(String(json.uf ?? '').toUpperCase());
-      setManual(false);
+      setStreet(found.street);
+      setDistrict(found.district);
+      setCity(found.city);
+      setState(found.state);
+      // CEP geral de cidade pequena vem sem rua: libera os campos para a pessoa completar.
+      setManual(!found.street);
       setLookup('found');
       document.getElementById('address-number')?.focus();
     } catch {
@@ -84,7 +80,7 @@ export function AddressFields({ defaults, disabled }: { defaults: AddressDefault
             value={zip}
             disabled={disabled}
             onChange={(e) => {
-              const v = formatZip(e.target.value);
+              const v = maskZip(e.target.value);
               setZip(v);
               void search(v);
             }}

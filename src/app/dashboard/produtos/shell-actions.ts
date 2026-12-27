@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { requirePermission } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { AppError, errorMessage, isValidEmail, parseBRL } from '@/lib/util';
+import { cleanShippingSetup, saveShippingSetup } from '@/lib/domain/physical';
 import { createProduct, setProductActive } from '@/lib/domain/products';
 import {
   CATEGORIES,
@@ -17,6 +18,7 @@ import {
   updateProductCore,
   type Delivery,
 } from '@/lib/domain/product-shell';
+import { saveCheckoutImage } from '@/lib/domain/images';
 import { createOrderBump, removeOrderBump } from '@/lib/domain/growth';
 import { assertApproved } from '@/lib/domain/users';
 
@@ -47,11 +49,6 @@ function cleanGuarantee(raw: string): number {
 }
 function cleanDelivery(raw: string): Delivery {
   return raw === 'members' || raw === 'external' || raw === 'physical' ? raw : 'email';
-}
-function cleanShipping(raw: string): number {
-  const v = raw ? parseBRL(raw) : 0;
-  if (!Number.isInteger(v) || v < 0 || v > 100_000) throw new AppError('Frete inválido (até R$ 1.000,00).', 400, 'invalid_product');
-  return v;
 }
 function cleanSupportEmail(raw: string): string | null {
   if (!raw) return null;
@@ -102,6 +99,7 @@ export async function createProductWizardAction(fd: FormData) {
     if (productId) go(`/dashboard/produtos/${productId}`, 'erro', errorMessage(err));
     go('/dashboard/produtos/novo', 'erro', errorMessage(err));
   }
+  if (str(fd, 'delivery') === 'physical') go(`/dashboard/produtos/${productId}/produto`, 'ok', 'Produto criado e checkout no ar. Agora coloque as outras fotos e, se tiver, as variações.');
   if (str(fd, 'delivery') === 'members') go(`/dashboard/produtos/${productId}/membros`, 'ok', 'Produto criado e checkout no ar. Agora é só montar as aulas.');
   go(`/dashboard/produtos/${productId}`, 'ok', 'Produto criado. O checkout já está no ar.');
 }
@@ -153,6 +151,10 @@ export async function saveDeliveryAction(fd: FormData) {
     const { merchant, user } = await requirePermission('links.manage');
     const delivery = cleanDelivery(str(fd, 'delivery'));
     const physical = delivery === 'physical';
+    const col = (name: string) => fd.getAll(name).map(String);
+    const setup = physical
+      ? cleanShippingSetup(col('freteNome').map((name, i) => ({ name, price: col('freteValor')[i], minDays: col('freteMin')[i], maxDays: col('freteMax')[i] })), str(fd, 'freteGratis'), { city: str(fd, 'origemCidade'), uf: str(fd, 'origemUf') })
+      : null;
     await updateProductCore(
       merchant.id,
       id,
@@ -161,7 +163,6 @@ export async function saveDeliveryAction(fd: FormData) {
             kind: 'physical',
             access_url: null,
             access_note: null,
-            shipping_cents: cleanShipping(str(fd, 'shipping')),
             stock: intOrNull(str(fd, 'stock'), 'Estoque', 1_000_000),
             sku: str(fd, 'sku').slice(0, 40) || null,
             weight_grams: intOrNull(str(fd, 'weight'), 'Peso', 100_000),
@@ -177,6 +178,7 @@ export async function saveDeliveryAction(fd: FormData) {
           },
       user.id,
     );
+    if (setup) await saveShippingSetup(merchant.id, id, setup, user.id);
     await saveProductSettings(
       merchant.id,
       id,
@@ -244,7 +246,9 @@ export async function addBumpAction(fd: FormData) {
   try {
     const { merchant, user } = await requirePermission('links.manage');
     assertApproved(merchant);
-    await createOrderBump(merchant.id, str(fd, 'linkId'), str(fd, 'title'), str(fd, 'description'), str(fd, 'amount'), user.id);
+    const image = str(fd, 'imageData');
+    const photo = image ? await saveCheckoutImage(merchant.id, str(fd, 'linkId'), image) : null;
+    await createOrderBump(merchant.id, str(fd, 'linkId'), str(fd, 'title'), str(fd, 'description'), str(fd, 'amount'), user.id, photo);
   } catch (err) {
     go(path, 'erro', errorMessage(err));
   }

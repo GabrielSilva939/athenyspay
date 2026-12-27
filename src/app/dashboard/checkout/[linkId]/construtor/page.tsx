@@ -3,10 +3,11 @@ import { requireMerchant } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { getCheckoutExtras, getCheckoutLayout, getCheckoutSettings } from '@/lib/domain/checkout';
 import { listOrderBumps } from '@/lib/domain/growth';
+import { loadPhysicalOffer } from '@/lib/domain/physical';
 import { getProductByLink, isSoldOut } from '@/lib/domain/products';
 import { getProductSettings } from '@/lib/domain/product-shell';
 import { getSettings } from '@/lib/domain/settings';
-import { DEFAULT_LAYOUT } from '@/lib/checkout-layout';
+import { DEFAULT_LAYOUT, checkoutTheme } from '@/lib/checkout-layout';
 import { CheckoutBuilder } from '@/components/checkout/builder';
 import { saveLayoutAction } from './actions';
 import { uploadImageAction } from '../actions';
@@ -28,9 +29,14 @@ export default async function CheckoutBuilderPage({ params }: { params: Promise<
     getCheckoutLayout(link.id),
     getSettings(),
   ]);
-  const ps = product ? await getProductSettings(product.id, product.kind) : null;
+  const [ps, physical] = await Promise.all([
+    product ? getProductSettings(product.id, product.kind) : null,
+    product?.kind === 'physical' ? loadPhysicalOffer(product, extras.image_url) : null,
+  ]);
   const backHref = product ? `/dashboard/produtos/${product.id}/checkout` : `/dashboard/checkout/${link.id}`;
-  const initial = layout ?? DEFAULT_LAYOUT;
+  // Sem página montada, produto físico começa do visual claro que o comprador já vê.
+  const brandColor = merchant.brand_color && merchant.brand_color !== '#ff7a00' ? merchant.brand_color : '#d9a84e';
+  const initial = layout ?? { ...DEFAULT_LAYOUT, theme: checkoutTheme(null, !!physical, custom?.accent_color ?? brandColor) ?? DEFAULT_LAYOUT.theme };
 
   return (
     <CheckoutBuilder
@@ -50,10 +56,10 @@ export default async function CheckoutBuilderPage({ params }: { params: Promise<
         imageUrl: extras.image_url ?? product?.image_url ?? null,
         priceCents: link.amount_cents,
         kind: product?.kind ?? null,
-        shippingCents: product?.shipping_cents ?? 0,
         soldOut: product ? isSoldOut(product) : false,
-        stockLeft: product?.kind === 'physical' ? product.stock : null,
-        bumps: bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents })),
+        physical,
+        brandName: merchant.brand_name,
+        bumps: bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents, photo: b.photo })),
         guaranteeDays: extras.guarantee_days || ps?.guarantee_days || 0,
         testimonials: extras.testimonials,
         salesCount: null,

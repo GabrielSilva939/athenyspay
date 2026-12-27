@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/auth';
 import { cleanCheckoutInput, cleanExtrasInput, saveCheckoutExtras, saveCheckoutSettings, type CheckoutInput, type ExtrasInput } from '@/lib/domain/checkout';
 import { createOrderBump, removeOrderBump } from '@/lib/domain/growth';
-import { saveCheckoutImage } from '@/lib/domain/images';
+import { cleanImageUrl, saveCheckoutImage } from '@/lib/domain/images';
 import { assertApproved } from '@/lib/domain/users';
 import { errorMessage } from '@/lib/util';
 
@@ -33,8 +33,8 @@ export async function saveCheckoutAction(linkId: string, settings: CheckoutInput
   });
 }
 
-export async function addBumpAction(linkId: string, title: string, description: string, amount: string): Promise<EditorResult> {
-  return run(linkId, (merchantId, userId) => createOrderBump(merchantId, linkId, title, description, amount, userId));
+export async function addBumpAction(linkId: string, title: string, description: string, amount: string, photo: string): Promise<EditorResult> {
+  return run(linkId, (merchantId, userId) => createOrderBump(merchantId, linkId, title, description, amount, userId, cleanImageUrl(photo, 'Foto')));
 }
 
 export async function removeBumpAction(linkId: string, bumpId: string): Promise<EditorResult> {

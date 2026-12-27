@@ -2,6 +2,8 @@ import { requireMerchant } from '@/lib/auth';
 import { saveBrandingAction } from '../actions';
 import { savePixelsAction } from '../growth-actions';
 import { listPixels, PIXEL_PROVIDERS } from '@/lib/domain/growth';
+import { StoreBrand } from '@/components/checkout/store-brand';
+import { ImagePicker } from '@/components/produto/image-picker';
 import { Flash, PageHead } from '@/components/ui';
 import { appUrl } from '@/lib/util';
 
@@ -31,10 +33,11 @@ export default async function BrandingPage({ searchParams }: { searchParams: Pro
                 <input value={merchant.brand_name} disabled />
               </label>
             </div>
-            <label>
-              URL do logotipo (HTTPS, opcional)
-              <input name="brand_logo_url" type="url" defaultValue={merchant.brand_logo_url ?? ''} placeholder="https://seusite.com.br/logo.png" />
-            </label>
+            <div className="brand-logo">
+              <span className="small muted">Logo da loja (opcional)</span>
+              <ImagePicker current={merchant.brand_logo_url} allowRemove alt="Logo da loja" hint="PNG sem fundo fica melhor" ratio="5 / 2" keepAlpha />
+              <p className="small muted">Aparece no topo do checkout e, em produto físico, no caminhão da animação. Sem logo, o checkout mostra o nome da loja.</p>
+            </div>
             <button className="btn-primary" type="submit">Salvar marca</button>
           </form>
         </div>
@@ -42,15 +45,7 @@ export default async function BrandingPage({ searchParams }: { searchParams: Pro
         <div className="card">
           <h2>Pré-visualização</h2>
           <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 18, background: 'var(--panel-2)' }}>
-            <div className="brand-head">
-              <div className="brand-mark" style={{ background: merchant.brand_color }}>
-                {merchant.brand_logo_url ? <img src={merchant.brand_logo_url} alt="" /> : merchant.brand_name.slice(0, 1).toUpperCase()}
-              </div>
-              <div>
-                <strong>{merchant.brand_name}</strong>
-                <div className="small muted">Pagamento via Pix</div>
-              </div>
-            </div>
+            <StoreBrand name={merchant.brand_name} logo={merchant.brand_logo_url} accent={merchant.brand_color} />
             <div className="amount-big" style={{ color: merchant.brand_color }}>R$ 100,00</div>
             <button className="btn-primary btn-block" style={{ background: merchant.brand_color, borderColor: merchant.brand_color }} type="button">
               Pagar com Pix

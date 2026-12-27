@@ -182,6 +182,8 @@ export function orderData(ctx: OrderContext, item: ItemInfo): Record<string, unk
       docNumber: doc || null,
     },
     address: ctx.address,
+    // Só em produto físico: o que separar e enviar.
+    ...(main && meta.quantity ? { quantity: Number(meta.quantity), variant: meta.variant ?? null, shipping_method: meta.shipping_method ?? null } : {}),
     shipping: ctx.address && main ? { amount: reais(Number(meta.shipping_cents) || 0) } : null,
     affiliate: '',
     offer: item.offer,

@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useRef, useState, useTransition, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { safeUrl, themeVars, type Layout } from '@/lib/checkout-layout';
+import { checkoutTheme, safeUrl, themeVars, type Layout } from '@/lib/checkout-layout';
 import { CopyButton } from '@/components/client-ui';
 import { RowsView } from './blocks';
 import { CheckoutForm, type CheckoutProps, type CheckoutTestimonial } from './checkout-form';
 import { ImageField, type UploadImage } from './image-field';
+import { StoreBrand } from './store-brand';
 
 type Values = {
   headline: string;
@@ -54,7 +55,7 @@ export function CheckoutEditor({
   initial: Values;
   preview: PreviewBase;
   save: (settings: Settings, extras: Extras) => Promise<Result>;
-  addBump: (title: string, description: string, amount: string) => Promise<Result>;
+  addBump: (title: string, description: string, amount: string, photo: string) => Promise<Result>;
   removeBump: (id: string) => Promise<Result>;
   upload: UploadImage;
 }) {
@@ -104,6 +105,9 @@ export function CheckoutEditor({
 
   const validColor = /^#[0-9a-fA-F]{6}$/.test(v.accentColor);
   const accent = validColor ? v.accentColor : brand.color;
+  const theme = checkoutTheme(layout, !!preview.physical, accent);
+  const linkPhoto = safeUrl(v.imageUrl);
+  const physical = preview.physical && linkPhoto ? { ...preview.physical, photos: [linkPhoto, ...preview.physical.photos.filter((p) => p !== linkPhoto)] } : preview.physical;
   const testimonials = v.testimonials.filter((t) => t.name.trim() && t.text.trim());
   const required = [v.requirePhone ? 'celular' : '', v.requireDocument ? 'CPF' : ''].filter(Boolean);
   const images = [v.imageUrl ? 'Com foto' : preview.imageUrl ? 'Foto do produto' : 'Sem foto', v.bannerUrl ? 'com banner' : 'sem banner'].join(' · ');
@@ -230,21 +234,18 @@ export function CheckoutEditor({
           </Section>
 
           <Section title="Order bump" hint={preview.bumps.length ? `${preview.bumps.length} ${preview.bumps.length === 1 ? 'oferta' : 'ofertas'}` : 'Nenhuma oferta extra'} {...section('bump')}>
-            <Bumps bumps={preview.bumps} canEdit={canEdit} add={addBump} remove={removeBump} onDone={() => router.refresh()} />
+            <Bumps bumps={preview.bumps} canEdit={canEdit} add={addBump} remove={removeBump} upload={upload} onDone={() => router.refresh()} />
           </Section>
         </div>
 
         <Preview device={device} setDevice={setDevice} linkId={link.id}>
           <div
-            className={`bd-canvas ck${layout?.theme.mode === 'light' ? ' ck-light' : ''}${device === 'mobile' ? ' ck-m' : ''}`}
-            style={(layout ? themeVars(layout.theme) : { '--ck-accent': accent, '--orange': accent }) as CSSProperties}
+            className={`bd-canvas ck${theme?.mode === 'light' ? ' ck-light' : ''}${device === 'mobile' ? ' ck-m' : ''}`}
+            style={(theme ? themeVars(theme) : { '--ck-accent': accent, '--orange': accent }) as CSSProperties}
           >
             {v.timerMinutes > 0 ? <div className="ck-timer"><span>{v.timerText || 'Oferta por tempo limitado'}</span><b>{String(v.timerMinutes).padStart(2, '0')}:00</b></div> : null}
             <div className="ck-top">
-              <div className="ck-brand">
-                <div className="ck-logo" style={{ background: brand.logo ? 'transparent' : accent }}>{brand.logo ? <img src={brand.logo} alt="" /> : brand.name.slice(0, 1).toUpperCase()}</div>
-                <strong>{brand.name}</strong>
-              </div>
+              <StoreBrand name={brand.name} logo={brand.logo} accent={accent} />
               <span className="ck-secure">🔒 Ambiente seguro</span>
             </div>
             {safeUrl(v.bannerUrl) ? <img className="ck-banner" src={safeUrl(v.bannerUrl)} alt="" /> : null}
@@ -252,6 +253,7 @@ export function CheckoutEditor({
             <CheckoutForm
               {...preview}
               imageUrl={safeUrl(v.imageUrl) || preview.imageUrl}
+              physical={physical}
               accent={accent}
               title={v.headline.trim() || link.name}
               message={v.message.trim() || null}
@@ -332,14 +334,15 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint: strin
   );
 }
 
-function Bumps({ bumps, canEdit, add, remove, onDone }: {
+function Bumps({ bumps, canEdit, add, remove, upload, onDone }: {
   bumps: CheckoutProps['bumps'];
   canEdit: boolean;
-  add: (title: string, description: string, amount: string) => Promise<Result>;
+  add: (title: string, description: string, amount: string, photo: string) => Promise<Result>;
   remove: (id: string) => Promise<Result>;
+  upload: UploadImage;
   onDone: () => void;
 }) {
-  const [form, setForm] = useState<{ title: string; amount: string; description: string } | null>(null);
+  const [form, setForm] = useState<{ title: string; amount: string; description: string; photo: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const run = (task: () => Promise<Result>, after?: () => void) => {
@@ -365,13 +368,14 @@ function Bumps({ bumps, canEdit, add, remove, onDone }: {
           <label>Título<input autoFocus maxLength={80} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Garantia estendida" /></label>
           <label>Valor adicional (R$)<input inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="19,90" /></label>
           <label>Descrição (opcional)<input maxLength={240} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
+          <ImageField label="Foto (opcional)" hint="Aparece ao lado da oferta." value={form.photo} onChange={(photo) => setForm((f) => (f ? { ...f, photo } : f))} upload={upload} />
           <div className="row">
-            <button type="button" className="btn-primary" disabled={busy || !form.title.trim() || !form.amount.trim()} onClick={() => run(() => add(form.title, form.description, form.amount), () => setForm(null))}>{busy ? 'Adicionando…' : 'Adicionar oferta'}</button>
+            <button type="button" className="btn-primary" disabled={busy || !form.title.trim() || !form.amount.trim()} onClick={() => run(() => add(form.title, form.description, form.amount, form.photo), () => setForm(null))}>{busy ? 'Adicionando…' : 'Adicionar oferta'}</button>
             <button type="button" className="btn" onClick={() => { setForm(null); setError(null); }}>Cancelar</button>
           </div>
         </div>
       ) : (
-        <button type="button" className="btn" disabled={!canEdit} onClick={() => setForm({ title: '', amount: '', description: '' })}>+ Adicionar oferta</button>
+        <button type="button" className="btn" disabled={!canEdit} onClick={() => setForm({ title: '', amount: '', description: '', photo: '' })}>+ Adicionar oferta</button>
       )}
       {error ? <p className="ed-status err" role="alert">{error}</p> : null}
     </>

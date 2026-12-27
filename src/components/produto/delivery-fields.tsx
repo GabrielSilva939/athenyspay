@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-
+import type { ShippingSetup } from '@/lib/physical';
+import { ShippingMethods } from './shipping-methods';
 import type { Delivery } from '@/lib/domain/product-shell';
 
 /** Canais de entrega, na ordem em que aparecem no cadastro e na página Entrega. */
@@ -28,7 +29,7 @@ export function DeliveryFields(props: {
   delivery: Delivery;
   accessUrl: string;
   accessNote: string;
-  shipping: string;
+  shipping: ShippingSetup;
   stock: string;
   sku: string;
   weight: string;
@@ -47,15 +48,13 @@ export function DeliveryFields(props: {
       </div>
       {d === 'physical' ? (
         <div style={{ marginTop: 16 }}>
-          <div className="form-row">
-            <label>Frete fixo (R$, vazio = grátis)<input name="shipping" inputMode="decimal" defaultValue={props.shipping} placeholder="19,90" /></label>
-            <label>Estoque (vazio = ilimitado)<input name="stock" inputMode="numeric" defaultValue={props.stock} placeholder="100" /></label>
-          </div>
-          <div className="form-row">
+          <ShippingMethods initial={props.shipping} />
+          <div className="form-row sf-extra">
+            <label>Estoque total (vazio = ilimitado)<input name="stock" inputMode="numeric" defaultValue={props.stock} placeholder="100" /></label>
             <label>SKU (opcional)<input name="sku" maxLength={40} defaultValue={props.sku} /></label>
             <label>Peso em gramas (opcional)<input name="weight" inputMode="numeric" defaultValue={props.weight} /></label>
           </div>
-          <p className="small muted">O checkout pede o endereço de entrega e soma o frete. Os pedidos pagos aparecem em Produtos → Pedidos para enviar.</p>
+          <p className="small muted">O estoque por cor ou tamanho fica em Variações, no menu do produto. Os pedidos pagos aparecem em Produtos → Pedidos para enviar.</p>
         </div>
       ) : d === 'members' ? (
         <div style={{ marginTop: 16 }}><DeliveryNote delivery={d} /></div>

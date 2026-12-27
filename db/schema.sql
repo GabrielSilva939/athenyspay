@@ -630,6 +630,16 @@ CREATE TABLE IF NOT EXISTS checkout_images (
 );
 CREATE INDEX IF NOT EXISTS idx_checkout_images_link ON checkout_images(link_id);
 
+-- Logo enviado pela loja. O endereço dele fica em merchants.brand_logo_url.
+CREATE TABLE IF NOT EXISTS brand_logos (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  mime TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_brand_logos_merchant ON brand_logos(merchant_id);
+
 -- Foto do link de pagamento. Sem ela, o checkout usa a imagem do produto, quando houver.
 CREATE TABLE IF NOT EXISTS link_photos (
   link_id TEXT PRIMARY KEY REFERENCES payment_links(id),
@@ -765,3 +775,58 @@ CREATE TABLE IF NOT EXISTS email_claims (
   until TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_outbox_payment ON email_outbox(payment_id);
+
+-- Produto físico: fotos em ordem (a primeira é a capa). Foto antiga do produto entra só com o endereço, sem dados.
+CREATE TABLE IF NOT EXISTS product_photos (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL REFERENCES products(id),
+  url TEXT NOT NULL,
+  mime TEXT,
+  data TEXT,
+  position INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_product_photos_product ON product_photos(product_id, position);
+
+-- Opções do produto (Cor, Tamanho), em JSON validado. As combinações e o estoque ficam em product_variants.
+CREATE TABLE IF NOT EXISTS product_options (
+  product_id TEXT PRIMARY KEY REFERENCES products(id),
+  options TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS product_variants (
+  product_id TEXT NOT NULL REFERENCES products(id),
+  label TEXT NOT NULL,
+  stock INTEGER,
+  PRIMARY KEY (product_id, label)
+);
+
+-- Opções de frete do produto. Sem linha aqui, vale o frete fixo de products.shipping_cents.
+-- origin_*: cidade de onde o pedido sai (vazio: a do cadastro da loja).
+CREATE TABLE IF NOT EXISTS product_shipping (
+  product_id TEXT PRIMARY KEY REFERENCES products(id),
+  methods TEXT NOT NULL,
+  free_from_cents INTEGER,
+  origin_city TEXT,
+  origin_state TEXT,
+  updated_at TEXT NOT NULL
+);
+
+-- O que foi comprado em cada pedido físico: quantidade, variação e frete escolhidos.
+CREATE TABLE IF NOT EXISTS order_items (
+  payment_id TEXT PRIMARY KEY REFERENCES payments(id),
+  product_id TEXT NOT NULL REFERENCES products(id),
+  quantity INTEGER NOT NULL,
+  variant TEXT,
+  unit_cents INTEGER NOT NULL,
+  shipping_method TEXT,
+  shipping_deadline TEXT,
+  shipping_cents INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bump_photos (
+  bump_id TEXT PRIMARY KEY REFERENCES order_bumps(id),
+  url TEXT NOT NULL
+);

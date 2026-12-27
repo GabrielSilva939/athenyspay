@@ -26,7 +26,7 @@ export default async function LinksPage({ params }: { params: Promise<{ id: stri
                 <tr key={o.id}>
                   <td>{offerLabel(o)} {o.active ? null : <span className="badge">Pausada</span>}</td>
                   <td><Money cents={o.amount_cents} /></td>
-                  <td>{o.paid_count}</td>
+                  <td data-label="Vendas">{o.paid_count}</td>
                   <td><div className="row"><code className="small mono">{url.replace(/^https?:\/\//, '')}</code><CopyButton text={url} label="Copiar" /></div></td>
                 </tr>
               );

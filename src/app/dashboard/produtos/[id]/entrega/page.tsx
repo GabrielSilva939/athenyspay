@@ -1,5 +1,6 @@
 import { DeliveryFields } from '@/components/produto/delivery-fields';
 import { Flash } from '@/components/ui';
+import { getShippingSetup } from '@/lib/domain/physical';
 import { saveDeliveryAction } from '../../shell-actions';
 import { loadProduct } from '../load';
 
@@ -10,6 +11,7 @@ export default async function DeliveryPage({ params, searchParams }: { params: P
   const { id } = await params;
   const sp = await searchParams;
   const { product, settings: s, base, user } = await loadProduct(id);
+  const shipping = await getShippingSetup(product);
   const wa = s.support_whatsapp?.replace(/^55/, '') ?? '';
   return (
     <>
@@ -26,7 +28,7 @@ export default async function DeliveryPage({ params, searchParams }: { params: P
             delivery={s.delivery}
             accessUrl={product.access_url ?? ''}
             accessNote={product.access_note ?? ''}
-            shipping={product.shipping_cents ? (product.shipping_cents / 100).toFixed(2).replace('.', ',') : ''}
+            shipping={shipping}
             stock={product.stock === null ? '' : String(product.stock)}
             sku={product.sku ?? ''}
             weight={product.weight_grams === null ? '' : String(product.weight_grams)}

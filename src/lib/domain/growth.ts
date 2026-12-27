@@ -120,6 +120,8 @@ export interface OrderBumpRow {
   amount_cents: number;
   active: number;
   created_at: string;
+  /** Foto da oferta, quando houver. */
+  photo?: string | null;
 }
 
 export async function createOrderBump(
@@ -129,6 +131,7 @@ export async function createOrderBump(
   description: string,
   amountRaw: string,
   actorId: string,
+  photo: string | null = null,
 ): Promise<void> {
   const link = await db().first<{ id: string }>('SELECT id FROM payment_links WHERE id = ? AND merchant_id = ?', [linkId, merchantId]);
   if (!link) throw new AppError('Link não encontrado.', 404, 'not_found');
@@ -141,11 +144,16 @@ export async function createOrderBump(
     'INSERT INTO order_bumps (id, link_id, title, description, amount_cents, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)',
     [id, linkId, cleanTitle, description.trim().slice(0, 240) || null, amount, nowIso()],
   );
+  if (photo) await db().run('INSERT INTO bump_photos (bump_id, url) VALUES (?, ?)', [id, photo]);
   await audit({ merchantId, actorType: 'merchant', actorId, action: 'order_bump.created', target: id, details: { linkId } });
 }
 
 export async function listOrderBumps(linkId: string): Promise<OrderBumpRow[]> {
-  return db().all<OrderBumpRow>('SELECT * FROM order_bumps WHERE link_id = ? AND active = 1 ORDER BY created_at', [linkId]);
+  return db().all<OrderBumpRow>(
+    `SELECT b.*, f.url AS photo FROM order_bumps b LEFT JOIN bump_photos f ON f.bump_id = b.id
+      WHERE b.link_id = ? AND b.active = 1 ORDER BY b.created_at`,
+    [linkId],
+  );
 }
 
 export async function getOrderBump(linkId: string, bumpId: string): Promise<OrderBumpRow | undefined> {

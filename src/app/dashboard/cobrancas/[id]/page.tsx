@@ -4,6 +4,8 @@ import QRCode from 'qrcode';
 import { requireMerchant } from '@/lib/auth';
 import { getPaymentForMerchant } from '@/lib/domain/payments';
 import { getPaymentTimeline } from '@/lib/domain/timeline';
+import { getOrderItem } from '@/lib/domain/physical';
+import { getShipping } from '@/lib/domain/products';
 import { deliveryState } from '@/lib/domain/delivery';
 import { simulationEnabled } from '@/lib/domain/settings';
 import { CopyButton, StatusPoller } from '@/components/client-ui';
@@ -30,10 +32,12 @@ export default async function PaymentDetail({
   if (!p) notFound();
 
   const payment = p as PaymentRow;
-  const [qr, timeline, delivery] = await Promise.all([
+  const [qr, timeline, delivery, item, address] = await Promise.all([
     payment.status === 'pending' ? QRCode.toString(payment.pix_code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null,
     getPaymentTimeline(merchant.id, payment.id),
     deliveryState(merchant.id, payment),
+    getOrderItem(payment.id),
+    getShipping(payment.id),
   ]);
   const canSimulate = payment.status === 'pending' && simulationEnabled();
 
@@ -42,6 +46,9 @@ export default async function PaymentDetail({
     ['Taxa', <Money key="t" cents={payment.fee_cents} />],
     [status === 'paid' ? 'Você recebeu' : 'Líquido', <Money key="l" cents={payment.amount_cents - payment.fee_cents} />],
     ['Descrição', payment.description ?? '—'],
+    ...(item?.variant ? [['Variação', item.variant] as [string, string]] : []),
+    ...(item ? [['Quantidade', String(item.quantity)], ['Frete', [item.shipping_method, item.shipping_deadline, item.shipping_cents ? formatBRL(item.shipping_cents) : 'grátis'].filter(Boolean).join(', ')]] as [string, string][] : []),
+    ...(address ? [['Entregar em', `${address.street}, ${address.number}${address.complement ? ` (${address.complement})` : ''}, ${address.district}, ${address.city}/${address.state}, CEP ${address.zip.replace(/^(\d{5})/, '$1-')}`] as [string, string]] : []),
     ['E-mail', payment.customer_email ?? '—'],
     ['CPF ou CNPJ', maskDocument(payment.customer_document)],
     ['Criada em', formatDateTime(payment.created_at)],

@@ -66,6 +66,12 @@ export const LIGHT_THEME: Theme = {
 
 export const DEFAULT_LAYOUT: Layout = { version: 1, rows: [{ id: 'checkout', kind: 'checkout' }], theme: DARK_THEME };
 
+/** Tema do checkout: o que a loja montou ou, em produto físico, o claro com a cor de destaque da loja. */
+export function checkoutTheme(layout: Layout | null, physical: boolean, accent: string): Theme | null {
+  if (layout) return layout.theme;
+  return physical ? { ...LIGHT_THEME, accent } : null;
+}
+
 export const BLOCK_LABELS: Record<BlockType, string> = {
   text: 'Texto',
   image: 'Imagem',
@@ -278,8 +284,19 @@ export function themeVars(t: Theme): Record<string, string> {
     '--text': t.text,
     '--muted': t.muted,
     '--border': t.border,
+    // Texto sobre a cor de destaque e a cor de destaque usada como texto, sempre legíveis.
+    '--ck-on': luminance(t.accent) > 0.32 ? '#0a0a0b' : '#ffffff',
+    '--ck-ink': t.mode === 'light' && luminance(t.accent) > 0.16 ? mix(t.accent, '#000000', luminance(t.accent) > 0.32 ? 0.45 : 0.25) : t.accent,
     colorScheme: t.mode,
   };
+}
+
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 function mix(a: string, b: string, w: number): string {

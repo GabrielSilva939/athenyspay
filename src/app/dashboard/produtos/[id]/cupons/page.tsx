@@ -27,7 +27,7 @@ export default async function ProductCouponsPage({ params }: { params: Promise<{
                 <tr key={c.id}>
                   <td className="mono">{c.code}</td>
                   <td>{c.percent_off !== null ? `${c.percent_off}%` : `R$ ${((c.amount_off_cents ?? 0) / 100).toFixed(2).replace('.', ',')}`}</td>
-                  <td>{c.uses}{c.max_uses !== null ? ` / ${c.max_uses}` : ''}</td>
+                  <td data-label="Usos">{c.uses}{c.max_uses !== null ? ` / ${c.max_uses}` : ''}</td>
                   <td>{c.expires_at ? formatDateTime(c.expires_at) : 'Sem validade'}</td>
                   <td>{c.active ? <span className="badge badge-success">Ativo</span> : <span className="badge">Inativo</span>}</td>
                 </tr>

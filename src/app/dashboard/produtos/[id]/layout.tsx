@@ -44,7 +44,7 @@ export default async function ProductShellLayout({ children, params }: { childre
         </div>
       </header>
       <div className="pd-body">
-        <ProductNav base={base} offers={counts?.offers ?? 1} bumps={counts?.bumps ?? 0} members={settings.delivery === 'members'} />
+        <ProductNav base={base} offers={counts?.offers ?? 1} bumps={counts?.bumps ?? 0} members={settings.delivery === 'members'} physical={product.kind === 'physical'} />
         <div className="pd-main">{children}</div>
       </div>
     </div>

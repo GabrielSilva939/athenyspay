@@ -23,8 +23,9 @@ export default async function ShippingOrdersPage({ searchParams }: { searchParam
         ) : (
           orders.map((o) => (
             <div className="list-item" key={o.payment_id} style={{ alignItems: 'flex-start' }}>
-              <div style={{ minWidth: 0 }}>
-                <strong>{o.product_name}</strong> · <Money cents={o.amount_cents} />{' '}
+              {o.photo ? <img className="product-thumb" src={o.photo} alt="" loading="lazy" /> : null}
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <strong>{o.quantity && o.quantity > 1 ? `${o.quantity}x ` : ''}{o.product_name}{o.variant ? ` (${o.variant})` : ''}</strong> · <Money cents={o.amount_cents} />{' '}
                 <span className={`badge ${o.status === 'pending' ? 'badge-warn' : 'badge-success'}`}>{o.status === 'pending' ? 'A enviar' : 'Enviado'}</span>
                 <div className="small muted">
                   {o.customer_name}{o.customer_email ? ` · ${o.customer_email}` : ''}{o.phone ? ` · ${o.phone}` : ''} · pago em {formatDateTime(o.paid_at)}
@@ -32,6 +33,7 @@ export default async function ShippingOrdersPage({ searchParams }: { searchParam
                 <div className="small">
                   {o.street}, {o.number}{o.complement ? ` (${o.complement})` : ''} · {o.district} · {o.city}/{o.state} · CEP {o.zip}
                 </div>
+                {o.shipping_method ? <div className="small muted">Frete: {[o.shipping_method, o.shipping_deadline].filter(Boolean).join(', ')}</div> : null}
                 {o.tracking_code ? <div className="small mono">Rastreio: {o.tracking_code}</div> : null}
               </div>
               {o.status === 'pending' ? (
