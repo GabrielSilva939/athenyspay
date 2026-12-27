@@ -2,14 +2,16 @@ import { notFound } from 'next/navigation';
 import QRCode from 'qrcode';
 import type { CSSProperties } from 'react';
 import { db } from '@/lib/db';
-import { getCheckoutSettings } from '@/lib/domain/checkout';
+import { getCheckoutLayout, getCheckoutSettings } from '@/lib/domain/checkout';
+import { checkoutTheme, themeVars } from '@/lib/checkout-layout';
+import { getOrderItem } from '@/lib/domain/physical';
 import { getPaymentChecked } from '@/lib/domain/payments';
 import { getProductByLink, getShipping } from '@/lib/domain/products';
 import { getProductSettings } from '@/lib/domain/product-shell';
 import { orderLoginAction } from '@/app/aluno/actions';
 import { CopyButton, StatusPoller, SubmitButton } from '@/components/client-ui';
 import { emailProviderStatus } from '@/lib/email';
-import { PixCountdown } from '@/components/checkout/checkout-form';
+import { PixCountdown } from '@/components/checkout/pix-countdown';
 import { PixelScripts, loadPixels } from '@/components/pixels';
 import { formatBRL, formatDateTime } from '@/lib/util';
 import type { MerchantRow } from '@/lib/types';
@@ -27,24 +29,27 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
   const payment = await getPaymentChecked(id);
   if (!payment) notFound();
 
-  const [merchant, custom, product, shipping, pixels] = await Promise.all([
+  const [merchant, custom, product, shipping, pixels, item, layout] = await Promise.all([
     db().first<MerchantRow>('SELECT * FROM merchants WHERE id = ?', [payment.merchant_id]),
     payment.payment_link_id ? getCheckoutSettings(payment.payment_link_id) : null,
     payment.payment_link_id ? getProductByLink(payment.payment_link_id) : undefined,
     getShipping(payment.id),
     loadPixels(payment.merchant_id),
+    getOrderItem(payment.id),
+    payment.payment_link_id ? getCheckoutLayout(payment.payment_link_id) : null,
   ]);
   const ps = product ? await getProductSettings(product.id, product.kind) : null;
   const members = ps?.delivery === 'members';
   const upsell = ps?.upsell_link_id ? await db().first<{ id: string; name: string; amount_cents: number }>('SELECT id, name, amount_cents FROM payment_links WHERE id = ? AND active = 1 AND merchant_id = ?', [ps.upsell_link_id, payment.merchant_id]) : null;
   const merchantColor = merchant?.brand_color && merchant.brand_color !== '#ff7a00' ? merchant.brand_color : DEFAULT_ACCENT;
   const accent = custom?.accent_color ?? merchantColor;
+  const theme = checkoutTheme(layout, product?.kind === 'physical', accent);
   const brandName = merchant?.brand_name ?? 'Loja';
   const qr = payment.status === 'pending' ? await QRCode.toString(payment.pix_code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null;
   const orderNo = payment.id.replace(/^pay_/, '').slice(0, 8).toUpperCase();
 
   return (
-    <div className="ck" style={{ '--ck-accent': accent, '--orange': accent } as CSSProperties}>
+    <div className={`ck${theme?.mode === 'light' ? ' ck-light' : ''}`} style={(theme ? themeVars(theme) : { '--ck-accent': accent, '--orange': accent }) as CSSProperties}>
       <header className="ck-top">
         <div className="ck-brand">
           <div className="ck-logo" style={{ background: merchant?.brand_logo_url ? 'transparent' : accent }}>
@@ -122,10 +127,16 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
 
             {shipping ? (
               <div className="ck-access">
+                <ol className="ck-track">
+                  <li className="on">Pago</li>
+                  <li className={shipping.status === 'pending' ? 'now' : 'on'}>Em preparação</li>
+                  <li className={shipping.status === 'pending' ? '' : shipping.status === 'delivered' ? 'on' : 'now'}>Enviado</li>
+                </ol>
                 <strong>{shipping.status === 'pending' ? 'Seu pedido está sendo preparado' : 'Seu pedido foi enviado'}</strong>
                 <p>
                   Entrega em {shipping.street}, {shipping.number}{shipping.complement ? ` (${shipping.complement})` : ''}, {shipping.district}, {shipping.city}/{shipping.state}.
                 </p>
+                {item?.shipping_method ? <p>{[item.shipping_method, item.shipping_deadline].filter(Boolean).join(': ')}.</p> : null}
                 {shipping.tracking_code ? <p>Código de rastreio: <b className="mono">{shipping.tracking_code}</b></p> : null}
               </div>
             ) : null}

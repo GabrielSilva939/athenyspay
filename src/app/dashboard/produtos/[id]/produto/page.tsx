@@ -1,6 +1,10 @@
 import { CATEGORIES } from '@/lib/domain/product-shell';
 import { CountedTextarea, ImagePicker } from '@/components/produto/image-picker';
+import { PhotoManager } from '@/components/produto/photo-manager';
 import { Flash } from '@/components/ui';
+import { listPhotos } from '@/lib/domain/physical';
+import { PHYSICAL_LIMITS } from '@/lib/physical';
+import { addPhotoAction, orderPhotosAction, removePhotoAction } from '../physical-actions';
 import { saveProductInfoAction } from '../../shell-actions';
 import { loadProduct } from '../load';
 
@@ -11,6 +15,7 @@ export default async function ProductInfoPage({ params, searchParams }: { params
   const { id } = await params;
   const sp = await searchParams;
   const { product, settings, base } = await loadProduct(id);
+  const photos = product.kind === 'physical' ? await listPhotos(product) : null;
   return (
     <>
       <div className="small muted">Configuração</div>
@@ -40,9 +45,25 @@ export default async function ProductInfoPage({ params, searchParams }: { params
             <div className="small muted">Público: Brasil, em real. Definido ao criar o produto.</div>
           </div>
           <div className="card">
-            <h3>Imagem do produto</h3>
-            <p className="small muted">Aparece no checkout e na lista de produtos.</p>
-            <ImagePicker current={product.image_url} allowRemove />
+            {photos ? (
+              <>
+                <h3>Fotos do produto</h3>
+                <p className="small muted">O comprador passa as fotos no checkout. A capa aparece também na lista de produtos.</p>
+                <PhotoManager
+                  initial={photos}
+                  max={PHYSICAL_LIMITS.photos}
+                  add={addPhotoAction.bind(null, product.id)}
+                  remove={removePhotoAction.bind(null, product.id)}
+                  order={orderPhotosAction.bind(null, product.id)}
+                />
+              </>
+            ) : (
+              <>
+                <h3>Imagem do produto</h3>
+                <p className="small muted">Aparece no checkout e na lista de produtos.</p>
+                <ImagePicker current={product.image_url} allowRemove />
+              </>
+            )}
           </div>
         </div>
         <div className="grid grid-2">

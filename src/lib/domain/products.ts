@@ -274,20 +274,37 @@ export type ShippingOrder = ShippingRow & {
   customer_email: string | null;
   amount_cents: number;
   paid_at: string | null;
+  photo: string | null;
+  quantity: number | null;
+  variant: string | null;
+  shipping_method: string | null;
+  shipping_deadline: string | null;
 };
 
 /** Pedidos físicos pagos, mais recentes primeiro. */
 export async function listPaidShippingOrders(merchantId: string, limit = 50): Promise<ShippingOrder[]> {
-  return db().all<ShippingOrder>(
-    `SELECT s.*, pr.name AS product_name, p.customer_name, p.customer_email, p.amount_cents, p.paid_at
+  const rows = await db().all<ShippingOrder & { options: string | null }>(
+    `SELECT s.*, pr.name AS product_name, p.customer_name, p.customer_email, p.amount_cents, p.paid_at,
+            pr.image_url AS photo, i.quantity, i.variant, i.shipping_method, i.shipping_deadline, o.options
        FROM order_shipping s
        JOIN payments p ON p.id = s.payment_id
        JOIN products pr ON pr.id = s.product_id
+       LEFT JOIN order_items i ON i.payment_id = s.payment_id
+       LEFT JOIN product_options o ON o.product_id = s.product_id
       WHERE s.merchant_id = ? AND p.status = 'paid'
       ORDER BY (s.status = 'pending') DESC, p.paid_at DESC
       LIMIT ?`,
     [merchantId, limit],
   );
+  return rows.map(({ options, ...o }) => ({ ...o, photo: variantPhoto(options, o.variant) ?? o.photo }));
+}
+
+/** Foto da cor (ou modelo) comprada, para ninguém separar o item errado. */
+function variantPhoto(options: string | null, variant: string | null): string | null {
+  if (!options || !variant) return null;
+  const labels = variant.split(' / ');
+  const list = JSON.parse(options) as { values: { label: string; photo: string | null }[] }[];
+  return list.map((o, i) => o.values.find((v) => v.label === labels[i])?.photo).find(Boolean) ?? null;
 }
 
 export async function markShipped(merchantId: string, paymentId: string, trackingCode: string, actorId: string): Promise<void> {
@@ -300,10 +317,19 @@ export async function markShipped(merchantId: string, paymentId: string, trackin
   await audit({ merchantId, actorType: 'merchant', actorId, action: 'order.shipped', target: paymentId });
 }
 
-/** Chamado quando uma cobrança é paga: baixa uma unidade do estoque do produto, se ele controlar estoque. */
-export async function onProductPaymentPaid(paymentLinkId: string | null): Promise<void> {
+/** Chamado quando uma cobrança é paga: baixa do estoque as unidades compradas, no produto e na variação, se controlarem estoque. */
+export async function onProductPaymentPaid(paymentLinkId: string | null, paymentId: string): Promise<void> {
   if (!paymentLinkId) return;
-  const product = await getProductByLink(paymentLinkId);
+  const [product, item] = await Promise.all([
+    getProductByLink(paymentLinkId),
+    db().first<{ quantity: number; variant: string | null }>('SELECT quantity, variant FROM order_items WHERE payment_id = ?', [paymentId]),
+  ]);
   if (!product) return;
-  await db().run('UPDATE products SET stock = stock - 1 WHERE id = ? AND stock IS NOT NULL AND stock > 0', [product.id]);
+  const units = item?.quantity ?? 1;
+  await Promise.all([
+    db().run('UPDATE products SET stock = MAX(stock - ?, 0) WHERE id = ? AND stock IS NOT NULL', [units, product.id]),
+    item?.variant
+      ? db().run('UPDATE product_variants SET stock = MAX(stock - ?, 0) WHERE product_id = ? AND label = ? AND stock IS NOT NULL', [units, product.id, item.variant])
+      : null,
+  ]);
 }

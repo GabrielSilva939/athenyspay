@@ -1,0 +1,141 @@
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { combinations, deadlineLabel, isOfferSoldOut, maxQuantity, quoteShipping } from '../../src/lib/physical';
+
+process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'athenys-physical-')), 'physical.db');
+process.env.PIX_KEY = 'athenys@teste.com.br';
+
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const COR = [{ name: 'Cor', values: [{ label: 'Preto' }, { label: 'Branco' }] }, { name: 'Tamanho', values: [{ label: 'M' }, { label: 'G' }] }];
+let d: any;
+let ph: any;
+let merchantId = '';
+const other = 'mer_outra';
+const admin = 'usr_admin_f';
+
+async function product(input: Record<string, string> = {}) {
+  return d.products.createProduct(merchantId, { kind: 'physical', name: 'Camisa', price: '100,00', shipping: '20,00', ...input }, admin);
+}
+
+before(async () => {
+  d = {
+    db: require('../../src/lib/db'),
+    users: require('../../src/lib/domain/users'),
+    merchants: require('../../src/lib/domain/merchants'),
+    payments: require('../../src/lib/domain/payments'),
+    products: require('../../src/lib/domain/products'),
+    shell: require('../../src/lib/domain/product-shell'),
+    growth: require('../../src/lib/domain/growth'),
+    links: require('../../src/lib/domain/links'),
+    orders: require('../../src/lib/domain/webhook-orders'),
+  };
+  ph = require('../../src/lib/domain/physical');
+  await d.db.migrate();
+  const email = 'fisico@athenys.test';
+  merchantId = (await d.users.registerMerchant({ name: 'Loja Física', email, password: 'senha12345' })).merchantId;
+  await d.db.db().run(`INSERT INTO users (id, email, name, password_hash, role, created_at) VALUES ('${admin}', 'adm@f.test', 'Adm', 'x', 'admin', '2026-01-01')`);
+  await d.merchants.updateProfile(merchantId, { brandName: 'Loja Física', legalName: 'Física LTDA', document: '11222333000181', website: '', phone: '', withdrawalPixKey: email });
+  await d.merchants.submitForReview(await d.users.getMerchantById(merchantId));
+  await d.merchants.reviewMerchant(merchantId, 'approve', admin, '');
+});
+
+test('fotos: a primeira é a capa, a ordem muda e a imagem antiga é mantida', async () => {
+  const p = await product({ imageUrl: 'https://loja.exemplo.com/antiga.jpg' });
+  assert.deepEqual((await ph.listPhotos(p)).map((x: any) => x.url), ['https://loja.exemplo.com/antiga.jpg']);
+  const two = await ph.addPhoto(merchantId, p.id, PNG, admin);
+  assert.equal(two.length, 2);
+  assert.equal(two[0].url, 'https://loja.exemplo.com/antiga.jpg');
+  const swapped = await ph.orderPhotos(merchantId, p.id, [two[1].id, two[0].id], admin);
+  assert.equal((await d.products.getProduct(merchantId, p.id)).image_url, swapped[0].url);
+  assert.match(swapped[0].url, /^\/api\/public\/produto-foto\/pht_/);
+  assert.equal((await ph.getPhotoFile(swapped[0].id)).mime, 'image/png');
+  const left = await ph.removePhoto(merchantId, p.id, swapped[0].id, admin);
+  assert.deepEqual(left.map((x: any) => x.url), ['https://loja.exemplo.com/antiga.jpg']);
+  assert.equal((await d.products.getProduct(merchantId, p.id)).image_url, 'https://loja.exemplo.com/antiga.jpg');
+  await assert.rejects(ph.addPhoto(other, p.id, PNG, admin), /não encontrado/);
+  for (let i = 0; i < 7; i++) await ph.addPhoto(merchantId, p.id, PNG, admin);
+  await assert.rejects(ph.addPhoto(merchantId, p.id, PNG, admin), /8 fotos/);
+});
+
+test('variações: combinações, estoque só do que mudou e valores validados', async () => {
+  const p = await product();
+  await ph.saveOptions(merchantId, p.id, COR, { 'Preto / M': '3', 'Preto / G': '0' }, admin);
+  assert.deepEqual((await ph.getOptions(p.id)).variants, [
+    { label: 'Preto / M', stock: 3 }, { label: 'Preto / G', stock: 0 }, { label: 'Branco / M', stock: null }, { label: 'Branco / G', stock: null },
+  ]);
+  // Uma venda entre abrir e salvar a página não é desfeita.
+  await d.db.db().run("UPDATE product_variants SET stock = 2 WHERE product_id = ? AND label = 'Preto / M'", [p.id]);
+  await ph.saveOptions(merchantId, p.id, COR, { 'Branco / M': '7' }, admin);
+  const after = Object.fromEntries((await ph.getOptions(p.id)).variants.map((v: any) => [v.label, v.stock]));
+  assert.deepEqual(after, { 'Preto / M': 2, 'Preto / G': 0, 'Branco / M': 7, 'Branco / G': null });
+  assert.equal(ph.cleanOptions([{ name: 'Tam', values: [{ label: '37 / 38' }] }])[0].values[0].label, '37/38');
+  assert.throws(() => ph.cleanOptions([{ name: 'Cor', values: [{ label: 'Azul' }, { label: 'azul' }] }]), /repetidos/);
+  assert.throws(() => ph.cleanOptions([{ name: 'Cor', values: [] }]), /pelo menos um/);
+  await assert.rejects(ph.saveOptions(other, p.id, COR, {}, admin), /não encontrado/);
+  await ph.saveOptions(merchantId, p.id, [], {}, admin);
+  assert.deepEqual((await ph.getOptions(p.id)).variants, []);
+});
+
+test('frete: opções, prazo e frete grátis na mais barata', async () => {
+  const p = await product();
+  assert.deepEqual((await ph.getShippingSetup(p)).methods.map((m: any) => m.cents), [2000], 'produto antigo segue com o frete fixo');
+  const setup = ph.cleanShippingSetup(
+    [{ name: 'Expressa', price: '30,00', minDays: '2', maxDays: '4' }, { name: 'Padrão', price: '15,00', minDays: '', maxDays: '10' }],
+    '150,00',
+  );
+  await ph.saveShippingSetup(merchantId, p.id, setup, admin);
+  assert.deepEqual(await ph.getShippingSetup(p), setup);
+  assert.deepEqual(quoteShipping(setup, 14999).map((m) => m.cents), [3000, 1500]);
+  assert.deepEqual(quoteShipping(setup, 15000).map((m) => m.cents), [3000, 0]);
+  assert.deepEqual(setup.methods.map(deadlineLabel), ['2 a 4 dias úteis', 'até 10 dias úteis']);
+  assert.throws(() => ph.cleanShippingSetup([{ name: 'X', price: '', minDays: '9', maxDays: '2' }], ''), /mínimo/);
+  assert.throws(() => ph.cleanShippingSetup([], ''), /pelo menos uma/);
+});
+
+test('pedido: o servidor confere variação, quantidade e frete', async () => {
+  const p = await product({ stock: '5' });
+  await ph.saveOptions(merchantId, p.id, COR, { 'Preto / M': '3', 'Preto / G': '0' }, admin);
+  const offer = await ph.loadPhysicalOffer(p);
+  const pick = (quantity: string, values: string[], method = '') => ph.chooseItem(offer, { quantity, values, method }, (q: number) => q * 10000);
+  assert.deepEqual(pick('2', ['Preto', 'M']), { quantity: 2, variant: 'Preto / M', method: offer.shipping.methods[0] });
+  assert.throws(() => pick('1', ['Preto']), /Tamanho/);
+  assert.throws(() => pick('1', ['Roxo', 'M']), /Cor/);
+  assert.throws(() => pick('1', ['Preto', 'G']), /esgotado/);
+  assert.throws(() => pick('4', ['Preto', 'M']), /Só temos 3/);
+  assert.throws(() => pick('6', ['Branco', 'M']), /Só temos 5/);
+  assert.throws(() => pick('0', ['Branco', 'M']), /1 a 10/);
+  assert.throws(() => pick('1', ['Branco', 'M'], 'f9'), /frete/);
+  assert.equal(maxQuantity(offer, 'Branco / M'), 5);
+  assert.equal(isOfferSoldOut({ stock: null, variants: combinations(COR as any).map((label) => ({ label, stock: 0 })) }), true);
+});
+
+test('venda paga baixa o estoque da variação na quantidade comprada e vai no webhook', async () => {
+  const p = await product({ stock: '10' });
+  await ph.saveOptions(merchantId, p.id, COR, { 'Preto / M': '3' }, admin);
+  const merchant = await d.users.getMerchantById(merchantId);
+  const { payment } = await d.payments.createPayment(merchant, {
+    amountCents: 22000, customerName: 'Comprador', paymentLinkId: p.link_id, actor: { type: 'public' },
+    metadata: { subtotal_cents: '20000', shipping_cents: '2000', quantity: '2', variant: 'Preto / M', shipping_method: 'Padrão' },
+  });
+  await d.products.saveShipping(payment.id, p, d.products.cleanShippingInput({ phone: '11988887777', zip: '01001000', street: 'Praça da Sé', number: '1', complement: '', district: 'Sé', city: 'São Paulo', state: 'SP' }));
+  await ph.saveOrderItem(payment.id, p.id, 10000, { quantity: 2, variant: 'Preto / M', method: { id: 'f1', name: 'Padrão', cents: 2000, minDays: 3, maxDays: 5 } });
+  assert.equal(await d.payments.markPaid(payment.id, 'simulation'), true);
+  assert.equal(await d.payments.markPaid(payment.id, 'simulation'), false);
+  assert.equal((await d.products.getProduct(merchantId, p.id)).stock, 8);
+  assert.equal((await ph.getOptions(p.id)).variants[0].stock, 1);
+  const [order] = await d.products.listPaidShippingOrders(merchantId);
+  assert.equal(order.variant, 'Preto / M');
+  assert.equal(order.quantity, 2);
+  assert.equal(order.shipping_deadline, '3 a 5 dias úteis');
+});
+
+test('order bump com foto e exclusão do link que o usava', async () => {
+  const link = await d.links.createPaymentLink(merchantId, 'Avulso', '', 1000, admin);
+  await d.growth.createOrderBump(merchantId, link, 'Moletom', '', '49,90', admin, '/api/public/checkout-imagem/img_x');
+  assert.equal((await d.growth.listOrderBumps(link))[0].photo, '/api/public/checkout-imagem/img_x');
+  await d.links.deletePaymentLink(merchantId, link, admin);
+  assert.equal(await d.db.db().first('SELECT bump_id FROM bump_photos'), undefined);
+});

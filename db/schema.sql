@@ -765,3 +765,55 @@ CREATE TABLE IF NOT EXISTS email_claims (
   until TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_outbox_payment ON email_outbox(payment_id);
+
+-- Produto físico: fotos em ordem (a primeira é a capa). Foto antiga do produto entra só com o endereço, sem dados.
+CREATE TABLE IF NOT EXISTS product_photos (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL REFERENCES products(id),
+  url TEXT NOT NULL,
+  mime TEXT,
+  data TEXT,
+  position INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_product_photos_product ON product_photos(product_id, position);
+
+-- Opções do produto (Cor, Tamanho), em JSON validado. As combinações e o estoque ficam em product_variants.
+CREATE TABLE IF NOT EXISTS product_options (
+  product_id TEXT PRIMARY KEY REFERENCES products(id),
+  options TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS product_variants (
+  product_id TEXT NOT NULL REFERENCES products(id),
+  label TEXT NOT NULL,
+  stock INTEGER,
+  PRIMARY KEY (product_id, label)
+);
+
+-- Opções de frete do produto. Sem linha aqui, vale o frete fixo de products.shipping_cents.
+CREATE TABLE IF NOT EXISTS product_shipping (
+  product_id TEXT PRIMARY KEY REFERENCES products(id),
+  methods TEXT NOT NULL,
+  free_from_cents INTEGER,
+  updated_at TEXT NOT NULL
+);
+
+-- O que foi comprado em cada pedido físico: quantidade, variação e frete escolhidos.
+CREATE TABLE IF NOT EXISTS order_items (
+  payment_id TEXT PRIMARY KEY REFERENCES payments(id),
+  product_id TEXT NOT NULL REFERENCES products(id),
+  quantity INTEGER NOT NULL,
+  variant TEXT,
+  unit_cents INTEGER NOT NULL,
+  shipping_method TEXT,
+  shipping_deadline TEXT,
+  shipping_cents INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bump_photos (
+  bump_id TEXT PRIMARY KEY REFERENCES order_bumps(id),
+  url TEXT NOT NULL
+);

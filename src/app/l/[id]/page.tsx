@@ -4,14 +4,15 @@ import { db } from '@/lib/db';
 import { getActivePaymentLink } from '@/lib/domain/links';
 import { listOrderBumps } from '@/lib/domain/growth';
 import { getCheckoutExtras, getCheckoutLayout, getCheckoutSettings, recentBuyers, recentSalesCount } from '@/lib/domain/checkout';
-import { themeVars } from '@/lib/checkout-layout';
+import { checkoutTheme, themeVars } from '@/lib/checkout-layout';
 import { BuyerToasts, ChatBubble, RowsView } from '@/components/checkout/blocks';
+import { loadPhysicalOffer } from '@/lib/domain/physical';
 import { getProductByLink, isSoldOut } from '@/lib/domain/products';
 import { getSettings } from '@/lib/domain/settings';
 import { getProductSettings, videoEmbed } from '@/lib/domain/product-shell';
 import { PixelScripts, loadPixels } from '@/components/pixels';
 import { CheckoutForm, OfferTimer } from '@/components/checkout/checkout-form';
-import { payLinkAction, previewCouponAction } from './actions';
+import { payLinkAction, payTransparentAction, previewCouponAction, resumePixAction } from './actions';
 import type { MerchantRow } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +25,7 @@ export default async function PaymentLinkPage({ params }: { params: Promise<{ id
   const { id } = await params;
   const link = await getActivePaymentLink(id);
   if (!link) notFound();
-  const [merchant, custom, extras, bumps, pixels, product, settings] = await Promise.all([
+  const [merchant, custom, extras, bumps, pixels, product, settings, layout] = await Promise.all([
     db().first<MerchantRow>('SELECT * FROM merchants WHERE id = ?', [link.merchant_id]),
     getCheckoutSettings(link.id),
     getCheckoutExtras(link.id),
@@ -32,27 +33,31 @@ export default async function PaymentLinkPage({ params }: { params: Promise<{ id
     loadPixels(link.merchant_id),
     getProductByLink(link.id),
     getSettings(),
+    getCheckoutLayout(link.id),
   ]);
   if (product && !product.active) notFound();
-  const ps = product ? await getProductSettings(product.id, product.kind) : null;
+  const [ps, salesCount, buyers, physical] = await Promise.all([
+    product ? getProductSettings(product.id, product.kind) : null,
+    extras.show_sales_count ? recentSalesCount(link.id) : 0,
+    layout?.theme.notifications ? recentBuyers(link.id) : [],
+    product?.kind === 'physical' ? loadPhysicalOffer(product, extras.image_url) : null,
+  ]);
   const video = videoEmbed(ps?.video_url ?? null);
   const guarantee = extras.guarantee_days || ps?.guarantee_days || 0;
-  const salesCount = extras.show_sales_count ? await recentSalesCount(link.id) : 0;
-  const layout = await getCheckoutLayout(link.id);
   const split = layout ? layout.rows.findIndex((r) => r.kind === 'checkout') : -1;
   const before = layout ? layout.rows.slice(0, split) : [];
   const after = layout ? layout.rows.slice(split + 1) : [];
-  const buyers = layout?.theme.notifications ? await recentBuyers(link.id) : [];
 
   // Cor antiga padrão (laranja) dá lugar ao ouro Athenys; uma cor escolhida pelo lojista é mantida.
   const merchantColor = merchant?.brand_color && merchant.brand_color !== '#ff7a00' ? merchant.brand_color : DEFAULT_ACCENT;
   const accent = custom?.accent_color ?? merchantColor;
   const brandName = merchant?.brand_name ?? 'Loja';
+  const theme = checkoutTheme(layout, !!physical, accent);
 
   return (
     <div
-      className={`ck${layout?.theme.mode === 'light' ? ' ck-light' : ''}`}
-      style={(layout ? themeVars(layout.theme) : { '--ck-accent': accent, '--orange': accent }) as CSSProperties}
+      className={`ck${theme?.mode === 'light' ? ' ck-light' : ''}${physical ? ' ck-wide' : ''}`}
+      style={(theme ? themeVars(theme) : { '--ck-accent': accent, '--orange': accent }) as CSSProperties}
     >
       {extras.timer_minutes > 0 ? <OfferTimer linkId={link.id} minutes={extras.timer_minutes} text={extras.timer_text} /> : null}
       <header className="ck-top">
@@ -86,10 +91,11 @@ export default async function PaymentLinkPage({ params }: { params: Promise<{ id
           imageUrl={extras.image_url ?? product?.image_url ?? null}
           priceCents={link.amount_cents}
           kind={product?.kind ?? null}
-          shippingCents={product?.shipping_cents ?? 0}
           soldOut={product ? isSoldOut(product) : false}
-          stockLeft={product?.kind === 'physical' ? product.stock : null}
-          bumps={bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents }))}
+          physical={physical}
+          brandName={brandName}
+          transparent={physical ? { pay: payTransparentAction.bind(null, link.id), resume: resumePixAction.bind(null, link.id) } : undefined}
+          bumps={bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents, photo: b.photo }))}
           guaranteeDays={guarantee}
           testimonials={extras.testimonials}
           salesCount={salesCount || null}

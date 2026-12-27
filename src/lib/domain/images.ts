@@ -44,7 +44,8 @@ async function removeUnusedImages(linkId: string): Promise<number> {
     `DELETE FROM checkout_images WHERE link_id = ? AND created_at < ?
        AND NOT EXISTS (SELECT 1 FROM link_photos f WHERE f.link_id = checkout_images.link_id AND instr(f.url, checkout_images.id))
        AND NOT EXISTS (SELECT 1 FROM checkout_extras e WHERE e.link_id = checkout_images.link_id AND instr(e.banner_url, checkout_images.id))
-       AND NOT EXISTS (SELECT 1 FROM checkout_layouts c WHERE c.link_id = checkout_images.link_id AND instr(c.layout, checkout_images.id))`,
+       AND NOT EXISTS (SELECT 1 FROM checkout_layouts c WHERE c.link_id = checkout_images.link_id AND instr(c.layout, checkout_images.id))
+       AND NOT EXISTS (SELECT 1 FROM bump_photos b JOIN order_bumps o ON o.id = b.bump_id WHERE o.link_id = checkout_images.link_id AND o.active = 1 AND instr(b.url, checkout_images.id))`,
     [linkId, new Date(Date.now() - DAY_MS).toISOString()],
   );
   return r.changes;
