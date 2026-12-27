@@ -29,7 +29,7 @@ export function Gallery({ photos, title, chosen }: { photos: GalleryPhoto[]; tit
   }, [at]);
 
   return (
-    <>
+    <div className="px-show">
       <div className="px-poster">
         <div className="px-stage">
           <div
@@ -52,8 +52,8 @@ export function Gallery({ photos, title, chosen }: { photos: GalleryPhoto[]; tit
             </>
           ) : null}
         </div>
-        {other ? <p className="px-other" role="status">{other}. Seu pedido: {chosen}</p> : null}
       </div>
+      {other ? <p className="px-other" role="status">{other}. Seu pedido: {chosen}</p> : null}
       {many ? (
         <div className="px-thumbs" ref={strip} role="group" aria-label="Ver outras fotos">
           {photos.map((p, i) => (
@@ -61,6 +61,6 @@ export function Gallery({ photos, title, chosen }: { photos: GalleryPhoto[]; tit
           ))}
         </div>
       ) : null}
-    </>
+    </div>
   );
 }

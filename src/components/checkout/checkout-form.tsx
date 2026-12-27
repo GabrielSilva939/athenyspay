@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useRef, useState, useTransition } from 'react';
+import { useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { AddressFields } from '@/components/address-fields';
+import type { BarTimer } from '@/lib/checkout-layout';
 import type { CheckoutPerks, OrderChoice, PhysicalOffer, PixOrder } from '@/lib/physical';
 import { PhysicalCheckout } from './physical-checkout';
 import { ExitPopup, brl, clock, maskDocument, maskPhone, useCountdown, useCoupon, type PreviewCoupon } from './shared';
@@ -43,6 +44,11 @@ export interface CheckoutProps {
   physical?: PhysicalOffer | null;
   /** Produto físico: barra de aviso, desconto no Pix e brinde. */
   perks?: CheckoutPerks;
+  timer?: BarTimer | null;
+  /** Produto físico: o que a loja montou acima e abaixo do pedido, e o rodapé. */
+  top?: ReactNode;
+  bottom?: ReactNode;
+  footer?: ReactNode;
   /** Cor, tamanho e quantidade que o comprador já escolheu na loja. */
   choice?: OrderChoice;
   /** Nome da loja, no caminhão da animação. */

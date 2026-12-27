@@ -78,6 +78,7 @@ export default async function CheckoutEditorPage({ params }: { params: Promise<{
         soldOut: product ? isSoldOut(product) : false,
         physical,
         brandName: merchant.brand_name,
+        brandLogo: merchant.brand_logo_url ?? null,
         bumps: bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents, photo: b.photo })),
         pixMinutes: settings.paymentTtlMinutes,
         needsAddress: !!ps?.request_address,

@@ -8,7 +8,6 @@ import { CopyButton } from '@/components/client-ui';
 import { RowsView } from './blocks';
 import { CheckoutForm, type CheckoutProps, type CheckoutTestimonial } from './checkout-form';
 import { ImageField, type UploadImage } from './image-field';
-import { PhysicalTop } from './physical-top';
 import { StoreBrand } from './store-brand';
 
 type Values = {
@@ -122,6 +121,12 @@ export function CheckoutEditor({
   const giftFrom = Math.round(Number(v.giftFrom.replace(/\./g, '').replace(',', '.')) * 100);
   const perks = { notice: v.notice.trim(), pixPercent: v.pixPercent, gift: v.giftTitle.trim() && giftFrom >= 100 ? { title: v.giftTitle.trim(), photo: safeUrl(v.giftPhoto) || null, fromCents: giftFrom } : null };
   const lead = preview.physical && layout && !v.timerMinutes ? takeLeadTimer(layout.rows.slice(0, layout.rows.findIndex((r) => r.kind === 'checkout'))) : null;
+  const intro = (
+    <>
+      {safeUrl(v.bannerUrl) ? <img className="ck-banner" src={safeUrl(v.bannerUrl)} alt="" /> : null}
+      {lead ? <RowsView rows={lead.rows} /> : <PreviewRows layout={layout} part="before" />}
+    </>
+  );
   const required = [v.requirePhone ? 'celular' : '', v.requireDocument ? 'CPF' : ''].filter(Boolean);
   const images = [v.imageUrl ? 'Com foto' : preview.imageUrl ? 'Foto do produto' : 'Sem foto', v.bannerUrl ? 'com banner' : 'sem banner'].join(' · ');
   const section = (id: string) => ({ open: open === id, onToggle: () => setOpen((o) => (o === id ? '' : id)) });
@@ -196,7 +201,7 @@ export function CheckoutEditor({
 
           {preview.physical ? (
             <Section title="Aviso, desconto no Pix e brinde" hint={[v.pixPercent ? `${v.pixPercent}% no Pix` : 'Sem desconto', perks.gift ? 'com brinde' : 'sem brinde'].join(' · ')} {...section('vantagens')}>
-              <label>Aviso na barra do topo (opcional)<input maxLength={90} value={v.notice} onChange={(e) => set({ notice: e.target.value })} placeholder="Troca grátis em até 30 dias" /></label>
+              <label>Aviso no topo do checkout (opcional)<input maxLength={90} value={v.notice} onChange={(e) => set({ notice: e.target.value })} placeholder="Troca grátis em até 30 dias" /></label>
               <label>Desconto no Pix (%)<input type="number" min={0} max={50} value={v.pixPercent} onChange={(e) => set({ pixPercent: Math.max(0, Math.min(50, Math.floor(Number(e.target.value)) || 0)) })} /></label>
               <p className="ed-note">Sai do valor que você recebe. Deixe 0 para não dar desconto.</p>
               <Toggle label="Brinde por valor" hint="O comprador vê quanto falta para ganhar. Você envia junto com o pedido." checked={v.giftTitle !== '' || v.giftFrom !== ''} onChange={(on) => set(on ? { giftTitle: 'Brinde surpresa', giftFrom: ((preview.priceCents * 2) / 100).toFixed(2).replace('.', ',') } : { giftTitle: '', giftFrom: '', giftPhoto: '' })} />
@@ -271,34 +276,27 @@ export function CheckoutEditor({
 
         <Preview device={device} setDevice={setDevice} linkId={link.id} width={preview.physical ? WIDE_WIDTH : DESKTOP_WIDTH}>
           <div
-            className={`bd-canvas ck${theme?.mode === 'light' ? ' ck-light' : ''}${preview.physical ? ' ck-wide' : ''}${device === 'mobile' ? ' ck-m' : ''}`}
+            className={`bd-canvas ck${theme?.mode === 'light' ? ' ck-light' : ''}${device === 'mobile' ? ' ck-m' : ''}`}
             style={(theme ? themeVars(theme) : { '--ck-accent': accent, '--orange': accent }) as CSSProperties}
           >
-            {preview.physical ? (
-              <PhysicalTop
-                name={brand.name}
-                logo={brand.logo}
-                accent={theme?.accent ?? accent}
-                perks={perks}
-                shipping={preview.physical.shipping}
-                timer={v.timerMinutes > 0 ? { storage: `ath_ed_${link.id}_${v.timerMinutes}`, minutes: v.timerMinutes, text: v.timerText } : (lead?.timer ?? null)}
-              />
-            ) : (
+            {preview.physical ? null : (
               <>
                 {v.timerMinutes > 0 ? <div className="ck-timer"><span>{v.timerText || 'Oferta por tempo limitado'}</span><b>{String(v.timerMinutes).padStart(2, '0')}:00</b></div> : null}
                 <div className="ck-top">
                   <StoreBrand name={brand.name} logo={brand.logo} accent={accent} />
                   <span className="ck-secure">🔒 Ambiente seguro</span>
                 </div>
+                {intro}
               </>
             )}
-            {safeUrl(v.bannerUrl) ? <img className="ck-banner" src={safeUrl(v.bannerUrl)} alt="" /> : null}
-            {lead ? <RowsView rows={lead.rows} /> : <PreviewRows layout={layout} part="before" />}
             <CheckoutForm
               {...preview}
               imageUrl={safeUrl(v.imageUrl) || preview.imageUrl}
               physical={physical}
               perks={perks}
+              timer={v.timerMinutes > 0 ? { storage: `ath_ed_${link.id}_${v.timerMinutes}`, minutes: v.timerMinutes, text: v.timerText } : (lead?.timer ?? null)}
+              top={intro}
+              bottom={<PreviewRows layout={layout} part="after" />}
               accent={accent}
               title={v.headline.trim() || link.name}
               message={v.message.trim() || null}
@@ -311,7 +309,7 @@ export function CheckoutEditor({
               pay={noPay}
               previewCoupon={noCoupon}
             />
-            <PreviewRows layout={layout} part="after" />
+            {preview.physical ? null : <PreviewRows layout={layout} part="after" />}
           </div>
         </Preview>
       </div>

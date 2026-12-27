@@ -5,7 +5,7 @@ import { getActivePaymentLink } from '@/lib/domain/links';
 import { listOrderBumps } from '@/lib/domain/growth';
 import { getCheckoutExtras, getCheckoutLayout, getCheckoutSettings, recentBuyers, recentSalesCount } from '@/lib/domain/checkout';
 import { checkoutTheme, takeLeadTimer, themeVars, type BarTimer } from '@/lib/checkout-layout';
-import { PhysicalFooter, PhysicalTop } from '@/components/checkout/physical-top';
+import { PhysicalFooter } from '@/components/checkout/physical-parts';
 import { BuyerToasts, ChatBubble, RowsView } from '@/components/checkout/blocks';
 import { loadPhysicalOffer } from '@/lib/domain/physical';
 import { getPerks } from '@/lib/domain/perks';
@@ -62,94 +62,102 @@ export default async function PaymentLinkPage({ params, searchParams }: { params
   const accent = custom?.accent_color ?? merchantColor;
   const brandName = merchant?.brand_name ?? 'Loja';
   const theme = checkoutTheme(layout, !!physical, accent);
+  const cnpj = merchant?.document?.length === 14 ? maskCnpj(merchant.document) : null;
 
-  return (
-    <div
-      className={`ck${theme?.mode === 'light' ? ' ck-light' : ''}${physical ? ' ck-wide' : ''}`}
-      style={(theme ? themeVars(theme) : { '--ck-accent': accent, '--orange': accent }) as CSSProperties}
-    >
-      {physical ? (
-        <PhysicalTop name={brandName} logo={merchant?.brand_logo_url ?? null} accent={theme?.accent ?? accent} perks={perks} shipping={physical.shipping} timer={linkTimer ?? lead?.timer ?? null} />
-      ) : (
-        <>
-          {extras.timer_minutes > 0 ? <OfferTimer linkId={link.id} minutes={extras.timer_minutes} text={extras.timer_text} /> : null}
-          <header className="ck-top">
-            <StoreBrand name={brandName} logo={merchant?.brand_logo_url ?? null} accent={accent} />
-            <span className="ck-secure">🔒 Ambiente seguro</span>
-          </header>
-        </>
-      )}
-
-      <div className="ck-wrap">
-        {video ? (
-          <div className="ck-video">
-            {video.type === 'iframe' ? (
-              <iframe src={video.src} title="Vídeo" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
-            ) : (
-              <video src={video.src} controls playsInline preload="metadata" />
-            )}
-          </div>
-        ) : null}
-        {extras.banner_url ? <img className="ck-banner" src={extras.banner_url} alt="" /> : null}
-        <RowsView rows={before} />
-        <CheckoutForm
-          linkId={link.id}
-          accent={accent}
-          title={custom?.headline || link.name}
-          description={product?.description ?? link.description}
-          message={custom?.message ?? null}
-          imageUrl={extras.image_url ?? product?.image_url ?? null}
-          priceCents={link.amount_cents}
-          kind={product?.kind ?? null}
-          soldOut={product ? isSoldOut(product) : false}
-          physical={physical}
-          perks={perks}
-          choice={physical ? choiceFromLink(physical.options, query) : undefined}
-          brandName={brandName}
-          brandLogo={merchant?.brand_logo_url ?? null}
-          storeUrl={ps?.sales_page_url ?? merchant?.website ?? null}
-          transparent={physical ? { pay: payTransparentAction.bind(null, link.id), resume: resumePixAction.bind(null, link.id) } : undefined}
-          bumps={bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents, photo: b.photo }))}
-          guaranteeDays={guarantee}
-          testimonials={extras.testimonials}
-          salesCount={salesCount || null}
-          requirePhone={extras.require_phone}
-          requireDocument={extras.require_document}
-          pixMinutes={settings.paymentTtlMinutes}
-          needsAddress={!!ps?.request_address}
-          confirmEmail={!!ps?.confirm_email}
-          couponField={ps ? ps.coupon_field : true}
-          bumpStyle={layout?.theme.bump ?? 'destaque'}
-          exitPopup={ps?.exit_enabled && ps.exit_coupon ? { title: ps.exit_title || 'Espere! Temos um desconto para você', code: ps.exit_coupon } : null}
-          pay={payLinkAction.bind(null, link.id)}
-          previewCoupon={previewCouponAction.bind(null, link.id)}
-        />
-        <RowsView rows={after} />
-        {physical ? null : (
-          <footer className="ck-foot">
-            {ps?.producer_name ? <>Vendido por <b>{ps.producer_name}</b> · </> : null}
-            Pagamento processado com segurança · Seus dados são usados apenas para esta compra.
-            {ps?.support_email || ps?.support_whatsapp ? (
-              <div className="ck-support">
-                {ps.support_email ? <a href={`mailto:${ps.support_email}`}>Suporte: {ps.support_email}</a> : null}
-                {ps.support_whatsapp ? <a href={`https://wa.me/${ps.support_whatsapp}`} target="_blank" rel="noopener noreferrer">WhatsApp de suporte</a> : null}
-              </div>
-            ) : null}
-          </footer>
-        )}
-      </div>
-      {physical ? (
-        <PhysicalFooter
-          store={brandName}
-          company={merchant?.document?.length === 14 ? { name: merchant.legal_name || brandName, cnpj: maskCnpj(merchant.document) } : null}
-          email={ps?.support_email ?? null}
-          whatsapp={ps?.support_whatsapp ?? null}
-          seller={ps?.producer_name ?? null}
-        />
+  const shared = {
+    linkId: link.id,
+    accent: accent,
+    title: custom?.headline || link.name,
+    description: product?.description ?? link.description,
+    message: custom?.message ?? null,
+    imageUrl: extras.image_url ?? product?.image_url ?? null,
+    priceCents: link.amount_cents,
+    kind: product?.kind ?? null,
+    soldOut: product ? isSoldOut(product) : false,
+    physical: physical,
+    choice: physical ? choiceFromLink(physical.options, query) : undefined,
+    brandName: brandName,
+    brandLogo: merchant?.brand_logo_url ?? null,
+    storeUrl: ps?.sales_page_url ?? merchant?.website ?? null,
+    transparent: physical ? { pay: payTransparentAction.bind(null, link.id), resume: resumePixAction.bind(null, link.id) } : undefined,
+    bumps: bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents, photo: b.photo })),
+    guaranteeDays: guarantee,
+    testimonials: extras.testimonials,
+    salesCount: salesCount || null,
+    requirePhone: extras.require_phone,
+    requireDocument: extras.require_document,
+    pixMinutes: settings.paymentTtlMinutes,
+    needsAddress: !!ps?.request_address,
+    confirmEmail: !!ps?.confirm_email,
+    couponField: ps ? ps.coupon_field : true,
+    bumpStyle: layout?.theme.bump ?? 'destaque',
+    exitPopup: ps?.exit_enabled && ps.exit_coupon ? { title: ps.exit_title || 'Espere! Temos um desconto para você', code: ps.exit_coupon } : null,
+    pay: payLinkAction.bind(null, link.id),
+    previewCoupon: previewCouponAction.bind(null, link.id),
+  };
+  const intro = (
+    <>
+      {video ? (
+        <div className="ck-video">
+          {video.type === 'iframe' ? (
+            <iframe src={video.src} title="Vídeo" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
+          ) : (
+            <video src={video.src} controls playsInline preload="metadata" />
+          )}
+        </div>
       ) : null}
+      {extras.banner_url ? <img className="ck-banner" src={extras.banner_url} alt="" /> : null}
+      <RowsView rows={before} />
+    </>
+  );
+  const extrasView = (
+    <>
       {buyers.length ? <BuyerToasts buyers={buyers} /> : null}
       {layout?.theme.chat && ps?.support_whatsapp ? <ChatBubble whatsapp={ps.support_whatsapp} /> : null}
       <PixelScripts pixels={pixels} />
+    </>
+  );
+  const look = (theme ? themeVars(theme) : { '--ck-accent': accent, '--orange': accent }) as CSSProperties;
+
+  if (physical) {
+    return (
+      <div className={`ck${theme?.mode === 'light' ? ' ck-light' : ''}`} style={look}>
+        <CheckoutForm
+          {...shared}
+          perks={perks}
+          timer={linkTimer ?? lead?.timer ?? null}
+          top={video || extras.banner_url || before.length ? intro : null}
+          bottom={after.length ? <RowsView rows={after} /> : null}
+          footer={<PhysicalFooter seller={(cnpj && merchant?.legal_name) || ps?.producer_name || brandName} cnpj={cnpj} email={ps?.support_email ?? null} whatsapp={ps?.support_whatsapp ?? null} />}
+        />
+        {extrasView}
+      </div>
+    );
+  }
+
+  return (
+    <div className={`ck${theme?.mode === 'light' ? ' ck-light' : ''}`} style={look}>
+      {linkTimer ? <OfferTimer linkId={link.id} minutes={linkTimer.minutes} text={linkTimer.text} /> : null}
+      <header className="ck-top">
+        <StoreBrand name={brandName} logo={merchant?.brand_logo_url ?? null} accent={accent} />
+        <span className="ck-secure">🔒 Ambiente seguro</span>
+      </header>
+      <div className="ck-wrap">
+        {intro}
+        <CheckoutForm {...shared} />
+        <RowsView rows={after} />
+        <footer className="ck-foot">
+          {ps?.producer_name ? <>Vendido por <b>{ps.producer_name}</b> · </> : null}
+          Pagamento processado com segurança · Seus dados são usados apenas para esta compra.
+          {ps?.support_email || ps?.support_whatsapp ? (
+            <div className="ck-support">
+              {ps.support_email ? <a href={`mailto:${ps.support_email}`}>Suporte: {ps.support_email}</a> : null}
+              {ps.support_whatsapp ? <a href={`https://wa.me/${ps.support_whatsapp}`} target="_blank" rel="noopener noreferrer">WhatsApp de suporte</a> : null}
+            </div>
+          ) : null}
+        </footer>
+      </div>
+      {extrasView}
     </div>
   );
 }

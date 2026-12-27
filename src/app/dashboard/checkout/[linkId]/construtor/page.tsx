@@ -63,6 +63,7 @@ export default async function CheckoutBuilderPage({ params }: { params: Promise<
         physical,
         perks,
         brandName: merchant.brand_name,
+        brandLogo: merchant.brand_logo_url ?? null,
         bumps: bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents, photo: b.photo })),
         guaranteeDays: extras.guarantee_days || ps?.guarantee_days || 0,
         testimonials: extras.testimonials,

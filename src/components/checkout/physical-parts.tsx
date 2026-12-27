@@ -1,15 +1,15 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CopyButton } from '@/components/client-ui';
-import type { PixOrder } from '@/lib/physical';
+import type { BarTimer } from '@/lib/checkout-layout';
+import type { CheckoutPerks, PixOrder, ShippingSetup } from '@/lib/physical';
 import { Icon, type IconName } from './physical-icons';
 import { PixCountdown } from './pix-countdown';
-import { brl } from './shared';
+import { brl, clock, useCountdown } from './shared';
 
 /** Peças do checkout de produto físico. */
 
-export const STEPS = ['Identificação', 'Entrega', 'Pagamento'] as const;
 export const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Valor que conta até o novo total, em vez de trocar de repente. */
@@ -44,32 +44,112 @@ export function Field({ label, error, ok, children }: { label: string; error?: s
   );
 }
 
-/** Etapa: aberta na vez dela, resumida depois de pronta e trancada enquanto não chega. */
-export function Step({ i, at, hint, done, wait, onEdit, children }: { i: number; at: number; hint: string; done?: ReactNode; wait: string; onEdit: (i: number) => void; children: ReactNode }) {
-  const state = i === at ? 'now' : i < at ? 'done' : 'next';
+/** Uma pergunta por vez. As outras etapas continuam no formulário, só que escondidas. */
+export function Step({ i, at, title, hint, children }: { i: number; at: number; title: string; hint: string; children: ReactNode }) {
   return (
-    <section className={`px-step ${state}`} data-step={i} aria-current={state === 'now' ? 'step' : undefined}>
+    <section className={`px-step${i === at ? ' now' : ''}`} data-step={i} hidden={i !== at} aria-label={`Etapa ${i + 1} de 3`}>
       <header>
-        <span className="num" aria-hidden="true"><Icon name={state === 'done' ? 'check' : (['user', 'pin', 'pix'] as const)[i]} size={20} stroke={state === 'done' ? 2.6 : 1.8} /></span>
-        <div>
-          <h2>{STEPS[i]}</h2>
-          {state === 'done' ? <p className="sum">{done}</p> : state === 'now' ? <p>{hint}</p> : null}
-        </div>
-        {state === 'done' ? <button type="button" className="ck-link" onClick={() => onEdit(i)} aria-label={`Editar ${STEPS[i]}`}>Editar</button> : <span className="of">{i + 1} de 3</span>}
+        <h2 tabIndex={-1}>{title}</h2>
+        <p>{hint}</p>
       </header>
-      {state === 'next' ? <p className="px-wait"><Icon name="lock" size={17} />{wait}</p> : null}
-      <div className="px-fold" inert={state !== 'now'}><div><div className="px-fold-in">{children}</div></div></div>
+      <div className="px-step-in">{children}</div>
     </section>
   );
 }
 
-/** Linha das etapas, com o caminhãozinho andando até a etapa atual. */
-export function Progress({ at }: { at: number }) {
+type LabelLine = { key: string; name: string; main: string; rest?: string[]; now?: boolean; onEdit?: () => void };
+
+/** Etiqueta de envio: é preenchida enquanto o comprador digita e resume o que ele já respondeu. */
+export function ShippingLabel({ lines, code, stamp }: { lines: LabelLine[]; code: string; stamp: string | null }) {
   return (
-    <div className="px-progress" style={{ '--at': Math.min(at, 2) / 2 } as CSSProperties} aria-hidden="true">
-      <div className="line"><i /><span><MiniTruck /></span></div>
-      <ol>{STEPS.map((s, i) => <li key={s} className={i <= at ? 'on' : ''}>{s}</li>)}</ol>
+    <section className="px-label" aria-label="Etiqueta de envio do seu pedido">
+      <div className="px-label-in">
+        <dl>
+          {lines.map((l) => (
+            <div key={l.key} className={l.now ? 'now' : ''}>
+              <dt>{l.name}</dt>
+              <dd>
+                {l.main ? <strong>{l.main}</strong> : <span className="px-blank" />}
+                {(l.rest ?? []).filter(Boolean).map((r) => <span key={r}>{r}<br /></span>)}
+                {!l.main && l.key === 'where' ? <span className="px-blank s" /> : null}
+              </dd>
+              {l.onEdit ? <button type="button" className="ck-link" onClick={l.onEdit} aria-label={`Alterar ${l.name.toLowerCase()}`}>Alterar</button> : null}
+            </div>
+          ))}
+        </dl>
+        <Barcode code={code} />
+      </div>
+      {stamp ? <span className="px-stamp">{stamp}</span> : null}
+    </section>
+  );
+}
+
+/** Código de barras só de enfeite: muda junto com o CEP digitado. */
+function Barcode({ code }: { code: string }) {
+  let seed = 7;
+  let y = 0;
+  const bars: { y: number; h: number }[] = [];
+  for (let i = 0; y < 150; i++) {
+    seed = (seed * 31 + Number(code[i % 8] ?? 3) * 17 + i * 5) % 101;
+    const h = 1.4 + (seed % 4) * 1.3;
+    bars.push({ y, h });
+    y += h + 1.6 + (seed % 3) * 1.2;
+  }
+  return (
+    <div className="px-code" aria-hidden="true">
+      <svg viewBox="0 0 58 150" preserveAspectRatio="none">{bars.map((b) => <rect key={b.y} y={b.y} width="58" height={b.h} />)}</svg>
+      <span>{code.length === 8 ? `${code.slice(0, 5)}-${code.slice(5)}` : '00000-000'}</span>
     </div>
+  );
+}
+
+/** Avisos da loja em uma linha só: o tempo da oferta fica fixo e os outros se revezam. */
+export function News({ perks, shipping, timer }: { perks: CheckoutPerks; shipping: ShippingSetup; timer: BarTimer | null }) {
+  const items = [
+    perks.notice ? { icon: 'tag', text: perks.notice } : null,
+    perks.pixPercent ? { icon: 'pix', text: `${perks.pixPercent}% de desconto no Pix` } : null,
+    shipping.methods.every((m) => !m.cents) ? { icon: 'truck', text: 'Frete grátis neste pedido' } : shipping.freeFromCents !== null ? { icon: 'truck', text: `Frete grátis acima de ${brl(shipping.freeFromCents)}` } : null,
+    perks.gift ? { icon: 'gift', text: `${perks.gift.title} de brinde acima de ${brl(perks.gift.fromCents)}` } : null,
+  ].filter((x): x is { icon: IconName; text: string } => !!x);
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    if (items.length < 2) return;
+    const t = setInterval(() => setAt((i) => i + 1), 4200);
+    return () => clearInterval(t);
+  }, [items.length]);
+  return (
+    <>
+      <div className="px-news">
+        {items.length ? <span className="px-news-items">{items.map((x, i) => <span key={x.icon} className={i === at % items.length ? 'on' : ''}><Icon name={x.icon} size={18} />{x.text}</span>)}</span> : <span><Icon name="shield" size={18} />Pagamento seguro</span>}
+        {timer ? <Clock timer={timer} /> : items.length ? <span><Icon name="shield" size={18} />Pagamento seguro</span> : null}
+      </div>
+      {timer ? <Drain timer={timer} /> : null}
+    </>
+  );
+}
+
+function Clock({ timer }: { timer: BarTimer }) {
+  const left = useCountdown(timer.storage, timer.minutes);
+  return <span role="timer">{left === 0 ? 'A oferta está terminando' : timer.text || 'Oferta por tempo limitado'} <b>{clock(left ?? timer.minutes * 60)}</b></span>;
+}
+
+function Drain({ timer }: { timer: BarTimer }) {
+  const left = useCountdown(timer.storage, timer.minutes) ?? timer.minutes * 60;
+  return <div className="px-drain" aria-hidden="true"><i style={{ width: `${Math.min(100, (left / (timer.minutes * 60)) * 100)}%`, background: timer.bg || undefined }} /></div>;
+}
+
+/** Rodapé da loja. O CNPJ só aparece para quem tem empresa; o CPF do vendedor nunca aparece. */
+export function PhysicalFooter({ seller, cnpj, email, whatsapp }: { seller: string; cnpj: string | null; email: string | null; whatsapp: string | null }) {
+  return (
+    <footer className="px-foot">
+      <div>
+        <span>{seller}</span>
+        {cnpj ? <span>CNPJ {cnpj}</span> : null}
+        {email ? <span><a href={`mailto:${email}`}>{email}</a></span> : null}
+        {whatsapp ? <span><a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer">WhatsApp da loja</a></span> : null}
+      </div>
+      <p><Icon name="lock" size={14} /> Conexão criptografada. Pix processado por Athenys Pay.</p>
+    </footer>
   );
 }
 
@@ -95,21 +175,6 @@ export function Goals({ goals, subtotal }: { goals: Goal[]; subtotal: number }) 
   );
 }
 
-/** O que acontece depois do pagamento, para o comprador saber antes de pagar. */
-export function AfterPayment({ deadline }: { deadline: string | null }) {
-  const steps: [IconName, string, string][] = [
-    ['pix', 'Pagamento confirmado', 'O Pix cai em segundos e a loja é avisada na hora.'],
-    ['box', 'Pedido preparado', 'A loja separa e embala o seu pedido.'],
-    ['truck', 'Pedido enviado', deadline ? `Entrega em ${deadline}. Você acompanha pela página do pedido.` : 'Você acompanha pela página do pedido.'],
-  ];
-  return (
-    <div className="ck-card px-after">
-      <h2>Depois do pagamento</h2>
-      <ol>{steps.map(([icon, title, text]) => <li key={icon}><span><Icon name={icon} size={18} /></span><div><strong>{title}</strong><p>{text}</p></div></li>)}</ol>
-    </div>
-  );
-}
-
 export function PixPanel({ pix, onBack, onPaid }: { pix: PixOrder; onBack: () => void; onPaid: () => void }) {
   const [status, setStatus] = useState<'pending' | 'paid' | 'expired'>('pending');
   useEffect(() => {
@@ -131,7 +196,7 @@ export function PixPanel({ pix, onBack, onPaid }: { pix: PixOrder; onBack: () =>
 
   if (status === 'expired') {
     return (
-      <section className="ck-card px-pix">
+      <section className="px-pix">
         <h2>Este Pix venceu</h2>
         <p>O código passou do prazo antes do pagamento. É só gerar outro.</p>
         <button type="button" className="ck-submit" onClick={onBack}>Gerar um novo Pix</button>
@@ -139,9 +204,9 @@ export function PixPanel({ pix, onBack, onPaid }: { pix: PixOrder; onBack: () =>
     );
   }
   return (
-    <section className="ck-card px-pix">
+    <section className="px-pix">
       <header>
-        <div><h2>Pague com Pix</h2><p>Assim que o pagamento cair, seu pedido segue para o envio.</p></div>
+        <div><h2>Agora é só pagar</h2><p>Quando o Pix cair, a loja prepara o envio.</p></div>
         <span className="px-clock"><small>Vence em</small><PixCountdown expiresAt={pix.expiresAt} /></span>
       </header>
       <div className="px-amount">{brl(pix.amountCents)}</div>
@@ -162,9 +227,3 @@ export function PixPanel({ pix, onBack, onPaid }: { pix: PixOrder; onBack: () =>
     </section>
   );
 }
-
-const MiniTruck = () => (
-  <svg viewBox="0 0 34 22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
-    <path d="M2 3h18v13H2zM20 7.500h6l5.500 5v3.500H20z" fill="var(--panel)" /><circle cx="8" cy="17" r="3" fill="var(--panel)" /><circle cx="25" cy="17" r="3" fill="var(--panel)" />
-  </svg>
-);

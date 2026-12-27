@@ -11,8 +11,9 @@ import { ArrivalFilm, type ArrivalHandle } from './arrival-film';
 import { DeliveryFilm, type FilmHandle } from './delivery-film';
 import { Gallery } from './gallery';
 import { Icon, Parcel } from './physical-icons';
-import { AfterPayment, Field, Goals, PixPanel, Progress, Step, Ticker, calm, type Goal } from './physical-parts';
+import { Field, Goals, News, PixPanel, ShippingLabel, Step, Ticker, calm, type Goal } from './physical-parts';
 import { ExitPopup, brl, maskDocument, maskPhone, useCoupon } from './shared';
+import { StoreBrand } from './store-brand';
 import { trackPurchase } from './track-purchase';
 import { TrackingFields } from './tracking-fields';
 import { TRUCK_LEAVE_MS, TRUCK_LOAD_MS, TruckScene } from './truck-scene';
@@ -26,7 +27,10 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const digits = (v: string) => v.replace(/\D/g, '');
 const isEmail = (v: string) => /^\S+@\S+\.\S{2,}$/.test(v.trim());
 
-/** Checkout de produto físico: resumo do pedido que veio da loja, 3 etapas e o Pix pago na mesma página. */
+/**
+ * Checkout de produto físico. De um lado, a vitrine com o pedido que veio da loja. Do outro, uma pergunta por vez
+ * e a etiqueta de envio, que se preenche com as respostas. O Pix é pago na mesma página.
+ */
 export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffer }) {
   const { physical: offer, perks = NO_PERKS } = props;
   const [f, setF] = useState<Fields>(EMPTY);
@@ -268,8 +272,13 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
 
   function goTo(i: number) {
     setStep(i);
-    // Espera a etapa abrir para rolar até ela.
-    setTimeout(() => form.current?.querySelector(`[data-step="${i}"]`)?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'nearest' }), 360);
+    requestAnimationFrame(() => {
+      const root = form.current?.closest('.px-main');
+      form.current?.querySelector<HTMLElement>(`[data-step="${i}"] h2`)?.focus({ preventScroll: true });
+      // Só rola se a etiqueta já saiu da tela por cima.
+      const label = root?.querySelector('.px-label');
+      if (label && label.getBoundingClientRect().top < 0) label.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
+    });
   }
 
   function needPick(): boolean {
@@ -395,160 +404,51 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
       {coupon.message ? <p className={`small ${coupon.applied ? 'ck-ok' : 'ck-err'}`} aria-live="polite">{coupon.message}</p> : null}
     </div>
   );
-  const photo = (className: string) => <span className={className}>{thumb ? <img src={thumb} alt="" /> : <Parcel />}<em>{units}</em></span>;
-  const go = soldOut ? 'Produto esgotado' : step === 0 ? 'Ir para entrega' : step === 1 ? 'Ir para pagamento' : `Gerar Pix de ${brl(total)}`;
+  const go = soldOut ? 'Produto esgotado' : step === 0 ? 'Continuar' : step === 1 ? 'Enviar para este endereço' : `Gerar Pix de ${brl(total)}`;
+  const arrives = step > 0 ? arrivalLabel(method) : null;
+  const edit = (i: number) => (step > i && !locked ? () => goTo(i) : undefined);
+  const label = [
+    { key: 'who', name: 'Para', main: f.name.trim(), rest: [business ? f.company.trim() : '', step > 0 ? `${f.email}, ${f.phone}` : ''], now: step === 0, onEdit: edit(0) },
+    {
+      key: 'where',
+      name: 'Entrega',
+      main: [f.street.trim(), f.number.trim()].filter(Boolean).join(', ') + (f.complement.trim() ? ` (${f.complement.trim()})` : ''),
+      rest: [[f.district.trim(), [f.city.trim(), f.state].filter(Boolean).join('/')].filter(Boolean).join(', ')],
+      now: step === 1,
+      onEdit: edit(1),
+    },
+    { key: 'how', name: 'Envio', main: step > 0 ? method.name : '', rest: [arrives ? `Previsão pagando hoje: ${arrives}` : ''] },
+  ];
+  const doc = business ? 'CNPJ' : `CPF${props.requireDocument ? '' : ' (opcional)'}`;
+  const first = f.name.trim().split(/\s+/)[0];
 
   return (
     <div className="px">
       <div className="px-in">
-        <Progress at={phase === 'form' ? step : phase === 'pix' ? 3 : 2} />
-        <div className="px-grid">
-          <form className="px-form" ref={form} onSubmit={submit} noValidate>
-            <TrackingFields linkId={props.linkId} />
-            <input type="hidden" name="quantity" value={units} />
-            {choice.map((c, i) => <input key={i} type="hidden" name="option" value={c ?? ''} />)}
-
-            {(phase === 'loading' || phase === 'leaving') && !filming ? <TruckScene phase={phase} brand={props.brandName ?? ''} photo={thumb} /> : null}
-            {phase === 'pix' && pix ? <PixPanel pix={pix} onBack={backToForm} onPaid={paid} /> : null}
-            {phase === 'pix' ? <AfterPayment deadline={deadlineLabel(method)} /> : null}
-
-            <div hidden={phase !== 'form' && !(filming && phase === 'loading')} className="px-steps">
-              <div className="px-col">
-                <Step i={0} at={step} onEdit={goTo} wait="" done={<>{f.name}<br />{f.email}<br />{f.phone}</>} hint="Preencha seus dados para o envio do pedido.">
-                  <div className="px-kind" role="group" aria-label="Tipo de comprador">
-                    {[false, true].map((b) => (
-                      <button key={String(b)} type="button" className={business === b ? 'on' : ''} aria-pressed={business === b} onClick={() => { if (b !== business) { setBusiness(b); set({ document: '', company: '' }); } }}>{b ? 'Pessoa jurídica' : 'Pessoa física'}</button>
-                    ))}
-                  </div>
-                  {business ? <Field label="Nome da empresa" error={errors.company} ok={f.company.trim().length > 1}><input name="company" autoComplete="organization" maxLength={120} value={f.company} onChange={(e) => set({ company: e.target.value })} /></Field> : null}
-                  <Field label={business ? 'Nome de quem recebe' : 'Nome completo'} error={errors.name} ok={f.name.trim().length > 2}><input name="name" autoComplete="name" maxLength={120} placeholder="Como está no documento" value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field>
-                  <Field label="E-mail" error={errors.email} ok={isEmail(f.email) && !fixMail}><input name="email" type="email" autoComplete="email" maxLength={160} placeholder="voce@email.com" value={f.email} onChange={(e) => set({ email: e.target.value })} /></Field>
-                  {fixMail ? <button type="button" className="px-fix" onClick={() => set({ email: fixMail })}>Você quis dizer <b>{fixMail}</b>?</button> : null}
-                  {props.confirmEmail ? <Field label="Confirme o e-mail" error={errors.emailConfirm}><input name="emailConfirm" type="email" autoComplete="off" value={f.emailConfirm} onPaste={(e) => e.preventDefault()} onChange={(e) => set({ emailConfirm: e.target.value })} /></Field> : null}
-                  <Field label="Celular / WhatsApp" error={errors.phone} ok={digits(f.phone).length === 11}><input name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="(11) 90000-0000" value={f.phone} onChange={(e) => set({ phone: maskPhone(e.target.value) })} /></Field>
-                  <Field label={business ? 'CNPJ' : `CPF${props.requireDocument ? '' : ' (opcional)'}`} error={errors.document} ok={digits(f.document).length === (business ? 14 : 11)}>
-                    <input name="document" inputMode="numeric" autoComplete="off" placeholder={business ? '00.000.000/0000-00' : '000.000.000-00'} maxLength={business ? 18 : 14} value={f.document} onChange={(e) => set({ document: maskDocument(e.target.value) })} />
-                  </Field>
-                  <button type="submit" className="ck-submit" disabled={soldOut}>{soldOut ? 'Produto esgotado' : 'Ir para entrega'}<Icon name="arrow" /></button>
-                </Step>
-
-                <Step
-                  i={1}
-                  at={step}
-                  onEdit={goTo}
-                  wait="Preencha a identificação para continuar."
-                  done={<>{f.street}, {f.number}{f.complement ? `, ${f.complement}` : ''}<br />{f.city}/{f.state}<br />{method.name}{method.cents ? ` · ${brl(method.cents)}` : ' · Grátis'}</>}
-                  hint="Onde você quer receber?"
-                >
-                  <Field label="CEP" error={errors.zip} ok={cep === 'found' || cep === 'manual'}>
-                    <input name="zip" inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" maxLength={9} value={f.zip} onChange={(e) => void changeZip(e.target.value)} />
-                  </Field>
-                  {cep === 'searching' ? <p className="px-note" role="status"><i className="px-spin" aria-hidden="true" /> Buscando o endereço…</p> : null}
-                  {cepNote ? <p className="px-note" role="status">{cepNote}</p> : null}
-                  {cep === 'found' ? (
-                    <div className="px-address">
-                      <Icon name="pin" size={22} />
-                      <span><b>{f.street}</b>{f.district} · {f.city}/{f.state}</span>
-                      <button type="button" className="ck-link" onClick={() => setCep('manual')}>Corrigir</button>
-                      {(['street', 'district', 'city', 'state'] as const).map((k) => <input key={k} type="hidden" name={k} value={f[k]} />)}
-                    </div>
-                  ) : null}
-                  {cep === 'manual' ? (
-                    <>
-                      <Field label="Rua" error={errors.street}><input name="street" autoComplete="address-line1" maxLength={120} value={f.street} onChange={(e) => set({ street: e.target.value })} /></Field>
-                      <Field label="Bairro" error={errors.district}><input name="district" maxLength={80} value={f.district} onChange={(e) => set({ district: e.target.value })} /></Field>
-                      <div className="px-pair wide">
-                        <Field label="Cidade" error={errors.city}><input name="city" autoComplete="address-level2" maxLength={80} value={f.city} onChange={(e) => set({ city: e.target.value })} /></Field>
-                        <Field label="UF" error={errors.state}>
-                          <select name="state" autoComplete="address-level1" value={f.state} onChange={(e) => set({ state: e.target.value })}>
-                            <option value="">UF</option>
-                            {UF_LIST.map((uf) => <option key={uf}>{uf}</option>)}
-                          </select>
-                        </Field>
-                      </div>
-                    </>
-                  ) : null}
-                  {cep === 'found' || cep === 'manual' ? (
-                    <>
-                      <div className="px-pair">
-                        <Field label="Número" error={errors.number}><input name="number" maxLength={12} value={f.number} onChange={(e) => set({ number: e.target.value })} /></Field>
-                        <Field label="Complemento"><input name="complement" maxLength={60} placeholder="Apto, bloco" value={f.complement} onChange={(e) => set({ complement: e.target.value })} /></Field>
-                      </div>
-                      <fieldset className="px-methods">
-                        <legend>Escolha a entrega</legend>
-                        {methods.map((m) => {
-                          const arrival = arrivalLabel(m);
-                          return (
-                            <label key={m.id} className={m.id === method.id ? 'on' : ''}>
-                              <input type="radio" name="shippingMethod" value={m.id} checked={m.id === method.id} onChange={() => setMethodId(m.id)} />
-                              <span><strong>{m.name}</strong>{arrival ? <small>Pagando hoje, previsão de chegada: {arrival}</small> : null}</span>
-                              <b className={m.cents ? '' : 'free'}>{m.cents ? brl(m.cents) : 'Grátis'}</b>
-                            </label>
-                          );
-                        })}
-                      </fieldset>
-                    </>
-                  ) : null}
-                  <button type="submit" className="ck-submit" disabled={cep === 'searching'}>Ir para pagamento<Icon name="arrow" /></button>
-                </Step>
-              </div>
-
-              <div className="px-col">
-                <Step i={2} at={step} onEdit={goTo} wait="Preencha os dados de entrega para continuar." hint="Falta só gerar o seu Pix.">
-                  <div className="px-pay">
-                    <Icon name="pix" size={30} />
-                    <span><strong>Pix</strong><small>Aprovado em segundos. O código vale {props.pixMinutes} minutos.</small></span>
-                    {pixOff ? <b>{perks.pixPercent}% OFF</b> : <i aria-hidden="true"><Icon name="check" size={14} stroke={3} /></i>}
-                  </div>
-                  {props.bumps.map((b) => (
-                    <label key={b.id} className={`ck-bump b-${props.bumpStyle ?? 'destaque'}${b.photo ? ' pic' : ''}${selected.includes(b.id) ? ' on' : ''}`}>
-                      <input type="checkbox" name="bump" value={b.id} checked={selected.includes(b.id)} onChange={() => setSelected((s) => (s.includes(b.id) ? s.filter((x) => x !== b.id) : [...s, b.id]))} />
-                      <span className="ck-bump-tag">Oferta especial</span>
-                      {b.photo ? <img className="ck-bump-photo" src={b.photo} alt="" loading="lazy" /> : null}
-                      <span className="ck-bump-body"><strong>Sim, eu quero {b.title}</strong>{b.description ? <span className="small muted">{b.description}</span> : null}</span>
-                      <span className="ck-bump-price">+{brl(b.amountCents)}</span>
-                    </label>
-                  ))}
-                  <div className="px-mobile">{couponBox}{lines}</div>
-                  {error ? <div className="alert-error" role="alert">{error}</div> : null}
-                  <button type="submit" className="ck-submit px-go" disabled={soldOut || coupon.checking}>{soldOut ? 'Produto esgotado' : `Gerar Pix de ${brl(total)}`}</button>
-                  <p className="px-safe"><Icon name="lock" size={15} /> Seus dados são usados só nesta compra.</p>
-                </Step>
-                <AfterPayment deadline={deadlineLabel(method)} />
-                {props.guaranteeDays ? (
-                  <div className="ck-card ck-guarantee">
-                    <div className="ck-seal" aria-hidden="true"><b>{props.guaranteeDays}</b><span>dias</span></div>
-                    <div><strong>Garantia de {props.guaranteeDays} dias</strong><p>Se não ficar satisfeito, peça o reembolso dentro do prazo.</p></div>
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          </form>
-
+        <div className={`px-split${phase === 'form' ? ' filling' : ''}`}>
           <aside className="px-side" aria-labelledby="px-order">
+            <div className="px-shop"><StoreBrand name={props.brandName ?? ''} logo={props.brandLogo ?? null} accent="var(--ck-accent)" /></div>
             <section className={`px-order${open ? ' open' : ''}`} ref={order}>
               <button type="button" className="px-peek" aria-expanded={open} aria-controls="px-order-body" onClick={() => setOpen(!open)}>
-                {photo('px-thumb')}
-                <span><strong>Resumo do seu pedido</strong><small>{open ? 'Fechar detalhes' : gallery.length > 1 ? `Ver ${gallery.length} fotos e detalhes` : 'Ver detalhes'}<Icon name="down" size={15} stroke={2.2} /></small></span>
+                <span className="px-thumb">{thumb ? <img src={thumb} alt="" /> : <Parcel />}<em>{units}</em></span>
+                <span><small>Resumo do seu pedido</small><strong>{props.title}</strong><small>{open ? 'Fechar' : gallery.length > 1 ? `Ver ${gallery.length} fotos e detalhes` : 'Ver detalhes'}<Icon name="down" size={15} stroke={2.2} /></small></span>
                 <b><Ticker cents={pix?.amountCents ?? total} /></b>
               </button>
               <div className="px-order-body" id="px-order-body">
-                <h2 id="px-order">Resumo do seu pedido <span>({units + bumps.length})</span></h2>
-                {gallery.length ? <Gallery photos={gallery} title={props.title} chosen={choice.filter(Boolean).join(' · ')} /> : null}
+                {gallery.length ? <Gallery photos={gallery} title={props.title} chosen={choice.filter(Boolean).join(' · ')} /> : <div className="px-crate"><Parcel /></div>}
+                <h2 id="px-order">Resumo do seu pedido</h2>
                 <div className="px-item lead">
-                  {gallery.length ? null : photo('px-item-pic')}
                   <div>
                     <h1>{props.title}</h1>
                     {choice.some(Boolean) ? <p>{choice.map((c, i) => (c ? `${offer.options[i].name}: ${c}` : '')).filter(Boolean).join(' · ')}</p> : null}
-                    {soldOut || locked ? <p>{units} {units === 1 ? 'unidade' : 'unidades'}</p> : (
-                      <div className="px-qty" role="group" aria-label="Quantidade">
-                        <button type="button" aria-label="Diminuir" disabled={units <= 1} onClick={() => setQuantity(units - 1)}>−</button>
-                        <span aria-live="polite">{units}</span>
-                        <button type="button" aria-label="Aumentar" disabled={units >= Math.min(max || 1, PHYSICAL_LIMITS.quantity)} onClick={() => setQuantity(units + 1)}>+</button>
-                      </div>
-                    )}
                   </div>
-                  <b>{brl(products)}</b>
+                  {soldOut || locked ? <p>{units} {units === 1 ? 'unidade' : 'unidades'}</p> : (
+                    <div className="px-qty" role="group" aria-label="Quantidade">
+                      <button type="button" aria-label="Diminuir" disabled={units <= 1} onClick={() => setQuantity(units - 1)}>−</button>
+                      <span aria-live="polite">{units}</span>
+                      <button type="button" aria-label="Aumentar" disabled={units >= Math.min(max || 1, PHYSICAL_LIMITS.quantity)} onClick={() => setQuantity(units + 1)}>+</button>
+                    </div>
+                  )}
                 </div>
                 {soldOut ? <p className="px-err">{variant && !isOfferSoldOut(offer) ? `${variant} está esgotado. Volte à loja e escolha outra opção.` : 'Produto esgotado.'}</p> : stockLeft > 0 && stockLeft <= 10 ? <p className="px-left">{stockLeft === 1 ? 'Última unidade' : `Restam ${stockLeft} unidades`}</p> : null}
                 {mustPick ? (
@@ -600,29 +500,131 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
                 {props.message ? <p className="ck-note">{props.message}</p> : null}
               </div>
             </section>
+          </aside>
+          <div className="px-main">
+            <News perks={perks} shipping={offer.shipping} timer={props.timer ?? null} />
+            {props.top ? <div className="px-slot before">{props.top}</div> : null}
+            <ShippingLabel lines={label} code={digits(f.zip)} stamp={phase === 'pix' ? 'Aguardando Pix' : null} />
+            <form className="px-form" ref={form} onSubmit={submit} noValidate>
+              <TrackingFields linkId={props.linkId} />
+              <input type="hidden" name="quantity" value={units} />
+              {choice.map((c, i) => <input key={i} type="hidden" name="option" value={c ?? ''} />)}
 
-            {props.testimonials.length ? (
-              <div className="ck-card px-quotes">
-                <h2>Quem já comprou</h2>
+              {(phase === 'loading' || phase === 'leaving') && !filming ? <TruckScene phase={phase} brand={props.brandName ?? ''} photo={thumb} /> : null}
+              {phase === 'pix' && pix ? <PixPanel pix={pix} onBack={backToForm} onPaid={paid} /> : null}
+
+              <div hidden={phase !== 'form' && !(filming && phase === 'loading')} className="px-steps">
+                <Step i={0} at={step} title="Para quem é a encomenda?" hint="Comece pelo nome. A etiqueta se preenche com você.">
+                  {business ? <Field label="Nome da empresa" error={errors.company} ok={f.company.trim().length > 1}><input name="company" autoComplete="organization" maxLength={120} value={f.company} onChange={(e) => set({ company: e.target.value })} /></Field> : null}
+                  <Field label={business ? 'Nome de quem recebe' : 'Nome completo'} error={errors.name} ok={f.name.trim().length > 2}><input name="name" autoComplete="name" maxLength={120} placeholder="Como está no documento" value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+                  <Field label="E-mail" error={errors.email} ok={isEmail(f.email) && !fixMail}><input name="email" type="email" autoComplete="email" maxLength={160} placeholder="voce@email.com" value={f.email} onChange={(e) => set({ email: e.target.value })} /></Field>
+                  {fixMail ? <button type="button" className="px-fix" onClick={() => set({ email: fixMail })}>Você quis dizer <b>{fixMail}</b>?</button> : null}
+                  {props.confirmEmail ? <Field label="Confirme o e-mail" error={errors.emailConfirm}><input name="emailConfirm" type="email" autoComplete="off" value={f.emailConfirm} onPaste={(e) => e.preventDefault()} onChange={(e) => set({ emailConfirm: e.target.value })} /></Field> : null}
+                  <Field label="Celular / WhatsApp" error={errors.phone} ok={digits(f.phone).length === 11}><input name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="(11) 90000-0000" value={f.phone} onChange={(e) => set({ phone: maskPhone(e.target.value) })} /></Field>
+                  <Field label={doc} error={errors.document} ok={digits(f.document).length === (business ? 14 : 11)}>
+                    <input name="document" inputMode="numeric" autoComplete="off" placeholder={business ? '00.000.000/0000-00' : '000.000.000-00'} maxLength={business ? 18 : 14} value={f.document} onChange={(e) => set({ document: maskDocument(e.target.value) })} />
+                  </Field>
+                  <button type="button" role="switch" aria-checked={business} className="px-firm" onClick={() => { setBusiness(!business); set({ document: '', company: '' }); }}><i />Comprar como empresa</button>
+                  <button type="submit" className="ck-submit" disabled={soldOut}>{go}<Icon name="arrow" /></button>
+                </Step>
+
+                <Step i={1} at={step} title={first ? `Onde a gente entrega, ${first}?` : 'Onde a gente entrega?'} hint="Digite o CEP e o endereço aparece sozinho.">
+                  <Field label="CEP" error={errors.zip} ok={cep === 'found' || cep === 'manual'}>
+                    <input name="zip" inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" maxLength={9} value={f.zip} onChange={(e) => void changeZip(e.target.value)} />
+                  </Field>
+                  {cep === 'searching' ? <p className="px-note" role="status"><i className="px-spin" aria-hidden="true" /> Buscando o endereço…</p> : null}
+                  {cepNote ? <p className="px-note" role="status">{cepNote}</p> : null}
+                  {cep === 'found' ? (
+                    <div className="px-address">
+                      <Icon name="pin" size={22} />
+                      <span><b>{f.street}</b>{f.district} · {f.city}/{f.state}</span>
+                      <button type="button" className="ck-link" onClick={() => setCep('manual')}>Corrigir</button>
+                      {(['street', 'district', 'city', 'state'] as const).map((k) => <input key={k} type="hidden" name={k} value={f[k]} />)}
+                    </div>
+                  ) : null}
+                  {cep === 'manual' ? (
+                    <>
+                      <Field label="Rua" error={errors.street}><input name="street" autoComplete="address-line1" maxLength={120} value={f.street} onChange={(e) => set({ street: e.target.value })} /></Field>
+                      <Field label="Bairro" error={errors.district}><input name="district" maxLength={80} value={f.district} onChange={(e) => set({ district: e.target.value })} /></Field>
+                      <div className="px-pair wide">
+                        <Field label="Cidade" error={errors.city}><input name="city" autoComplete="address-level2" maxLength={80} value={f.city} onChange={(e) => set({ city: e.target.value })} /></Field>
+                        <Field label="UF" error={errors.state}>
+                          <select name="state" autoComplete="address-level1" value={f.state} onChange={(e) => set({ state: e.target.value })}>
+                            <option value="">UF</option>
+                            {UF_LIST.map((uf) => <option key={uf}>{uf}</option>)}
+                          </select>
+                        </Field>
+                      </div>
+                    </>
+                  ) : null}
+                  {cep === 'found' || cep === 'manual' ? (
+                    <>
+                      <div className="px-pair">
+                        <Field label="Número" error={errors.number}><input name="number" maxLength={12} value={f.number} onChange={(e) => set({ number: e.target.value })} /></Field>
+                        <Field label="Complemento"><input name="complement" maxLength={60} placeholder="Apto, bloco" value={f.complement} onChange={(e) => set({ complement: e.target.value })} /></Field>
+                      </div>
+                      <fieldset className="px-methods">
+                        <legend>Como você quer receber</legend>
+                        {methods.map((m) => {
+                          const arrival = arrivalLabel(m);
+                          return (
+                            <label key={m.id} className={m.id === method.id ? 'on' : ''}>
+                              <input type="radio" name="shippingMethod" value={m.id} checked={m.id === method.id} onChange={() => setMethodId(m.id)} />
+                              <span><strong>{m.name}</strong>{arrival ? <small>Previsão: {arrival}</small> : null}</span>
+                              <b className={m.cents ? '' : 'free'}>{m.cents ? brl(m.cents) : 'Grátis'}</b>
+                            </label>
+                          );
+                        })}
+                      </fieldset>
+                    </>
+                  ) : null}
+                  <button type="submit" className="ck-submit" disabled={cep === 'searching'}>Enviar para este endereço<Icon name="arrow" /></button>
+                </Step>
+
+                <Step i={2} at={step} title="Tudo pronto. Falta o Pix." hint="Confira a etiqueta acima. Se algo mudou, toque em Alterar.">
+                  <div className="px-pay">
+                    <Icon name="pix" size={30} />
+                    <span><strong>Pix</strong><small>Cai em segundos. O código vale por {props.pixMinutes} minutos.</small></span>
+                    {pixOff ? <b>{perks.pixPercent}% de desconto</b> : null}
+                  </div>
+                  {props.bumps.map((b) => (
+                    <label key={b.id} className={`ck-bump b-${props.bumpStyle ?? 'destaque'}${b.photo ? ' pic' : ''}${selected.includes(b.id) ? ' on' : ''}`}>
+                      <input type="checkbox" name="bump" value={b.id} checked={selected.includes(b.id)} onChange={() => setSelected((s) => (s.includes(b.id) ? s.filter((x) => x !== b.id) : [...s, b.id]))} />
+                      <span className="ck-bump-tag">Oferta especial</span>
+                      {b.photo ? <img className="ck-bump-photo" src={b.photo} alt="" loading="lazy" /> : null}
+                      <span className="ck-bump-body"><strong>Sim, eu quero {b.title}</strong>{b.description ? <span className="small muted">{b.description}</span> : null}</span>
+                      <span className="ck-bump-price">+{brl(b.amountCents)}</span>
+                    </label>
+                  ))}
+                  <div className="px-mobile">{couponBox}{lines}</div>
+                  {error ? <div className="alert-error" role="alert">{error}</div> : null}
+                  <button type="submit" className="ck-submit px-go" disabled={soldOut || coupon.checking}>{go}</button>
+                  <p className="px-safe"><Icon name="lock" size={15} /> Seus dados são usados só nesta compra.</p>
+                </Step>
+              </div>
+            </form>
+            {props.guaranteeDays || props.testimonials.length ? (
+              <div className="px-more">
+                {props.guaranteeDays ? (
+                  <div className="px-promise"><Icon name="shield" size={26} /><div><strong>Garantia de {props.guaranteeDays} dias</strong><p>Se não ficar satisfeito, peça o reembolso dentro do prazo.</p></div></div>
+                ) : null}
                 {props.testimonials.map((t, i) => (
                   <figure key={i} className="ck-quote">
-                    <span className="px-face" aria-hidden="true">{t.name.slice(0, 1).toUpperCase()}</span>
-                    <div>
-                      <figcaption>{t.name}</figcaption>
-                      <span className="ck-stars" aria-label="5 estrelas">★★★★★</span>
-                      <blockquote>{t.text}</blockquote>
-                    </div>
+                    <blockquote>{t.text}</blockquote>
+                    <figcaption><span className="ck-stars" aria-label="5 estrelas">★★★★★</span>{t.name}</figcaption>
                   </figure>
                 ))}
               </div>
             ) : null}
-          </aside>
+            {props.bottom ? <div className="px-slot after">{props.bottom}</div> : null}
+            {props.footer}
+          </div>
         </div>
       </div>
       {transparent && !locked ? (
         <div className={`px-dock${dock ? ' on' : ''}`} inert={!dock}>
           <span><small>Total</small><b>{brl(total)}</b></span>
-          <button type="button" className="ck-submit" disabled={soldOut || coupon.checking} onClick={() => form.current?.requestSubmit()}>{step === 2 && !soldOut ? 'Gerar Pix' : go}</button>
+          <button type="button" className="ck-submit" disabled={soldOut || coupon.checking} onClick={() => form.current?.requestSubmit()}>{soldOut ? go : step === 2 ? 'Gerar Pix' : 'Continuar'}</button>
         </div>
       ) : null}
       {transparent ? <DeliveryFilm handle={film} photo={thumb} place={place} theme={() => themeOf(form.current)} /> : null}
