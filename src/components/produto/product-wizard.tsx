@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import type { Delivery } from '@/lib/domain/product-shell';
-import { DELIVERY_CHOICES, DeliveryNote } from './delivery-fields';
+import { DeliveryPicker } from './delivery-fields';
 import { CountedTextarea, ImagePicker } from './image-picker';
 
 const STEPS = ['Informações de produto', 'Modelo de pagamento', 'Configurações'] as const;
@@ -112,31 +112,18 @@ export function ProductWizard({
 
       <section data-step="2" hidden={step !== 2} className="wiz-panel">
         <h2>Configurações</h2>
-        <h3 className="wiz-sub">Canal de entrega</h3>
-        <div className="choice-grid">
-          {DELIVERY_CHOICES.map(([v, t, d]) => (
-            <label key={v} className={`choice${delivery === v ? ' on' : ''}`}>
-              <input type="radio" name="delivery" value={v} checked={delivery === v} onChange={() => setDelivery(v)} />
-              <strong>{t}</strong>
-              <small>{d}</small>
-            </label>
-          ))}
-        </div>
+        <h3 className="wiz-sub">Como o comprador recebe?</h3>
+        <DeliveryPicker value={delivery} onChange={setDelivery} />
         {delivery === 'physical' ? (
           <div className="form-row" style={{ marginTop: 16 }}>
             <label>Frete fixo (R$, vazio = grátis)<input name="shipping" inputMode="decimal" placeholder="19,90" /></label>
             <label>Estoque (vazio = ilimitado)<input name="stock" inputMode="numeric" pattern="[0-9]*" placeholder="100" /></label>
           </div>
-        ) : (
-          <div style={{ marginTop: 16 }}>
-            {delivery === 'members' ? null : (
-              <label>
-                Link de acesso
-                <input name="accessUrl" type="url" required maxLength={500} placeholder="https://membros.seusite.com" />
-              </label>
-            )}
-            <DeliveryNote delivery={delivery} />
-          </div>
+        ) : delivery === 'members' ? null : (
+          <label style={{ marginTop: 16 }}>
+            Link de acesso
+            <input name="accessUrl" type="url" required maxLength={500} placeholder="https://membros.seusite.com" />
+          </label>
         )}
         <div className="form-row">
           <label>
