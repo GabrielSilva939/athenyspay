@@ -793,10 +793,13 @@ CREATE TABLE IF NOT EXISTS product_variants (
 );
 
 -- Opções de frete do produto. Sem linha aqui, vale o frete fixo de products.shipping_cents.
+-- origin_*: cidade de onde o pedido sai (vazio: a do cadastro da loja).
 CREATE TABLE IF NOT EXISTS product_shipping (
   product_id TEXT PRIMARY KEY REFERENCES products(id),
   methods TEXT NOT NULL,
   free_from_cents INTEGER,
+  origin_city TEXT,
+  origin_state TEXT,
   updated_at TEXT NOT NULL
 );
 

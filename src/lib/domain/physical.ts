@@ -8,6 +8,7 @@ import {
   maxQuantity,
   quoteShipping,
   variantLabel,
+  type OrderRoute,
   type PhysicalOffer,
   type ProductOption,
   type ShippingMethod,
@@ -15,6 +16,7 @@ import {
   type Variant,
 } from '../physical';
 import { audit } from './audit';
+import { findCity } from './cities';
 import { parseImage } from './images';
 import { getProduct, type ProductRow } from './products';
 
@@ -179,7 +181,7 @@ export async function getOptions(productId: string): Promise<{ options: ProductO
 
 export type ShippingInput = { name: string; price: string; minDays: string; maxDays: string };
 
-export function cleanShippingSetup(rows: ShippingInput[], freeFrom: string): ShippingSetup {
+export function cleanShippingSetup(rows: ShippingInput[], freeFrom: string, origin = { city: '', uf: '' }): ShippingSetup {
   const days = (raw: string, name: string) => {
     const t = String(raw ?? '').trim();
     if (!t) return null;
@@ -201,7 +203,10 @@ export function cleanShippingSetup(rows: ShippingInput[], freeFrom: string): Shi
   });
   const free = freeFrom.trim() ? parseBRL(freeFrom) : null;
   if (free !== null && (!Number.isInteger(free) || free < 100)) throw new AppError('Frete grátis: informe um valor a partir de R$ 1,00.', 400, 'invalid_shipping');
-  return { methods, freeFromCents: free };
+  const city = origin.city.trim();
+  const from = findCity(city, origin.uf);
+  if (city && !from) throw new AppError('Não achamos a cidade de saída. Confira o nome e a UF.', 400, 'invalid_shipping');
+  return { methods, freeFromCents: free, origin: from && { city: from.city, uf: from.uf } };
 }
 
 export async function saveShippingSetup(merchantId: string, productId: string, setup: ShippingSetup, actorId: string): Promise<void> {
@@ -209,9 +214,10 @@ export async function saveShippingSetup(merchantId: string, productId: string, s
   const now = nowIso();
   await Promise.all([
     db().run(
-      `INSERT INTO product_shipping (product_id, methods, free_from_cents, updated_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(product_id) DO UPDATE SET methods = excluded.methods, free_from_cents = excluded.free_from_cents, updated_at = excluded.updated_at`,
-      [productId, JSON.stringify(setup.methods), setup.freeFromCents, now],
+      `INSERT INTO product_shipping (product_id, methods, free_from_cents, origin_city, origin_state, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(product_id) DO UPDATE SET methods = excluded.methods, free_from_cents = excluded.free_from_cents,
+         origin_city = excluded.origin_city, origin_state = excluded.origin_state, updated_at = excluded.updated_at`,
+      [productId, JSON.stringify(setup.methods), setup.freeFromCents, setup.origin?.city ?? null, setup.origin?.uf ?? null, now],
     ),
     // O frete fixo do produto acompanha a opção mais barata.
     db().run('UPDATE products SET shipping_cents = ?, updated_at = ? WHERE id = ?', [Math.min(...setup.methods.map((m) => m.cents)), now, productId]),
@@ -220,9 +226,18 @@ export async function saveShippingSetup(merchantId: string, productId: string, s
 }
 
 export async function getShippingSetup(product: Pick<ProductRow, 'id' | 'shipping_cents'>): Promise<ShippingSetup> {
-  const row = await db().first<{ methods: string; free_from_cents: number | null }>('SELECT methods, free_from_cents FROM product_shipping WHERE product_id = ?', [product.id]);
-  if (row) return { methods: JSON.parse(row.methods) as ShippingMethod[], freeFromCents: row.free_from_cents };
-  return { methods: [{ id: 'f1', name: 'Entrega padrão', cents: product.shipping_cents, minDays: null, maxDays: null }], freeFromCents: null };
+  const row = await db().first<{ methods: string; free_from_cents: number | null; origin_city: string | null; origin_state: string | null }>(
+    'SELECT methods, free_from_cents, origin_city, origin_state FROM product_shipping WHERE product_id = ?',
+    [product.id],
+  );
+  if (row) {
+    return {
+      methods: JSON.parse(row.methods) as ShippingMethod[],
+      freeFromCents: row.free_from_cents,
+      origin: row.origin_city && row.origin_state ? { city: row.origin_city, uf: row.origin_state } : null,
+    };
+  }
+  return { methods: [{ id: 'f1', name: 'Entrega padrão', cents: product.shipping_cents, minDays: null, maxDays: null }], freeFromCents: null, origin: null };
 }
 
 /* ----------------------------- Checkout e pedido ----------------------------- */
@@ -284,4 +299,23 @@ export async function saveOrderItem(paymentId: string, productId: string, unitCe
 
 export async function getOrderItem(paymentId: string): Promise<OrderItemRow | undefined> {
   return db().first<OrderItemRow>('SELECT * FROM order_items WHERE payment_id = ?', [paymentId]);
+}
+
+/** Rota do pedido no mapa: da cidade do produto (ou do cadastro da loja) até a do comprador. */
+export async function getOrderRoute(paymentId: string): Promise<OrderRoute> {
+  const r = await db().first<Record<'city' | 'state' | 'origin_city' | 'origin_state' | 'store_city' | 'store_state' | 'shipping_method' | 'shipping_deadline', string | null>>(
+    `SELECT s.city, s.state, ps.origin_city, ps.origin_state, mp.city AS store_city, mp.state AS store_state, i.shipping_method, i.shipping_deadline
+     FROM order_shipping s
+     LEFT JOIN product_shipping ps ON ps.product_id = s.product_id
+     LEFT JOIN merchant_profiles mp ON mp.merchant_id = s.merchant_id
+     LEFT JOIN order_items i ON i.payment_id = s.payment_id
+     WHERE s.payment_id = ?`,
+    [paymentId],
+  );
+  if (!r) return { from: null, to: null, delivery: null };
+  return {
+    from: r.origin_city ? findCity(r.origin_city, r.origin_state) : findCity(r.store_city, r.store_state),
+    to: findCity(r.city, r.state),
+    delivery: [r.shipping_method, r.shipping_deadline].filter(Boolean).join(', ') || null,
+  };
 }

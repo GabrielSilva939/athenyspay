@@ -23,8 +23,8 @@ export const metadata = { title: 'Pagamento', robots: { index: false, follow: fa
 const DEFAULT_ACCENT = '#D9A84E';
 const maskEmail = (e: string) => e.replace(/^(.{1,2})[^@]*/, '$1***');
 
-export default async function CheckoutPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default async function CheckoutPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ origem?: string }> }) {
+  const [{ id }, { origem }] = await Promise.all([params, searchParams]);
   // Conferência imediata no parceiro (Efí): a página atualiza a cada 5 s enquanto o Pix está pendente.
   const payment = await getPaymentChecked(id);
   if (!payment) notFound();
@@ -174,7 +174,8 @@ export default async function CheckoutPage({ params }: { params: Promise<{ id: s
       </div>
       <PixelScripts
         pixels={pixels}
-        purchase={payment.status === 'paid' ? { orderId: payment.id, valueCents: payment.amount_cents } : undefined}
+        // Quem vem do checkout com o Pix na própria página já teve a compra contada lá.
+        purchase={payment.status === 'paid' && origem !== 'checkout' ? { orderId: payment.id, valueCents: payment.amount_cents } : undefined}
       />
     </div>
   );

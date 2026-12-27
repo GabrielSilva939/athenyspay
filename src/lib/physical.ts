@@ -7,7 +7,8 @@ export type OptionValue = { label: string; photo: string | null };
 export type ProductOption = { name: string; values: OptionValue[] };
 export type Variant = { label: string; stock: number | null };
 export type ShippingMethod = { id: string; name: string; cents: number; minDays: number | null; maxDays: number | null };
-export type ShippingSetup = { methods: ShippingMethod[]; freeFromCents: number | null };
+export type ShippingOrigin = { city: string; uf: string };
+export type ShippingSetup = { methods: ShippingMethod[]; freeFromCents: number | null; origin: ShippingOrigin | null };
 
 /** Tudo o que o checkout precisa saber sobre um produto físico. */
 export type PhysicalOffer = {
@@ -90,5 +91,9 @@ export function deadlineLabel(m: Pick<ShippingMethod, 'minDays' | 'maxDays'>): s
   return `${a} a ${last} dias úteis`;
 }
 
+export type City = { city: string; uf: string; lat: number; lng: number };
+/** De onde sai e para onde vai um pedido. Cidade não achada na lista fica vazia, e o checkout não mostra o mapa. */
+export type OrderRoute = { from: City | null; to: City | null; delivery: string | null };
+
 /** Pix pronto para pagar dentro do checkout. */
-export type PixOrder = { id: string; code: string; qr: string; expiresAt: string; amountCents: number };
+export type PixOrder = { id: string; code: string; qr: string; expiresAt: string; amountCents: number; route: OrderRoute };

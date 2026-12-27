@@ -1,29 +1,29 @@
 import * as THREE from 'three';
-import { WIDTH, type Area, type Building, type Place, type Point, type Road } from './geo';
-import { clamp, drawn, fitText, ramp, seeded } from './tools';
+import { CAPITALS, NEIGHBORS, STATES, findRoute, project, roads, type Point } from './route';
+import type { City } from '@/lib/physical';
+import { clamp, drawn, fitText, ramp } from './tools';
 import { buildTruck, forgetWhite, type Label } from './truck';
 import { forgetGlow } from './world';
 
 /**
- * Filme do pagamento aprovado: o bairro do comprador em maquete, feito com as ruas de verdade,
- * a linha da rota correndo até o CEP e o caminhão da loja no começo do caminho. O caminhão não chega:
- * a entrega ainda leva dias. Como no outro filme, tudo sai do tempo `t`.
+ * Filme do pagamento aprovado: o Brasil inteiro em relevo, visto do alto, e a rota tracejada que sai da cidade
+ * da loja e corre pelas rodovias até a cidade do comprador. O caminhão fica no começo do caminho: a entrega
+ * ainda leva dias. Como no outro filme, tudo sai do tempo `t`.
  */
 
 /** Os mesmos tempos estão em arrival-film.tsx. */
 export const APPROVED_UNTIL = 1.9;
-/** A linha sai do caminhão e chega ao CEP entre estes dois momentos. */
-const LINE_FROM = 2.7;
-const LINE_TO = 5.3;
-export const MAP_END = 9;
+/** Os traços saem do caminhão e chegam à cidade do comprador entre estes dois momentos. */
+const LINE_FROM = 2.9;
+const LINE_TO = 5.4;
+export const SETTLED_AT = 6;
 
-const TRUCK = 2.7;
-const PAPER = '#e4d6c2';
-/** Céu claro do fim de tarde, para onde o bairro some ao longe. */
-const AIR = '#f0dcc4';
-const COLORS: Record<Area['kind'], string> = { green: '#b9c795', wood: '#a3b883', water: '#8fb6c6', sand: '#e6d3ab' };
+const SEA = '#2c5f70';
+const AIR = '#17323d';
+/** Altura do Brasil sobre o mar. */
+const TOP = 9;
 
-export type MapInput = Label & { photo: HTMLCanvasElement | null; initial: string; spot: Place };
+export type MapInput = Omit<Label, 'to' | 'place'> & { photo: HTMLCanvasElement | null; initial: string; from: City | null; to: City };
 export type MapFilm = {
   canvas: HTMLCanvasElement;
   resize: (w: number, h: number) => void;
@@ -33,10 +33,8 @@ export type MapFilm = {
   dispose: () => void;
 };
 
-/* ---------- Caminho com curvas suaves ---------- */
-
-function smoothTrack(route: Point[]) {
-  const step = 2;
+/** Caminho com curvas suaves e pontos a cada `step`, para andar por ele em distância. */
+function smoothTrack(route: Point[], step: number) {
   const even = (line: Point[]) => {
     const out: Point[] = [line[0]];
     let left = step;
@@ -55,249 +53,118 @@ function smoothTrack(route: Point[]) {
     out.push(line[line.length - 1]);
     return out;
   };
-  const blur = (line: Point[], r: number) =>
-    line.map((_, i): Point => {
-      const n = Math.min(r, i, line.length - 1 - i);
-      let [x, z, w] = [0, 0, 0];
-      for (let k = -n; k <= n; k++) {
-        const g = 1 - Math.abs(k) / (n + 1);
-        x += line[i + k][0] * g;
-        z += line[i + k][1] * g;
-        w += g;
-      }
-      return [x / w, z / w];
-    });
-  const line = even(blur(even(route), 5));
-  // A câmera segue uma versão bem mais lisa do caminho, para não chicotear nas esquinas.
-  const calm = blur(blur(line, 32), 32);
+  const rough = even(route);
+  const line = rough.map((_, i): Point => {
+    const n = Math.min(4, i, rough.length - 1 - i);
+    let [x, z, w] = [0, 0, 0];
+    for (let k = -n; k <= n; k++) {
+      const g = 1 - Math.abs(k) / (n + 1);
+      x += rough[i + k][0] * g;
+      z += rough[i + k][1] * g;
+      w += g;
+    }
+    return [x / w, z / w];
+  });
   const length = (line.length - 1) * step;
-  const pick = (l: Point[], d: number): Point => {
-    const f = clamp(d / step, 0, l.length - 1.001);
-    const i = Math.floor(f);
-    return [l[i][0] + (l[i + 1][0] - l[i][0]) * (f - i), l[i][1] + (l[i + 1][1] - l[i][1]) * (f - i)];
+  return {
+    line,
+    length,
+    at: (d: number): Point => {
+      const f = clamp(d / step, 0, line.length - 1.001);
+      const i = Math.floor(f);
+      const next = line[i + 1] ?? line[i];
+      return [line[i][0] + (next[0] - line[i][0]) * (f - i), line[i][1] + (next[1] - line[i][1]) * (f - i)];
+    },
   };
-  return { line, length, at: (d: number) => pick(line, d), eye: (d: number) => pick(calm, d) };
 }
 
-/* ---------- Mapa pintado ---------- */
+/* ---------- Brasil em relevo ---------- */
 
-function paintMap(place: Place, center: Point, side: number, px: number, up: Point, detail: boolean) {
+/** Folha onde o país é pintado: mesma medida nos dois lados. */
+const SHEET = 480;
+
+function paintBrazil(px: number, chosen: Set<string>, accent: string) {
   const t = drawn(px, px, (g) => {
-    const k = px / side;
-    g.fillStyle = PAPER;
-    g.fillRect(0, 0, px, px);
-    g.setTransform(k, 0, 0, k, px / 2 - center[0] * k, px / 2 - center[1] * k);
-    const trace = (line: Point[]) => line.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p)));
-    for (const kind of ['sand', 'green', 'wood', 'water'] as const) {
-      g.fillStyle = COLORS[kind];
-      for (const a of place.areas) if (a.kind === kind) {
-        g.beginPath();
-        a.rings.forEach((r) => {
-          trace(r);
-          g.closePath();
-        });
-        g.fill('evenodd');
-      }
-    }
-    g.lineJoin = g.lineCap = 'round';
-    g.strokeStyle = COLORS.water;
-    g.lineWidth = 5;
-    g.beginPath();
-    place.streams.forEach(trace);
-    g.stroke();
-
-    const order = ['path', 'service', 'minor', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
-    const real = place.roads.filter((r) => !r.name && r.level >= 0);
-    const stroke = (kind: string, color: string, extra: number) => {
-      g.strokeStyle = color;
-      g.lineWidth = WIDTH[kind] + extra;
-      g.beginPath();
-      for (const r of real) if (r.kind === kind) trace(r.line);
-      g.stroke();
+    const k = px / SHEET;
+    g.setTransform(k, 0, 0, k, px / 2, px / 2);
+    const trace = (ring: Point[]) => {
+      ring.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p)));
+      g.closePath();
     };
-    if (detail) {
-      g.setLineDash([3, 4]);
-      stroke('path', '#cdbda5', -0.6);
-      g.setLineDash([]);
+    g.fillStyle = '#f1e6d4';
+    g.fillRect(-SHEET, -SHEET, SHEET * 2, SHEET * 2);
+    const tones = ['#f7ecd9', '#ecdcc2', '#f2e4cd', '#e6d3b5'];
+    STATES.forEach((s, i) => {
+      g.beginPath();
+      s.rings.forEach(trace);
+      g.fillStyle = tones[(i * 7) % 4];
+      g.fill();
+      if (!chosen.has(s.uf)) return;
+      g.globalAlpha = 0.55;
+      g.fillStyle = accent;
+      g.fill();
+      g.globalAlpha = 1;
+    });
+    g.lineCap = g.lineJoin = 'round';
+    for (const main of [false, true]) {
+      g.strokeStyle = main ? '#bfa27a' : '#d3bf9f';
+      g.lineWidth = main ? 0.42 : 0.24;
+      g.beginPath();
+      for (const [a, b] of roads(main)) {
+        g.moveTo(...a);
+        g.lineTo(...b);
+      }
+      g.stroke();
     }
-    for (const kind of order.slice(1)) stroke(kind, '#c9b79d', 2.4);
-    for (const kind of order.slice(1)) stroke(kind, ['primary', 'trunk', 'motorway'].includes(kind) ? '#fff3d8' : '#fbf5ea', 0);
-    if (!detail) return;
-
-    /* Nomes das ruas, virados para quem olha de trás do caminhão */
-    const taken: [Point, number, string][] = [];
-    g.fillStyle = '#7d6d58';
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 1.1;
+    g.beginPath();
+    for (const s of STATES) s.rings.forEach(trace);
+    g.stroke();
+    /* Sigla dos estados e um ponto em cada capital */
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    for (const r of place.roads) {
-      if (!r.name || r.line.length < 2 || r.kind === 'path') continue;
-      const size = Math.min(8.5, (WIDTH[r.kind] ?? 9) * 0.7);
-      g.font = `600 ${size}px Inter, system-ui, sans-serif`;
-      const w = g.measureText(r.name).width;
-      for (let i = 1; i < r.line.length; i++) {
-        const [a, b] = [r.line[i - 1], r.line[i]];
-        const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        for (let at = w / 2 + 14; at + w / 2 + 14 < d; at += w + 130) {
-          const p: Point = [a[0] + ((b[0] - a[0]) * at) / d, a[1] + ((b[1] - a[1]) * at) / d];
-          if (taken.some(([q, l, n]) => Math.hypot(q[0] - p[0], q[1] - p[1]) < (n === r.name ? 150 : (l + w) / 2 + 6))) continue;
-          taken.push([p, w, r.name]);
-          let turn = Math.atan2(b[1] - a[1], b[0] - a[0]);
-          // O alto da letra aponta para longe da câmera.
-          if (Math.sin(turn) * up[0] - Math.cos(turn) * up[1] < 0) turn += Math.PI;
-          g.save();
-          g.translate(...p);
-          g.rotate(turn);
-          g.fillText(r.name, 0, 0);
-          g.restore();
-        }
-      }
+    g.fillStyle = 'rgba(120,92,58,.62)';
+    for (const s of STATES) {
+      const ring = s.rings.reduce((a, b) => (b.length > a.length ? b : a));
+      const [xs, ys] = [ring.map((p) => p[0]), ring.map((p) => p[1])];
+      const wide = Math.max(...xs) - Math.min(...xs);
+      if (wide < 18) continue;
+      g.font = `700 ${Math.min(13, wide * 0.17)}px Inter, system-ui, sans-serif`;
+      g.fillText(s.uf, xs.reduce((a, b) => a + b, 0) / xs.length, ys.reduce((a, b) => a + b, 0) / ys.length);
+    }
+    for (const [, x, y] of CAPITALS) {
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(x, y, 1.5, 0, 7);
+      g.fill();
+      g.fillStyle = '#a38a6a';
+      g.beginPath();
+      g.arc(x, y, 0.95, 0, 7);
+      g.fill();
     }
   });
   t.anisotropy = 16;
+  // A folha é lida direto pelas medidas do mapa.
+  t.repeat.set(1 / SHEET, 1 / SHEET);
+  t.offset.set(0.5, 0.5);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
 
-/* ---------- Prédios em um objeto só ---------- */
-
-function buildBlocks(buildings: Building[], near: (p: Point) => number) {
-  const pos: number[] = [];
-  const normal: number[] = [];
-  const color: number[] = [];
-  const uv: number[] = [];
-  const rnd = seeded(21);
-  const c = new THREE.Color();
-  const push = (p: number[], n: number[], tint: THREE.Color, u = 0.01, v = 0.01) => {
-    uv.push(u, v);
-    pos.push(...p);
-    normal.push(...n);
-    color.push(tint.r, tint.g, tint.b);
-  };
-  for (const b of buildings) {
-    const outer = b.rings[0];
-    const mid: Point = [outer.reduce((s, p) => s + p[0], 0) / outer.length, outer.reduce((s, p) => s + p[1], 0) / outer.length];
-    if (near(mid) > 560) continue;
-    // Prédio alto fica proporcionalmente menor, para não esconder o caminhão.
-    const h = 3.5 + 2.1 * Math.sqrt(Math.max(0, b.height - 2));
-    const tone = rnd();
-    const roof = c.clone().set('#f7efe3').lerp(new THREE.Color('#d9c8b6'), tone);
-    const wall = c.clone().set('#f2e8db').lerp(new THREE.Color('#d3bfae'), rnd());
-    // Embaixo mais escuro: dá peso ao prédio, como sombra de contato.
-    const foot = wall.clone().multiplyScalar(0.66);
-    let along = Math.floor(rnd() * 8);
-    const loops = b.rings.map((r) => {
-      const last = r[r.length - 1];
-      const open = r[0][0] === last[0] && r[0][1] === last[1] ? r.slice(0, -1) : r;
-      return open.map((p) => new THREE.Vector2(...p));
-    });
-    if (loops[0].length < 3) continue;
-    loops.forEach((loop, i) => {
-      if (THREE.ShapeUtils.isClockWise(loop) !== (i > 0)) loop.reverse();
-      loop.forEach((p, k) => {
-        const q = loop[(k + 1) % loop.length];
-        const d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-        const n = [(q.y - p.y) / d, 0, -(q.x - p.x) / d];
-        const [a0, b0, a1, b1] = [[p.x, 0, p.y], [q.x, 0, q.y], [p.x, h, p.y], [q.x, h, q.y]];
-        // Uma janela a cada 3,4 m, sempre inteira na parede.
-        const cells = Math.max(1, Math.round(d / 3.4));
-        const rows = Math.max(1, Math.round(h / 3.1));
-        for (const v of [a0, a1, b0, b0, a1, b1]) push(v, n, v[1] ? wall : foot, (along + (v[0] === q.x && v[2] === q.y ? cells : 0)) / 8, (v[1] ? rows : 0) / 8);
-        along += cells;
-      });
-    });
-    const flat = loops.flat();
-    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(loops[0], loops.slice(1))) for (const v of [i, k, j]) push([flat[v].x, h, flat[v].y], [0, 1, 0], roof);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  const windows = drawn(512, 512, (g) => {
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, 512, 512);
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-      const lit = rnd();
-      g.fillStyle = lit > 0.9 ? '#ffd58a' : lit > 0.45 ? '#8d8792' : '#a9a1a6';
-      g.fillRect(x * 64 + 14, y * 64 + 14, 36, 34);
-    }
-  });
-  windows.wrapS = windows.wrapT = THREE.RepeatWrapping;
-  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: windows, vertexColors: true, side: THREE.DoubleSide }));
-  m.castShadow = m.receiveShadow = true;
-  return m;
+/** Chapa com a forma de um contorno, deitada no chão. Cada uma passa um pouco da borda, para não abrir fresta entre vizinhas. */
+function slab(rings: Point[][], height: number) {
+  const shapes = rings.map((r) => new THREE.Shape(r.map((p) => new THREE.Vector2(p[0], -p[1]))));
+  return new THREE.ExtrudeGeometry(shapes, { depth: height, bevelEnabled: true, bevelOffset: 0.3, bevelSize: 0, bevelThickness: 0.01, bevelSegments: 1 }).rotateX(-Math.PI / 2);
 }
 
-/* ---------- Árvores ---------- */
+/* ---------- Marcas sobre o mapa ---------- */
 
-function inside(p: Point, ring: Point[]) {
-  let hit = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [a, b] = [ring[i], ring[j]];
-    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) hit = !hit;
-  }
-  return hit;
-}
-
-function buildTrees(place: Place, near: (p: Point) => number) {
-  const rnd = seeded(5);
-  const spots: Point[] = [];
-  const blocked = (p: Point) => place.buildings.some((b) => Math.abs(b.rings[0][0][0] - p[0]) < 90 && Math.abs(b.rings[0][0][1] - p[1]) < 90 && inside(p, b.rings[0]));
-  for (const a of place.areas) {
-    if (a.kind !== 'green' && a.kind !== 'wood') continue;
-    const xs = a.rings[0].map((p) => p[0]);
-    const zs = a.rings[0].map((p) => p[1]);
-    const gap = a.kind === 'wood' ? 11 : 19;
-    const lo = (v: number[]) => Math.max(-900, Math.min(...v));
-    const hi = (v: number[]) => Math.min(900, Math.max(...v));
-    for (let x = lo(xs); x < hi(xs); x += gap) for (let z = lo(zs); z < hi(zs); z += gap) {
-      const p: Point = [x + rnd() * gap, z + rnd() * gap];
-      if (spots.length < 1400 && near(p) < 380 && inside(p, a.rings[0])) spots.push(p);
-    }
-  }
-  // Árvores de calçada nas ruas de bairro.
-  for (const r of place.roads) {
-    if (r.name || !['minor', 'tertiary', 'secondary'].includes(r.kind)) continue;
-    for (let i = 1; i < r.line.length; i++) {
-      const [a, b] = [r.line[i - 1], r.line[i]];
-      const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      for (let at = 12 + rnd() * 12; at < d - 12; at += 13 + rnd() * 17) {
-        const s = (rnd() > 0.5 ? 1 : -1) * (WIDTH[r.kind] / 2 + 2.6);
-        const p: Point = [a[0] + ((b[0] - a[0]) * at) / d - ((b[1] - a[1]) / d) * s, a[1] + ((b[1] - a[1]) * at) / d + ((b[0] - a[0]) / d) * s];
-        if (spots.length < 2600 && near(p) < 340 && !blocked(p)) spots.push(p);
-      }
-    }
-  }
-  const geo = new THREE.IcosahedronGeometry(1, 1);
-  const m = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial(), spots.length);
-  const at = new THREE.Matrix4();
-  const tint = new THREE.Color();
-  spots.forEach((p, i) => {
-    const s = 2.1 + rnd() * 1.7;
-    m.setMatrixAt(i, at.makeScale(s, s * 1.15, s).setPosition(p[0], s * 1.05, p[1]));
-    m.setColorAt(i, tint.setHSL(0.2 + rnd() * 0.07, 0.3 + rnd() * 0.12, 0.42 + rnd() * 0.12));
-  });
-  m.castShadow = m.receiveShadow = true;
-  m.frustumCulled = false;
-  return m;
-}
-
-/* ---------- Linha do caminho e alfinete ---------- */
-
-function ribbon(line: Point[], width: number, y: number) {
-  const pos: number[] = [];
-  const index: number[] = [];
-  line.forEach((p, i) => {
-    const [a, b] = [line[Math.max(0, i - 1)], line[Math.min(line.length - 1, i + 1)]];
-    const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const [nx, nz] = [(-(b[1] - a[1]) / d) * (width / 2), ((b[0] - a[0]) / d) * (width / 2)];
-    pos.push(p[0] - nx, y, p[1] - nz, p[0] + nx, y, p[1] + nz);
-    if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1);
-  });
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setIndex(index);
-  return geo;
-}
+const sprite = (map: THREE.Texture, order: number) => {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, toneMapped: false, fog: false, transparent: true }));
+  s.renderOrder = order;
+  return s;
+};
 
 function buildPin(input: MapInput) {
   const map = drawn(384, 480, (g) => {
@@ -328,10 +195,51 @@ function buildPin(input: MapInput) {
     }
     g.restore();
   });
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, toneMapped: false, fog: false, transparent: true }));
+  const s = sprite(map, 10);
   s.center.set(0.5, 28 / 480);
-  s.renderOrder = 10;
   return s;
+}
+
+/** Placa com o nome da cidade. */
+function buildName({ city, uf }: City) {
+  const map = drawn(640, 128, (g) => {
+    const text = `${city}, ${uf}`;
+    g.font = '700 58px Inter, system-ui, sans-serif';
+    const w = Math.min(600, g.measureText(text).width + 64);
+    g.shadowColor = 'rgba(40,26,8,.3)';
+    g.shadowBlur = 14;
+    g.shadowOffsetY = 4;
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.roundRect(320 - w / 2, 18, w, 88, 44);
+    g.fill();
+    g.shadowColor = 'transparent';
+    g.fillStyle = '#231b14';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    fitText(g, text, 320, 64, w - 50, 54);
+  });
+  return sprite(map, 11);
+}
+
+function buildClouds() {
+  const map = drawn(256, 256, (g) => {
+    for (const [x, y, r] of [[92, 140, 74], [150, 118, 88], [186, 150, 60], [128, 160, 70]]) {
+      const s = g.createRadialGradient(x, y, 0, x, y, r);
+      s.addColorStop(0, 'rgba(255,255,255,.55)');
+      s.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = s;
+      g.fillRect(0, 0, 256, 256);
+    }
+  });
+  const group = new THREE.Group();
+  const spots: [number, number, number][] = [[-210, -170, 150], [230, -120, 130], [170, 150, 150], [-190, 130, 170], [40, -250, 140], [-40, 260, 160]];
+  for (const [x, z, size] of spots) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(size * 1.5, size).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+    m.position.set(x, 70, z);
+    group.add(m);
+  }
+  return group;
 }
 
 /* ---------- Filme ---------- */
@@ -351,59 +259,53 @@ export async function createMapFilm(input: MapInput): Promise<MapFilm | null> {
     return null;
   }
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
-  const place = input.spot;
-  const track = smoothTrack(place.route);
-  const near = (p: Point) => {
-    let d = Infinity;
-    for (let i = 0; i < track.line.length; i += 12) d = Math.min(d, Math.hypot(track.line[i][0] - p[0], track.line[i][1] - p[1]));
-    return d;
-  };
-  const from = track.line[0];
-  const away = Math.hypot(...from) || 1;
-  const forward: Point = [-from[0] / away, -from[1] / away];
+  const goal = project(input.to.lat, input.to.lng);
+  const origin = input.from ? project(input.from.lat, input.from.lng) : goal;
+  const straight = Math.hypot(goal[0] - origin[0], goal[1] - origin[1]);
+  // Mesma cidade ou vizinha: não há estrada para mostrar, só o lugar.
+  const travels = straight > 2;
+  const track = smoothTrack(travels ? findRoute(origin, goal) : [[origin[0] - 0.5, origin[1]], [origin[0] + 0.5, origin[1]]], Math.max(0.25, straight / 400));
   const small = Math.min(window.innerWidth, window.innerHeight) < 700;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(AIR);
-  scene.fog = new THREE.Fog(AIR, 300, 900);
-  const cam = new THREE.PerspectiveCamera(36, 1, 3, 4000);
+  scene.fog = new THREE.Fog(AIR, 900, 2200);
+  const cam = new THREE.PerspectiveCamera(30, 1, 5, 6000);
 
-  /* Chão: uma folha grande com o bairro todo e outra, nítida e com os nomes, em volta do caminho */
-  const ground = (side: number, center: Point, px: number, detail: boolean, y: number) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(side, side).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: paintMap(place, center, side, px, forward, detail) }));
-    m.position.set(center[0], y, center[1]);
-    m.receiveShadow = true;
+  await breathe();
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(5000, 5000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: SEA }));
+  sea.receiveShadow = true;
+  const land = new THREE.Mesh(slab(NEIGHBORS, 1.6), new THREE.MeshLambertMaterial({ color: '#5f7f83' }));
+  land.receiveShadow = true;
+  scene.add(sea, land);
+  await breathe();
+  const chosen = new Set([input.to.uf, ...(input.from ? [input.from.uf] : [])]);
+  const paint = new THREE.MeshLambertMaterial({ map: paintBrazil(Math.min(small ? 3072 : 4096, renderer.capabilities.maxTextureSize), chosen, input.accent) });
+  await breathe();
+  const brazil = new THREE.Mesh(slab(STATES.flatMap((s) => s.rings), TOP), [paint, new THREE.MeshLambertMaterial({ color: '#c08d50' })]);
+  brazil.castShadow = brazil.receiveShadow = true;
+  scene.add(brazil);
+  const clouds = buildClouds();
+  scene.add(clouds);
+
+  /* Traços da rota: contorno escuro embaixo e a cor da loja em cima */
+  const COUNT = 64;
+  const dash = new THREE.CapsuleGeometry(0.5, 1, 4, 10).rotateX(Math.PI / 2);
+  const dashes = [
+    new THREE.InstancedMesh(dash, new THREE.MeshBasicMaterial({ color: '#33251a', toneMapped: false, fog: false }), COUNT),
+    new THREE.InstancedMesh(dash, new THREE.MeshBasicMaterial({ color: input.accent, toneMapped: false, fog: false }), COUNT),
+  ];
+  dashes.forEach((m) => {
+    m.frustumCulled = false;
     scene.add(m);
-    return m;
-  };
-  const bounds = new THREE.Box2().setFromPoints(track.line.map((p) => new THREE.Vector2(...p)));
-  const mid = bounds.getCenter(new THREE.Vector2());
-  const inner = Math.min(1100, Math.max(bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y) + 420);
-  await breathe();
-  ground(place.reach * 2, [0, 0], 2048, false, -0.6);
-  await breathe();
-  ground(inner, [mid.x, mid.y], Math.min(small ? 3072 : 4096, renderer.capabilities.maxTextureSize), true, 0);
-  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2).translate(0, -1.5, 0), new THREE.MeshLambertMaterial({ color: PAPER })));
+  });
 
   await breathe();
-  const blocks = buildBlocks(place.buildings, near);
-  await breathe();
-  const trees = buildTrees(place, near);
-  scene.add(blocks, trees);
-
-  /* Caminho: contorno claro e linha na cor da loja */
-  // Do alto a linha é bem mais larga, para o caminho inteiro ser lido como em um mapa.
-  const lineGeo = [ribbon(track.line, 7.2, 0.25), ribbon(track.line, 4.6, 0.4), ribbon(track.line, 19, 0.5), ribbon(track.line, 12.5, 0.65)];
-  const lines = lineGeo.map((geo, i) => new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: i % 2 ? input.accent : '#ffffff', side: THREE.DoubleSide, toneMapped: false, transparent: i > 1, depthWrite: i < 2 })));
-  scene.add(...lines);
-
-  await breathe();
-  const { truck, body, wheels, tails, red, lamps, beams } = buildTruck(input);
-  truck.scale.setScalar(TRUCK);
+  const { truck, body, wheels, tails, red, lamps, beams } = buildTruck({ ...input, to: '', place: '' });
   tails.forEach((s) => (s.visible = false));
   lamps.forEach((s) => (s.visible = false));
   beams.forEach((b) => (b.visible = false));
@@ -428,129 +330,163 @@ export async function createMapFilm(input: MapInput): Promise<MapFilm | null> {
   scene.add(truck);
 
   const pin = buildPin(input);
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: input.accent, transparent: true, depthWrite: false }));
+  const names = { to: buildName(input.to), from: input.from && travels ? buildName(input.from) : null };
+  scene.add(pin, names.to);
+  if (names.from) scene.add(names.from);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: input.accent, transparent: true, depthWrite: false, toneMapped: false }));
   const ring2 = new THREE.Mesh(ring.geometry, ring.material.clone());
-  ring.position.y = ring2.position.y = 0.8;
-  scene.add(pin, ring, ring2);
+  scene.add(ring, ring2);
 
-  const sun = new THREE.DirectionalLight('#ffd3a0', 4.3);
+  const sun = new THREE.DirectionalLight('#ffe0b8', 3.7);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.bias = -0.0008;
-  sun.shadow.normalBias = 0.35;
-  sun.shadow.radius = 4;
-  // O sol fica de lado para o caminho: as sombras desenham os prédios sem escurecer a rua.
-  const side = new THREE.Vector3(-forward[1] * 0.8 - forward[0] * 0.35, 0.72, forward[0] * 0.8 - forward[1] * 0.35).normalize();
-  scene.add(sun, sun.target, new THREE.HemisphereLight('#cfc8e6', '#c9a27c', 2.1));
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.4;
+  sun.shadow.radius = 6;
+  Object.assign(sun.shadow.camera, { left: -330, right: 330, top: 330, bottom: -330, near: 1, far: 1400 });
+  sun.position.set(-420, 420, 160);
+  scene.add(sun, new THREE.HemisphereLight('#d5def0', '#b99a78', 1.9));
 
-  const heading = (at: (d: number) => Point, d: number, reach: number) => {
-    const [a, b] = [at(d - reach), at(d + reach)];
-    return Math.atan2(b[0] - a[0], b[1] - a[1]);
+  /* Enquadramento: distância em que um conjunto de pontos cabe na tela */
+  const PITCH = [1.32, 1.12];
+  function aim(x: number, z: number, angle: number, pitch: number, D: number) {
+    cam.position.set(x - Math.sin(angle) * Math.cos(pitch) * D, TOP + Math.sin(pitch) * D, z + Math.cos(angle) * Math.cos(pitch) * D);
+    cam.lookAt(x, TOP, z);
+    cam.updateMatrixWorld();
+  }
+  /** `room`: quanto do espaço livre da tela os pontos podem ocupar, na largura e na altura. */
+  const fits = (points: Point[], center: Point, pitch: number, room: [number, number]) => {
+    for (let D = 60; D < 3200; D *= 1.03) {
+      aim(center[0], center[1], 0, pitch, D);
+      if (points.every((p) => {
+        const v = new THREE.Vector3(p[0], TOP, p[1]).project(cam);
+        return Math.abs(v.x - free.x) < free.w * room[0] && Math.abs(v.y - free.y) < free.h * room[1];
+      })) return D;
+    }
+    return 3200;
   };
+  const edges = STATES.flatMap((s) => s.rings.flat().filter((_, i) => i % 6 === 0));
+  const mid: Point = [(origin[0] + goal[0]) / 2, (origin[1] + goal[1]) / 2];
+  const whole = { center: [6, 10] as Point, D: 1000 };
+  const close = { center: mid, D: 600 };
 
   let size: [number, number] = [2, 2];
   let light = false;
+  /** Parte da tela sem texto nem botões, em medidas de -1 a 1: centro e metade do tamanho. */
+  const free = { x: 0, y: 0, w: 1, h: 1 };
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
 
   function resize(w: number, h: number) {
     size = [w, h];
+    const tall = w < h;
     renderer.setPixelRatio(Math.min(light ? 1.25 : ratio, Math.sqrt((light ? 1.1e6 : 2.8e6) / (w * h))));
     renderer.setSize(w, h, false);
     cam.aspect = w / h;
-    cam.fov = w < h ? 46 : 34;
-    // A cena sobe um pouco, para o texto de baixo ficar livre.
-    cam.setViewOffset(w, h, 0, h * (w < h ? 0.09 : 0.07), w, h);
+    // Texto e botões ficam embaixo no celular e à direita em tela deitada (.fx-end no CSS): o mapa usa o resto.
+    free.w = tall ? 1 : 1 - (Math.min(380, w * 0.38) + 40) / w;
+    free.h = tall ? 1 - Math.min(0.46, 290 / h) : 1;
+    free.x = tall ? 0 : free.w - 1;
+    free.y = 1 - free.h;
+    cam.setViewOffset(w, h, (-free.x * w) / 2, (free.y * h) / 2, w, h);
     cam.updateProjectionMatrix();
-    frameOverview();
-  }
-
-  /* Plano final: do alto, com o caminhão embaixo e o CEP em cima, os dois sempre dentro da tela */
-  const overview = { angle: Math.atan2(forward[0], forward[1]) - 0.42, pitch: 0.86, D: 600 };
-  function frameOverview() {
-    const [a, b] = [new THREE.Vector3(from[0], 0, from[1]), new THREE.Vector3(0, 0, 0)];
-    for (overview.D = 260; overview.D < 2200; overview.D += 20) {
-      aim(mid.x, mid.y, overview.angle, overview.pitch, overview.D);
-      const [p, q] = [a.clone().project(cam), b.clone().project(cam)];
-      // O alfinete é alto e o texto fica embaixo: sobra mais espaço nessas duas pontas.
-      if (Math.max(Math.abs(p.x), Math.abs(q.x)) < 0.64 && p.y > -0.48 && q.y < 0.54) break;
-    }
-  }
-  function aim(x: number, z: number, angle: number, pitch: number, D: number) {
-    cam.position.set(x - Math.sin(angle) * Math.cos(pitch) * D, Math.sin(pitch) * D, z - Math.cos(angle) * Math.cos(pitch) * D);
-    cam.lookAt(x, 2, z);
-    cam.updateMatrixWorld();
+    whole.D = fits(edges, whole.center, PITCH[0], [0.98, 0.94]);
+    const tight = fits(track.line.filter((_, i) => i % 8 === 0).concat([goal]), mid, PITCH[1], [0.62, 0.45]);
+    // Aproxima para a rota ser lida, mas o Brasil continua em volta.
+    close.D = clamp(tight, whole.D * (tall ? 0.97 : 0.94), whole.D * 1.12);
+    // Quanto menos aproxima, mais o país fica no centro.
+    const pull = 0.72 + 0.28 * clamp((close.D / whole.D - 0.88) / 0.12);
+    close.center = [mid[0] + (whole.center[0] - mid[0]) * pull, mid[1] + (whole.center[1] - mid[1]) * pull];
   }
 
   const mix = (a: number, b: number, x: number) => a + (b - a) * x;
+  const spot = new THREE.Object3D();
   function pose(t: number) {
     const tall = cam.aspect < 1;
-    /* Linha da rota: arranca do caminhão, corre pelas ruas e pousa no endereço */
-    const run = ramp(t, LINE_FROM, LINE_TO);
-    const head = run * track.length;
-    // Descida até o caminhão, voo atrás da linha e subida até o plano final.
-    const down = ramp(t, APPROVED_UNTIL - 0.5, LINE_FROM + 0.3);
-    const rise = ramp(t, LINE_TO - 0.5, LINE_TO + 1.7);
-    const drift = t * 0.012;
+    /* O país inteiro, de longe; depois a câmera inclina e chega perto da rota */
+    const near = ramp(t, APPROVED_UNTIL + 0.2, LINE_TO + 0.2);
+    const D = Math.exp(mix(Math.log(whole.D * (1.12 - 0.12 * ramp(t, 0, APPROVED_UNTIL + 0.6))), Math.log(close.D), near));
+    const x = mix(whole.center[0], close.center[0], near);
+    const z = mix(whole.center[1], close.center[1], near);
+    aim(x, z, -0.1 + 0.1 * near + Math.sin(t * 0.25) * 0.025, mix(PITCH[0], PITCH[1], near), D);
+    /** Tamanho de um item que ocupa uma parte da altura da tela. */
+    const unit = 2 * D * Math.tan((cam.fov * Math.PI) / 360) * (tall ? Math.min(1, cam.aspect * 1.5) : 1);
 
-    const chase = track.eye(head + 18);
-    const fly = heading(track.eye, clamp(head, 40, Math.max(41, track.length - 40)), 36) + 0.3 - 0.5 * run;
-    // O giro vai sempre pelo lado mais curto.
-    const near0 = (a: number, b: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a));
-    const low = tall ? 165 : 135;
-    const D = Math.exp(mix(mix(Math.log(tall ? 1150 : 850), Math.log(low), down), Math.log(overview.D), rise));
-    const pitch = mix(mix(1.3, 0.6, down), overview.pitch, rise);
-    const x = mix(mix(mid.x, chase[0], down), mid.x, rise);
-    const z = mix(mix(mid.y, chase[1], down), mid.y, rise);
-    const angle = mix(mix(near0(fly, overview.angle) - 0.35, fly, down), near0(fly, overview.angle), rise);
-    aim(x, z, angle + drift * (1 - rise * 0.5), pitch, D);
+    /* Traços: nascem no caminhão, correm até a cidade e depois seguem andando devagar */
+    const head = ramp(t, LINE_FROM, LINE_TO) * track.length;
+    const width = unit * 0.0047;
+    const gap = Math.max(width * 3.1, track.length / (COUNT - 2));
+    const flow = (Math.max(0, t - LINE_FROM) * width * 1.6) % gap;
+    for (let i = 0; i < COUNT; i++) {
+      const d = i * gap + flow;
+      const grow = travels ? clamp((head - d) / gap) * clamp((track.length - d) / gap) * clamp(d / gap) : 0;
+      const p = track.at(d);
+      const q = track.at(d + gap * 0.3);
+      const b = track.at(d - gap * 0.3);
+      spot.position.set(p[0], TOP + 0.2, p[1]);
+      spot.rotation.set(0, Math.atan2(q[0] - b[0], q[1] - b[1]), 0);
+      const long = (gap * 0.56) / 2;
+      for (const [k, extra] of [[0, 1.6], [1, 1]] as const) {
+        spot.position.y = TOP + (k ? 0.5 : 0.2);
+        spot.scale.set(width * extra * grow, 0.3 * Math.min(1, grow * 4), (long + (extra - 1) * width * 0.5) * grow);
+        spot.updateMatrix();
+        dashes[k].setMatrixAt(i, spot.matrix);
+      }
+    }
+    dashes.forEach((m) => (m.instanceMatrix.needsUpdate = true));
 
-    // Do alto, a linha engrossa e o caminhão cresce, como os símbolos de um mapa.
-    const far = clamp((Math.log(D) - Math.log(150)) / (Math.log(620) - Math.log(150)));
-    lineGeo.forEach((g) => g.setDrawRange(0, Math.floor(run * (track.line.length - 1)) * 6));
-    lines[2].material.opacity = lines[3].material.opacity = far;
-    lines[2].visible = lines[3].visible = far > 0.01;
+    /* Caminhão no começo da rota, com o motor ligado */
+    const show = ramp(t, LINE_FROM - 0.75, LINE_FROM - 0.15);
+    const scale = (unit * 0.05) / 7.4;
+    const nose = track.at(Math.min(track.length, gap * 3));
+    truck.visible = show > 0.001;
+    truck.scale.setScalar(scale * show);
+    truck.rotation.set(0, travels ? Math.atan2(nose[0] - origin[0], nose[1] - origin[1]) + Math.PI : -Math.PI / 2 - 0.5, 0);
+    truck.position.set(origin[0], TOP + 0.4 + (1 - show) * unit * 0.12, origin[1]);
+    // Em rota curta ele fica atrás da cidade, para não cobrir o caminho.
+    truck.translateZ(scale * (travels ? 5.2 - 4.8 * clamp(track.length / (scale * 7.4) - 0.8) : 3.7));
+    if (!travels) truck.position.z += unit * 0.09;
+    body.position.y = 0.014 * Math.sin(t * 46);
+    wheels.forEach((w) => (w.rotation.x = -t * 2));
 
-    /* Caminhão parado no começo da rota, com o motor ligado, saindo bem devagar no fim */
-    const d = 6 + 9 * ramp(t, LINE_TO + 0.6, MAP_END + 2);
-    const back = track.at(d - 6);
-    const front = track.at(d + 14);
-    const scale = TRUCK * mix(1, 2.6, far);
-    truck.scale.setScalar(scale);
-    truck.position.set(back[0], 0.7, back[1]);
-    truck.rotation.y = Math.atan2(front[0] - back[0], front[1] - back[1]) + Math.PI;
-    truck.translateZ(3 * scale);
-    truck.visible = down > 0.2;
-    body.position.y = 0.01 * Math.sin(t * 46);
-    wheels.forEach((w) => (w.rotation.x = -d / 0.49 / TRUCK));
-
-    /* A cidade cresce do chão enquanto a câmera desce */
-    blocks.scale.y = trees.scale.y = Math.max(0.001, ramp(t, APPROVED_UNTIL - 0.3, LINE_FROM + 0.5));
-
-    /* Alfinete cai no endereço quando a linha chega e solta duas ondas */
-    const land = LINE_TO - 0.25;
+    /* Alfinete cai na cidade quando os traços chegam */
+    const land = LINE_TO - 0.2;
     const drop = clamp((t - land + 0.45) / 0.45);
     const bounce = t > land ? Math.exp(-(t - land) * 4) * Math.abs(Math.sin((t - land) * 9)) : 0;
-    const pinSize = (Math.min(D, 900) + 40) * (tall ? 0.16 : 0.14);
+    const pinSize = unit * 0.115;
     pin.visible = drop > 0;
-    pin.position.set(0, ((1 - drop) ** 2 * 1.6 + bounce * 0.16) * pinSize + 0.5, 0);
+    pin.position.set(goal[0], TOP + ((1 - drop) ** 2 * 1.6 + bounce * 0.16) * pinSize + 0.5, goal[1]);
     pin.scale.set(0.8, 1, 1).multiplyScalar(pinSize);
     [ring, ring2].forEach((r, i) => {
       const k = clamp((t - land - i * 0.4) / 1.6);
       r.visible = k > 0 && k < 1;
-      r.scale.setScalar(pinSize * (0.15 + 0.9 * (1 - (1 - k) ** 3)));
-      r.material.opacity = 0.8 * (1 - k) ** 1.5;
+      r.position.set(goal[0], TOP + 0.7, goal[1]);
+      r.scale.setScalar(pinSize * (0.1 + 0.6 * (1 - (1 - k) ** 3)));
+      r.material.opacity = 0.9 * (1 - k) ** 1.5;
     });
 
-    const fog = scene.fog as THREE.Fog;
-    fog.near = D * 1.5;
-    fog.far = D * 1.7 + 700;
+    /* Nomes das duas cidades: a de cima do alfinete e a de baixo do caminhão */
+    const label = unit * (tall ? 0.29 : 0.24);
+    const room = 1 - (label * 0.5) / (D * Math.tan((cam.fov * Math.PI) / 360) * cam.aspect);
+    const tag = (s: THREE.Sprite, at: Point, y: number, on: number) => {
+      s.position.set(at[0], TOP, at[1]);
+      // Cidade perto da beira da tela: a placa anda para dentro.
+      const side = spot.position.copy(s.position).project(cam).x;
+      s.center.set(0.5 + ((side - clamp(side, -room, room)) / (1 - room)) * 0.5, y);
+      s.scale.set(label, label / 5, 1);
+      s.material.opacity = on;
+      s.visible = on > 0.01;
+    };
+    tag(names.to, goal, -(pinSize * 0.97) / (label / 5), ramp(t, land + 0.1, land + 0.6));
+    if (names.from) tag(names.from, origin, 1 + (unit * (goal[1] < origin[1] ? 0.028 : -0.06)) / (label / 5), ramp(t, LINE_FROM - 0.3, LINE_FROM + 0.2));
 
-    const wide = clamp(D * 0.85, 150, 560);
-    const box = sun.shadow.camera;
-    Object.assign(box, { left: -wide, right: wide, top: wide, bottom: -wide, near: 1, far: 1800 });
-    box.updateProjectionMatrix();
-    sun.target.position.set(x, 0, z);
-    sun.position.copy(side).multiplyScalar(800).add(sun.target.position);
+    clouds.children.forEach((c, i) => {
+      (c as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = 0.85 * (1 - 0.75 * near);
+      c.position.y = 60 + i * 4;
+    });
+    clouds.position.x = t * 3;
+    const fog = scene.fog as THREE.Fog;
+    fog.near = D * 1.15;
+    fog.far = D * 2.3;
   }
 
   function render(t: number) {
@@ -561,8 +497,8 @@ export async function createMapFilm(input: MapInput): Promise<MapFilm | null> {
   async function warm() {
     pose(5);
     await renderer.compileAsync(scene, cam);
-    for (const t of [0, LINE_FROM + 0.8, MAP_END - 1]) {
-      await new Promise((r) => setTimeout(r, 30));
+    for (const t of [0, LINE_FROM + 0.8, SETTLED_AT]) {
+      await breathe();
       render(t);
     }
   }

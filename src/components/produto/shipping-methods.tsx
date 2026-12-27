@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { PHYSICAL_LIMITS, type ShippingSetup } from '@/lib/physical';
+import { UF_LIST } from '@/lib/uf';
 
 const money = (c: number) => (c ? (c / 100).toFixed(2).replace('.', ',') : '');
 type Row = { key: number; name: string; price: string; minDays: string; maxDays: string };
@@ -23,6 +24,12 @@ export function ShippingMethods({ initial }: { initial: ShippingSetup }) {
       ))}
       {rows.length < PHYSICAL_LIMITS.methods ? <button type="button" className="btn btn-sm" onClick={() => setRows((l) => [...l, { key: Math.max(...l.map((x) => x.key)) + 1, name: '', price: '', minDays: '', maxDays: '' }])}>+ Adicionar opção de frete</button> : null}
       <label className="sf-free">Frete grátis a partir de (R$, opcional)<input name="freteGratis" inputMode="decimal" defaultValue={money(initial.freeFromCents ?? 0)} placeholder="199,00" /><span className="small muted">Passando deste valor em produtos, a opção de frete mais barata fica grátis. O checkout mostra quanto falta.</span></label>
+      <h4>De onde o pedido sai</h4>
+      <p className="small muted">É o começo da rota no mapa que o comprador vê quando o pagamento é aprovado. Em branco, vale a cidade do seu cadastro.</p>
+      <div className="sf-from">
+        <label>Cidade<input name="origemCidade" maxLength={60} defaultValue={initial.origin?.city} placeholder="São Paulo" /></label>
+        <label>UF<select name="origemUf" defaultValue={initial.origin?.uf ?? ''}><option value="">UF</option>{UF_LIST.map((u) => <option key={u}>{u}</option>)}</select></label>
+      </div>
     </div>
   );
 }

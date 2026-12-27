@@ -11,6 +11,7 @@ import { DeliveryFilm, type FilmHandle } from './delivery-film';
 import { Gallery } from './gallery';
 import { PixCountdown } from './pix-countdown';
 import { ExitPopup, brl, maskDocument, maskPhone, useCoupon } from './shared';
+import { trackPurchase } from './track-purchase';
 import { TrackingFields } from './tracking-fields';
 import { TRUCK_LEAVE_MS, TRUCK_LOAD_MS, TruckScene } from './truck-scene';
 
@@ -122,18 +123,17 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, thumb]);
 
-  // Com o Pix na tela, o mapa do endereço é montado enquanto o comprador paga.
+  // Com o Pix na tela, o mapa da rota é montado enquanto o comprador paga.
   useEffect(() => {
-    if (phase !== 'pix' || calm() || digits(f.zip).length !== 8) return;
+    const route = pix?.route;
+    if (phase !== 'pix' || calm() || !route?.to) return;
     const css = getComputedStyle(form.current!);
     const input = {
       brand: props.brandName ?? '',
       accent: css.getPropertyValue('--ck-accent').trim(),
       onAccent: css.getPropertyValue('--ck-on').trim() || '#0a0a0b',
-      to: '',
-      place: '',
-      zip: digits(f.zip),
-      street: f.street,
+      from: route.from,
+      to: route.to,
       photo: thumb,
       initial: props.title.slice(0, 1).toUpperCase(),
     };
@@ -141,6 +141,13 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
+
+  function paid() {
+    if (!pix) return;
+    remember(null);
+    trackPurchase(pix.id, pix.amountCents);
+    arrival.current?.play();
+  }
 
   function set(patch: Partial<Fields>) {
     setF((old) => ({ ...old, ...patch }));
@@ -330,7 +337,7 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
           <Progress at={phase === 'form' ? step : phase === 'pix' ? 3 : 2} />
 
           {(phase === 'loading' || phase === 'leaving') && !filming ? <TruckScene phase={phase} brand={props.brandName ?? ''} photo={thumb} /> : null}
-          {phase === 'pix' && pix ? <PixPanel pix={pix} onBack={backToForm} onPaid={() => arrival.current?.play() ?? Promise.resolve()} /> : null}
+          {phase === 'pix' && pix ? <PixPanel pix={pix} onBack={backToForm} onPaid={paid} /> : null}
 
           <div hidden={phase !== 'form' && !(filming && phase === 'loading')} className="px-steps">
             <Step i={0} at={step} onEdit={goTo} done={<>{f.name}<br />{f.email} · {f.phone}</>} hint="Para enviar o pedido e avisar você de cada passo.">
@@ -497,7 +504,7 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
         </aside>
       </div>
       {transparent ? <DeliveryFilm handle={film} photo={thumb} place={place} theme={() => themeOf(form.current)} /> : null}
-      {transparent ? <ArrivalFilm handle={arrival} amount={brl(pix?.amountCents ?? total)} zip={f.zip} delivery={[method.name, deadlineLabel(method)].filter(Boolean).join(', ')} theme={() => themeOf(form.current)} /> : null}
+      {transparent ? <ArrivalFilm handle={arrival} order={pix} storeUrl={props.storeUrl ?? null} theme={() => themeOf(form.current)} /> : null}
       {props.exitPopup && !locked ? <ExitPopup linkId={props.linkId} promo={props.exitPopup} onAccept={coupon.use} /> : null}
     </div>
   );
@@ -586,7 +593,7 @@ function Progress({ at }: { at: number }) {
   );
 }
 
-function PixPanel({ pix, onBack, onPaid }: { pix: PixOrder; onBack: () => void; onPaid: () => Promise<void> }) {
+function PixPanel({ pix, onBack, onPaid }: { pix: PixOrder; onBack: () => void; onPaid: () => void }) {
   const [status, setStatus] = useState<'pending' | 'paid' | 'expired'>('pending');
   useEffect(() => {
     if (status !== 'pending') return;
@@ -596,8 +603,7 @@ function PixPanel({ pix, onBack, onPaid }: { pix: PixOrder; onBack: () => void; 
         const s = r.ok ? ((await r.json()) as { status: string }).status : 'pending';
         if (s === 'paid') {
           setStatus('paid');
-          await onPaid();
-          window.location.assign(`/pay/${pix.id}`);
+          onPaid();
         } else if (s === 'expired') setStatus('expired');
       } catch {
         /* sem internet por um instante: tenta de novo */

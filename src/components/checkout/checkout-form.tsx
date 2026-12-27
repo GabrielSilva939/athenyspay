@@ -45,6 +45,8 @@ export interface CheckoutProps {
   choice?: OrderChoice;
   /** Nome da loja, no caminhão da animação. */
   brandName?: string;
+  /** Site ou página de vendas da loja, no botão "Voltar para a loja". */
+  storeUrl?: string | null;
   /** Só no checkout publicado: sem estas ações (prévia do painel), nada é cobrado. */
   transparent?: TransparentActions;
 }

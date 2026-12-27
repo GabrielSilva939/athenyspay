@@ -96,6 +96,7 @@ export default async function PaymentLinkPage({ params, searchParams }: { params
           physical={physical}
           choice={physical ? choiceFromLink(physical.options, query) : undefined}
           brandName={brandName}
+          storeUrl={ps?.sales_page_url ?? merchant?.website ?? null}
           transparent={physical ? { pay: payTransparentAction.bind(null, link.id), resume: resumePixAction.bind(null, link.id) } : undefined}
           bumps={bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents, photo: b.photo }))}
           guaranteeDays={guarantee}

@@ -1,31 +1,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findRoute, type Point } from '../../src/components/checkout/film/geo';
+import { findRoute, project } from '../../src/components/checkout/film/route';
+import { findCity } from '../../src/lib/domain/cities';
 
-const road = (line: Point[], kind = 'minor', oneway = 0) => ({ kind, line, oneway });
-const length = (line: Point[]) => line.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - line[i][0], p[1] - line[i][1]), 0);
+const at = (city: string, uf: string) => {
+  const c = findCity(city, uf);
+  assert.ok(c, `${city}, ${uf} está na lista`);
+  return project(c.lat, c.lng);
+};
+const length = (line: [number, number][]) => line.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - line[i][0], p[1] - line[i][1]), 0);
 
-test('rota segue ruas que só se cruzam no meio, sem ponto em comum', () => {
-  const r = findRoute([road([[-60, 0], [300, 0]]), road([[200, -500], [200, 400]], 'primary')]);
-  assert.ok(r);
-  assert.deepEqual(r[r.length - 1], [0, 0]);
-  assert.ok(r.some((p) => Math.hypot(p[0] - 200, p[1]) < 2), 'passa pelo cruzamento');
-  assert.ok(length(r) > 90);
+test('cidade: acha sem acento e em minúsculas, só na UF certa', () => {
+  assert.equal(findCity('unai', 'mg')?.city, 'Unaí');
+  assert.equal(findCity('Unaí', 'SP'), null);
+  assert.equal(findCity('', 'MG'), null);
+  assert.equal(findCity(null, null), null);
+  assert.equal(findCity('Bom Jesus', 'XX'), null);
 });
 
-test('rota não atravessa ruas sem ligação', () => {
-  const r = findRoute([road([[-150, 0], [150, 0]]), road([[-500, 80], [500, 80]], 'primary')]);
-  assert.ok(r);
-  assert.ok(r.every((p) => p[1] === 0));
-});
-
-test('rota liga a rua cortada na divisa de dois blocos do mapa', () => {
-  const r = findRoute([road([[-10, 0], [102, 0]]), road([[98, 0], [420, 0]])]);
-  assert.ok(r);
-  assert.ok(length(r) > 380);
-});
-
-test('rota não é inventada quando não há rua perto do endereço', () => {
-  assert.equal(findRoute([road([[600, 600], [900, 600]])]), null);
-  assert.equal(findRoute([]), null);
+test('rota: sai da loja, chega à cidade do comprador e não dá voltas', () => {
+  for (const [a, b] of [[['São Paulo', 'SP'], ['Unaí', 'MG']], [['Porto Alegre', 'RS'], ['Manaus', 'AM']], [['Fortaleza', 'CE'], ['Curitiba', 'PR']], [['São Paulo', 'SP'], ['Campinas', 'SP']]]) {
+    const [from, to] = [at(a[0], a[1]), at(b[0], b[1])];
+    const line = findRoute(from, to);
+    assert.deepEqual(line[0], from);
+    assert.deepEqual(line.at(-1), to);
+    assert.ok(length(line) < 2 * Math.hypot(to[0] - from[0], to[1] - from[1]) + 10, `${a} até ${b}`);
+  }
 });

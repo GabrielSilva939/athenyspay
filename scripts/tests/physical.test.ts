@@ -95,6 +95,16 @@ test('frete: opções, prazo e frete grátis na mais barata', async () => {
   assert.throws(() => ph.cleanShippingSetup([], ''), /pelo menos uma/);
 });
 
+test('cidade de saída: aceita sem acento, grava o nome certo e recusa a que não existe', async () => {
+  const p = await product();
+  const setup = ph.cleanShippingSetup([{ name: 'Padrão', price: '', minDays: '5', maxDays: '8' }], '', { city: ' sao paulo ', uf: 'SP' });
+  assert.deepEqual(setup.origin, { city: 'São Paulo', uf: 'SP' });
+  await ph.saveShippingSetup(merchantId, p.id, setup, admin);
+  assert.deepEqual((await ph.getShippingSetup(p)).origin, setup.origin);
+  assert.throws(() => ph.cleanShippingSetup([{ name: 'Padrão', price: '', minDays: '', maxDays: '' }], '', { city: 'Unaí', uf: 'SP' }), /cidade de saída/);
+  assert.deepEqual(await ph.getOrderRoute('pay_00000000'), { from: null, to: null, delivery: null });
+});
+
 test('pedido: o servidor confere variação, quantidade e frete', async () => {
   const p = await product({ stock: '5' });
   await ph.saveOptions(merchantId, p.id, COR, { 'Preto / M': '3', 'Preto / G': '0' }, admin);
@@ -130,6 +140,10 @@ test('venda paga baixa o estoque da variação na quantidade comprada e vai no w
   assert.equal(order.variant, 'Preto / M');
   assert.equal(order.quantity, 2);
   assert.equal(order.shipping_deadline, '3 a 5 dias úteis');
+  const before = await ph.getOrderRoute(payment.id);
+  assert.deepEqual([before.from, before.to?.city, before.delivery], [null, 'São Paulo', 'Padrão, 3 a 5 dias úteis'], 'sem cidade de saída, só o destino');
+  await ph.saveShippingSetup(merchantId, p.id, ph.cleanShippingSetup([{ name: 'Padrão', price: '20,00', minDays: '3', maxDays: '5' }], '', { city: 'Unaí', uf: 'MG' }), admin);
+  assert.equal((await ph.getOrderRoute(payment.id)).from?.uf, 'MG');
 });
 
 test('order bump com foto e exclusão do link que o usava', async () => {

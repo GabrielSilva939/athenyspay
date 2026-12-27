@@ -10,7 +10,7 @@ import { createPayment, getPaymentChecked } from '@/lib/domain/payments';
 import { consumeCoupon, getOrderBump, previewCoupon, type OrderBumpRow } from '@/lib/domain/growth';
 import { getCheckoutExtras } from '@/lib/domain/checkout';
 import { cleanShippingInput, getProductByLink, isSoldOut, saveShipping } from '@/lib/domain/products';
-import { chooseItem, loadPhysicalOffer, saveOrderItem } from '@/lib/domain/physical';
+import { chooseItem, getOrderRoute, loadPhysicalOffer, saveOrderItem } from '@/lib/domain/physical';
 import { getMerchantById } from '@/lib/domain/users';
 import { getProductSettings } from '@/lib/domain/product-shell';
 import { AppError, errorMessage, formatBRL } from '@/lib/util';
@@ -167,8 +167,8 @@ export async function payLinkAction(linkId: string, formData: FormData): Promise
 }
 
 async function pixOrder(p: PaymentRow): Promise<PixOrder> {
-  const qr = await QRCode.toString(p.pix_code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
-  return { id: p.id, code: p.pix_code, qr, expiresAt: p.expires_at, amountCents: p.amount_cents };
+  const [qr, route] = await Promise.all([QRCode.toString(p.pix_code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }), getOrderRoute(p.id)]);
+  return { id: p.id, code: p.pix_code, qr, expiresAt: p.expires_at, amountCents: p.amount_cents, route };
 }
 
 /** Produto físico: cria a cobrança e devolve o Pix, para o comprador pagar sem sair do checkout. */

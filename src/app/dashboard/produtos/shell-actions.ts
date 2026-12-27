@@ -153,7 +153,7 @@ export async function saveDeliveryAction(fd: FormData) {
     const physical = delivery === 'physical';
     const col = (name: string) => fd.getAll(name).map(String);
     const setup = physical
-      ? cleanShippingSetup(col('freteNome').map((name, i) => ({ name, price: col('freteValor')[i], minDays: col('freteMin')[i], maxDays: col('freteMax')[i] })), str(fd, 'freteGratis'))
+      ? cleanShippingSetup(col('freteNome').map((name, i) => ({ name, price: col('freteValor')[i], minDays: col('freteMin')[i], maxDays: col('freteMax')[i] })), str(fd, 'freteGratis'), { city: str(fd, 'origemCidade'), uf: str(fd, 'origemUf') })
       : null;
     await updateProductCore(
       merchant.id,
