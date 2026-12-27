@@ -23,7 +23,7 @@ export default async function CheckoutsPage({ params }: { params: Promise<{ id: 
                 <td>{o.original ? <>Checkout principal <span className="badge badge-success">Padrão</span></> : `Checkout ${offerLabel(o)}`}</td>
                 <td><Money cents={o.amount_cents} /></td>
                 <td><span className="badge badge-orange">{offerLabel(o)}</span></td>
-                <td>{o.paid_count}</td>
+                <td data-label="Vendas">{o.paid_count}</td>
                 <td>
                   <div className="row" style={{ justifyContent: 'flex-end' }}>
                     <Link className="btn btn-sm btn-primary" href={`/dashboard/checkout/${o.id}/construtor`}>Personalizar</Link>
