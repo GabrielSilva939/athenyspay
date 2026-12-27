@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { choiceFromLink, combinations, deadlineLabel, isOfferSoldOut, maxQuantity, quoteShipping, variantQuery } from '../../src/lib/physical';
+import { takeLeadTimer, type Row } from '../../src/lib/checkout-layout';
+import { arrivalLabel, choiceFromLink, combinations, deadlineLabel, isOfferSoldOut, maxQuantity, pixDiscount, quoteShipping, suggestEmail, variantQuery } from '../../src/lib/physical';
 
 process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'athenys-physical-')), 'physical.db');
 process.env.PIX_KEY = 'athenys@teste.com.br';
@@ -188,4 +189,53 @@ test('logo da loja: envia, troca, mantém ao mudar só a cor e volta para as ini
   await d.merchants.updateBranding(merchantId, '#112233', null);
   assert.equal((await row()).brand_logo_url, null);
   assert.equal(await files(), 0);
+});
+
+test('vantagens do checkout: aviso, desconto no Pix e brinde, só no link da própria loja', async () => {
+  const perks = require('../../src/lib/domain/perks');
+  const p = await product();
+  const input = { notice: '  Troca   grátis ', pixPercent: '10', giftTitle: 'Necessaire', giftPhoto: '', giftFrom: '300,00' };
+  assert.deepEqual(await perks.getPerks(p.link_id), { notice: '', pixPercent: 0, gift: null });
+  await perks.savePerks(merchantId, p.link_id, input);
+  assert.deepEqual(await perks.getPerks(p.link_id), { notice: 'Troca grátis', pixPercent: 10, gift: { title: 'Necessaire', photo: null, fromCents: 30_000 } });
+  await perks.savePerks(merchantId, p.link_id, { ...input, giftTitle: '' });
+  assert.equal((await perks.getPerks(p.link_id)).gift, null);
+  await assert.rejects(perks.savePerks(other, p.link_id, input), /não encontrado/);
+  for (const pixPercent of ['51', '-1', '5,5']) assert.throws(() => perks.cleanPerks({ ...input, pixPercent }), /0 a 50/);
+  for (const giftFrom of ['', '0,50', 'abc']) assert.throws(() => perks.cleanPerks({ ...input, giftFrom }));
+});
+
+test('desconto no Pix nunca deixa os produtos abaixo de R$ 1,00', () => {
+  assert.equal(pixDiscount(10, 19_800), 1_980);
+  assert.equal(pixDiscount(5, 9_999), 499);
+  assert.equal(pixDiscount(0, 19_800), 0);
+  assert.equal(pixDiscount(50, 150), 50);
+  assert.equal(pixDiscount(50, 100), 0);
+});
+
+test('previsão de chegada conta só dias úteis e atravessa o mês', () => {
+  const friday = new Date(2027, 0, 8, 12);
+  assert.equal(arrivalLabel({ minDays: 1, maxDays: 3 }, friday), '11 a 13 de janeiro');
+  assert.equal(arrivalLabel({ minDays: null, maxDays: 1 }, new Date(2027, 0, 9, 12)), 'até 11 de janeiro');
+  assert.equal(arrivalLabel({ minDays: 5, maxDays: 20 }, new Date(2027, 0, 11, 12)), '18 de janeiro a 8 de fevereiro');
+  // 1º de janeiro de 2027 cai numa sexta.
+  assert.equal(arrivalLabel({ minDays: 1, maxDays: 2 }, new Date(2026, 11, 31, 12)), '4 a 5 de janeiro');
+  assert.equal(arrivalLabel({ minDays: null, maxDays: null }, friday), null);
+});
+
+test('e-mail com o provedor escrito errado ganha sugestão', () => {
+  assert.equal(suggestEmail('Ana@gmial.com'), 'ana@gmail.com');
+  assert.equal(suggestEmail('ana@hotmail.con'), 'ana@hotmail.com');
+  for (const ok of ['ana@gmail.com', 'ana@loja.com.br', 'ana', 'ana@', 'a@b@gmial.com']) assert.equal(suggestEmail(ok), null);
+});
+
+test('contador que abre a página montada vira a barra do topo', () => {
+  const timer = { id: 'tmr1', type: 'timer' as const, minutes: 15, text: 'Oferta', bg: '', color: '' };
+  const text = { id: 'txt1', type: 'text' as const, text: 'Oi', size: 'md' as const, align: 'left' as const, color: '', bg: '', bold: false };
+  const rows: Row[] = [{ id: 'r1', kind: 'row', cols: 1, cells: [[timer]] }, { id: 'r2', kind: 'row', cols: 1, cells: [[text]] }];
+  const got = takeLeadTimer(rows);
+  assert.equal(got.timer?.minutes, 15);
+  assert.deepEqual(got.rows.map((r) => r.id), ['r2']);
+  assert.deepEqual(takeLeadTimer([rows[1], rows[0]]), { timer: null, rows: [rows[1], rows[0]] });
+  assert.deepEqual(takeLeadTimer([]), { timer: null, rows: [] });
 });

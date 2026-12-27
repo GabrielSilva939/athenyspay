@@ -97,3 +97,55 @@ export type OrderRoute = { from: City | null; to: City | null; delivery: string 
 
 /** Pix pronto para pagar dentro do checkout. */
 export type PixOrder = { id: string; code: string; qr: string; expiresAt: string; amountCents: number; route: OrderRoute };
+
+/* ---------- Vantagens do checkout físico: aviso, desconto no Pix e brinde ---------- */
+
+export type Gift = { title: string; photo: string | null; fromCents: number };
+export type CheckoutPerks = { notice: string; pixPercent: number; gift: Gift | null };
+export const NO_PERKS: CheckoutPerks = { notice: '', pixPercent: 0, gift: null };
+
+/** Desconto de quem paga no Pix, sobre os produtos já com o cupom. O total dos produtos nunca fica abaixo de R$ 1,00. */
+export function pixDiscount(percent: number, productsCents: number): number {
+  return Math.max(0, Math.min(Math.floor((productsCents * percent) / 100), productsCents - 100));
+}
+
+const DAY = 86_400_000;
+/** Feriados nacionais de data fixa, como mês-dia. */
+const HOLIDAYS = ['1-1', '4-21', '5-1', '9-7', '10-12', '11-2', '11-15', '11-20', '12-25'];
+
+function addBusinessDays(from: Date, days: number): Date {
+  let d = from;
+  for (let left = days; left > 0; ) {
+    d = new Date(d.getTime() + DAY);
+    if (d.getDay() % 6 && !HOLIDAYS.includes(`${d.getMonth() + 1}-${d.getDate()}`)) left--;
+  }
+  return d;
+}
+
+/** Previsão de chegada para quem paga agora: "5 a 8 de janeiro". Feriados locais e os que mudam de data não entram na conta. */
+export function arrivalLabel(m: Pick<ShippingMethod, 'minDays' | 'maxDays'>, now = new Date()): string | null {
+  const last = m.maxDays ?? m.minDays;
+  if (last === null) return null;
+  const month = (d: Date) => d.toLocaleDateString('pt-BR', { month: 'long' });
+  const b = addBusinessDays(now, last);
+  const end = `${b.getDate()} de ${month(b)}`;
+  if (m.minDays === null || m.minDays === last) return `até ${end}`;
+  const a = addBusinessDays(now, m.minDays);
+  return month(a) === month(b) ? `${a.getDate()} a ${end}` : `${a.getDate()} de ${month(a)} a ${end}`;
+}
+
+const MAIL_FIXES: Record<string, string> = {
+  'gmail.com': 'gmial.com gmai.com gmal.com gamil.com gnail.com gmail.co gmail.con gmail.com.br gmaill.com',
+  'hotmail.com': 'hotmial.com hotmai.com hotmal.com hotmail.co hotmail.con homail.com hotmil.com',
+  'outlook.com': 'outlok.com outloo.com outlook.co outlook.con',
+  'yahoo.com.br': 'yaho.com.br yahoo.com.b yahooo.com.br',
+  'icloud.com': 'iclod.com icloud.co icloud.con',
+};
+
+/** E-mail com o provedor escrito errado: devolve o que a pessoa provavelmente quis dizer. */
+export function suggestEmail(email: string): string | null {
+  const [user, domain, extra] = email.trim().toLowerCase().split('@');
+  if (!user || !domain || extra !== undefined) return null;
+  const right = Object.keys(MAIL_FIXES).find((k) => MAIL_FIXES[k].split(' ').includes(domain));
+  return right ? `${user}@${right}` : null;
+}

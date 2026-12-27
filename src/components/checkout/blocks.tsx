@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { videoEmbed, type Block, type Row } from '@/lib/checkout-layout';
+import { clock, useCountdown } from './shared';
 
 const SIZE = { sm: 14, md: 18, lg: 26, xl: 36 } as const;
 
@@ -20,28 +21,11 @@ function SealIcon({ kind }: { kind: 'guarantee' | 'secure' | 'privacy' | 'satisf
 }
 
 function TimerBlock({ b }: { b: Extract<Block, { type: 'timer' }> }) {
-  const [left, setLeft] = useState<number | null>(null);
-  useEffect(() => {
-    const key = `ath_tb_${b.id}`;
-    let end = 0;
-    try {
-      end = Number(localStorage.getItem(key)) || 0;
-      if (!end || end < Date.now() - 86_400_000) {
-        end = Date.now() + b.minutes * 60_000;
-        localStorage.setItem(key, String(end));
-      }
-    } catch {
-      end = Date.now() + b.minutes * 60_000;
-    }
-    const tick = () => setLeft(Math.max(0, Math.round((end - Date.now()) / 1000)));
-    tick();
-    const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
-  }, [b.id, b.minutes]);
+  const left = useCountdown(`ath_tb_${b.id}`, b.minutes);
   const v = left ?? b.minutes * 60;
   return (
     <div className="bk-timer" style={{ background: b.bg || undefined, color: b.color || undefined }} role="timer">
-      <b>{String(Math.floor(v / 60)).padStart(2, '0')}:{String(v % 60).padStart(2, '0')}</b>
+      <b>{clock(v)}</b>
       <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M5 3 2 6M19 3l3 3" /></svg>
       <span>{v > 0 ? b.text || 'Oferta por tempo limitado' : 'A oferta está terminando'}</span>
     </div>

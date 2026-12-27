@@ -830,3 +830,14 @@ CREATE TABLE IF NOT EXISTS bump_photos (
   bump_id TEXT PRIMARY KEY REFERENCES order_bumps(id),
   url TEXT NOT NULL
 );
+
+-- Checkout de produto físico: barra de aviso, desconto para pagamento no Pix e brinde a partir de um valor.
+CREATE TABLE IF NOT EXISTS checkout_perks (
+  link_id TEXT PRIMARY KEY REFERENCES payment_links(id),
+  notice TEXT,
+  pix_percent INTEGER NOT NULL DEFAULT 0,
+  gift_title TEXT,
+  gift_photo TEXT,
+  gift_from_cents INTEGER,
+  updated_at TEXT NOT NULL
+);

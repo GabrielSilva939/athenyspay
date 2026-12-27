@@ -5,6 +5,7 @@ import { requirePermission } from '@/lib/auth';
 import { cleanCheckoutInput, cleanExtrasInput, saveCheckoutExtras, saveCheckoutSettings, type CheckoutInput, type ExtrasInput } from '@/lib/domain/checkout';
 import { createOrderBump, removeOrderBump } from '@/lib/domain/growth';
 import { cleanImageUrl, saveCheckoutImage } from '@/lib/domain/images';
+import { cleanPerks, savePerks, type PerksInput } from '@/lib/domain/perks';
 import { assertApproved } from '@/lib/domain/users';
 import { errorMessage } from '@/lib/util';
 
@@ -24,12 +25,17 @@ async function run(linkId: string, task: (merchantId: string, userId: string) =>
 }
 
 /** Salva textos, aparência, contador, garantia, depoimentos e campos do comprador. */
-export async function saveCheckoutAction(linkId: string, settings: CheckoutInput, extras: ExtrasInput): Promise<EditorResult> {
+export async function saveCheckoutAction(linkId: string, settings: CheckoutInput, extras: ExtrasInput, perks: PerksInput | null): Promise<EditorResult> {
   return run(linkId, async (merchantId, userId) => {
     // Valida tudo antes de gravar, para nunca salvar só metade.
     cleanCheckoutInput(settings);
     cleanExtrasInput(extras);
-    await Promise.all([saveCheckoutSettings(merchantId, linkId, settings, userId), saveCheckoutExtras(merchantId, linkId, extras, userId)]);
+    if (perks) cleanPerks(perks);
+    await Promise.all([
+      saveCheckoutSettings(merchantId, linkId, settings, userId),
+      saveCheckoutExtras(merchantId, linkId, extras, userId),
+      perks ? savePerks(merchantId, linkId, perks) : null,
+    ]);
   });
 }
 
