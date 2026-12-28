@@ -32,6 +32,22 @@ const QUICKSTART_CURL = `curl -X POST ${'{BASE}'}/payments \\
   -H "Idempotency-Key: pedido-1234" \\
   -d '{"amount": 10000, "customer": {"name": "Ana Souza"}}'`;
 
+const HANDOFF_FIELDS = [
+  ['nome, email, telefone', 'Quem compra'],
+  ['cpf ou cnpj', 'Com CNPJ, envie também empresa'],
+  ['cep, rua, numero, complemento, bairro, cidade, uf', 'Só o CEP e o número já bastam: o checkout busca o resto'],
+];
+
+const HANDOFF_HTML = `<form method="post" action="{APP}/l/SEU_LINK/pedido?cor=preto&qtd=1">
+  <input name="nome" value="Marina Alves">
+  <input name="email" value="marina@email.com">
+  <input name="telefone" value="11988887777">
+  <input name="cpf" value="52998224725">
+  <input name="cep" value="01310100">
+  <input name="numero" value="100">
+  <button>Pagar com Pix</button>
+</form>`;
+
 function EndpointCard({ ep, base }: { ep: SpecEndpoint; base: string }) {
   const url = `${base}${ep.path.replace('/api/v1', '')}`;
   const curlBody = ep.requestExample ? ` \\\n  -d '${JSON.stringify(ep.requestExample)}'` : '';
@@ -140,6 +156,7 @@ export default async function DocsPage() {
                 </a>
               ))}
               {g.id === 'intro' ? <a href="#intro" className="docs-toc-link">Começar</a> : null}
+              {g.id === 'intro' ? <a href="#dados-da-loja" className="docs-toc-link">Dados já preenchidos na loja</a> : null}
               {g.id === 'webhooks' ? <a href="#webhook-signature" className="docs-toc-link">Verificar assinatura</a> : null}
             </div>
           ))}
@@ -164,6 +181,38 @@ export default async function DocsPage() {
               <li>Repita requisições de criação com o mesmo <code>Idempotency-Key</code> para evitar cobranças duplicadas.</li>
               <li>Use webhooks para reagir a pagamentos. Consultar a API em loop não é necessário.</li>
               <li>Valores são sempre inteiros em centavos: <code>1050</code> = R$ 10,50.</li>
+            </ul>
+          </section>
+
+          <section className="card endpoint" id="dados-da-loja">
+            <h3>Dados já preenchidos na loja</h3>
+            <p>
+              Se a loja já pediu nome, CPF ou endereço, envie o formulário dela para o checkout. O comprador cai direto no Pix, ou responde só o que
+              faltar. Não precisa de chave de API.
+            </p>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Campos</th><th>Para que servem</th></tr>
+                </thead>
+                <tbody>
+                  {HANDOFF_FIELDS.map(([names, use]) => (
+                    <tr key={names}><td><code>{names}</code></td><td className="small">{use}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="code-block">
+              <div className="code-head">
+                <span className="small muted">Formulário da loja</span>
+                <CopyButton text={HANDOFF_HTML.replace('{APP}', appUrl())} label="Copiar" />
+              </div>
+              <pre>{HANDOFF_HTML.replace('{APP}', appUrl())}</pre>
+            </div>
+            <ul className="small">
+              <li>Todos os campos são opcionais. Os nomes em inglês (<code>name</code>, <code>phone</code>, <code>zip</code>…) também funcionam.</li>
+              <li>Cor, tamanho, quantidade e UTMs vão no endereço do formulário, como em um link normal.</li>
+              <li>Os dados do comprador nunca vão no endereço. Eles ficam no navegador dele por 30 minutos.</li>
             </ul>
           </section>
 

@@ -208,7 +208,7 @@ td.right, th.right { text-align: right; }
 .method-dot.method-post { background: var(--orange); }
 .method-dot.method-get { background: var(--success); }
 .method-dot.method-delete { background: var(--danger); }
-.docs-main { min-width: 0; display: grid; gap: 16px; }
+.docs-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .docs-group-title { margin: 14px 0 -4px; font-size: 18px; }
 .endpoint { scroll-margin-top: 90px; }
 .endpoint-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }

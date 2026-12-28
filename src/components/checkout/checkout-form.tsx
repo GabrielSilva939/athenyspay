@@ -3,6 +3,8 @@
 import { useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { AddressFields } from '@/components/address-fields';
 import type { BarTimer } from '@/lib/checkout-layout';
+import type { Handoff } from '@/lib/handoff';
+import { maskZip } from '@/lib/viacep';
 import type { CheckoutPerks, OrderChoice, PhysicalOffer, PixOrder } from '@/lib/physical';
 import { PhysicalCheckout } from './physical-checkout';
 import { ExitPopup, brl, clock, maskDocument, maskPhone, useCountdown, useCoupon, type PreviewCoupon } from './shared';
@@ -51,6 +53,8 @@ export interface CheckoutProps {
   footer?: ReactNode;
   /** Cor, tamanho e quantidade que o comprador já escolheu na loja. */
   choice?: OrderChoice;
+  /** O que o comprador já preencheu na loja: o checkout só pergunta o resto. */
+  given?: Handoff | null;
   /** Nome da loja, no caminhão da animação. */
   brandName?: string;
   brandLogo?: string | null;
@@ -70,8 +74,9 @@ function StandardCheckout(props: CheckoutProps) {
   const [selected, setSelected] = useState<string[]>([]);
   const coupon = useCoupon(props.previewCoupon, selected);
   const { applied } = coupon;
-  const [phone, setPhone] = useState('');
-  const [doc, setDoc] = useState('');
+  const buyer = props.given?.buyer;
+  const [phone, setPhone] = useState(() => maskPhone(buyer?.phone ?? ''));
+  const [doc, setDoc] = useState(() => maskDocument(buyer?.document ?? ''));
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const errorRef = useRef<HTMLDivElement>(null);
@@ -164,8 +169,8 @@ function StandardCheckout(props: CheckoutProps) {
 
         <section className="ck-card">
           <h2 className="ck-h"><span>1</span> Seus dados</h2>
-          <label>Nome completo<input name="name" required minLength={2} maxLength={120} autoComplete="name" placeholder="Como está no documento" /></label>
-          <label>E-mail<input name="email" type="email" required autoComplete="email" placeholder="voce@email.com" /></label>
+          <label>Nome completo<input name="name" required minLength={2} maxLength={120} autoComplete="name" placeholder="Como está no documento" defaultValue={buyer?.name} /></label>
+          <label>E-mail<input name="email" type="email" required autoComplete="email" placeholder="voce@email.com" defaultValue={buyer?.email} /></label>
           {props.confirmEmail ? (
             <label>Confirme o e-mail<input name="emailConfirm" type="email" required autoComplete="off" placeholder="Digite o e-mail de novo" onPaste={(e) => e.preventDefault()} /></label>
           ) : null}
@@ -184,7 +189,7 @@ function StandardCheckout(props: CheckoutProps) {
         {askAddress ? (
           <section className="ck-card">
             <h2 className="ck-h"><span>2</span> Entrega</h2>
-            <AddressFields defaults={{}} />
+            <AddressFields defaults={{ ...buyer, zip: maskZip(buyer?.zip ?? '') }} />
           </section>
         ) : null}
 
