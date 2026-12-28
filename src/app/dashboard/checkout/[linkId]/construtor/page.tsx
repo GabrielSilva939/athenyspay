@@ -3,6 +3,8 @@ import { requireMerchant } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { getCheckoutExtras, getCheckoutLayout, getCheckoutSettings } from '@/lib/domain/checkout';
 import { listOrderBumps } from '@/lib/domain/growth';
+import { getPerks } from '@/lib/domain/perks';
+import { NO_PERKS } from '@/lib/physical';
 import { loadPhysicalOffer } from '@/lib/domain/physical';
 import { getProductByLink, isSoldOut } from '@/lib/domain/products';
 import { getProductSettings } from '@/lib/domain/product-shell';
@@ -29,9 +31,10 @@ export default async function CheckoutBuilderPage({ params }: { params: Promise<
     getCheckoutLayout(link.id),
     getSettings(),
   ]);
-  const [ps, physical] = await Promise.all([
+  const [ps, physical, perks] = await Promise.all([
     product ? getProductSettings(product.id, product.kind) : null,
     product?.kind === 'physical' ? loadPhysicalOffer(product, extras.image_url) : null,
+    product?.kind === 'physical' ? getPerks(link.id) : NO_PERKS,
   ]);
   const backHref = product ? `/dashboard/produtos/${product.id}/checkout` : `/dashboard/checkout/${link.id}`;
   // Sem página montada, produto físico começa do visual claro que o comprador já vê.
@@ -58,7 +61,9 @@ export default async function CheckoutBuilderPage({ params }: { params: Promise<
         kind: product?.kind ?? null,
         soldOut: product ? isSoldOut(product) : false,
         physical,
+        perks,
         brandName: merchant.brand_name,
+        brandLogo: merchant.brand_logo_url ?? null,
         bumps: bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents, photo: b.photo })),
         guaranteeDays: extras.guarantee_days || ps?.guarantee_days || 0,
         testimonials: extras.testimonials,

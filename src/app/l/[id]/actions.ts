@@ -10,11 +10,12 @@ import { createPayment, getPaymentChecked } from '@/lib/domain/payments';
 import { consumeCoupon, getOrderBump, previewCoupon, type OrderBumpRow } from '@/lib/domain/growth';
 import { getCheckoutExtras } from '@/lib/domain/checkout';
 import { cleanShippingInput, getProductByLink, isSoldOut, saveShipping } from '@/lib/domain/products';
+import { getPerks } from '@/lib/domain/perks';
 import { chooseItem, getOrderRoute, loadPhysicalOffer, saveOrderItem } from '@/lib/domain/physical';
 import { getMerchantById } from '@/lib/domain/users';
 import { getProductSettings } from '@/lib/domain/product-shell';
 import { AppError, errorMessage, formatBRL } from '@/lib/util';
-import { PHYSICAL_LIMITS, deadlineLabel, type PixOrder } from '@/lib/physical';
+import { NO_PERKS, PHYSICAL_LIMITS, deadlineLabel, pixDiscount, type PixOrder } from '@/lib/physical';
 import type { MerchantRow, PaymentRow } from '@/lib/types';
 
 const str = (fd: FormData, key: string) => String(fd.get(key) ?? '').trim();
@@ -73,6 +74,8 @@ async function createOrder(linkId: string, formData: FormData): Promise<PaymentR
   const phone = str(formData, 'phone').replace(/\D/g, '');
   const document = str(formData, 'document').replace(/\D/g, '');
   if ((extras.require_phone || needsAddress) && phone.length < 10) throw new AppError('Informe um celular com DDD.');
+  const company = str(formData, 'company').slice(0, 120);
+  if (company && document.length !== 14) throw new AppError('Informe o CNPJ da empresa.');
   if (extras.require_document && document.length !== 11 && document.length !== 14) throw new AppError('Informe um CPF ou CNPJ válido.');
 
   const shipping =
@@ -89,10 +92,11 @@ async function createOrder(linkId: string, formData: FormData): Promise<PaymentR
         })
       : null;
   const bumpTotal = bumps.reduce((s, b) => s + b.amount_cents, 0);
+  const [offer, perks] = product?.kind === 'physical' ? await Promise.all([loadPhysicalOffer(product), getPerks(link.id)]) : [null, NO_PERKS];
   const item =
-    product?.kind === 'physical'
+    offer
       ? chooseItem(
-          await loadPhysicalOffer(product),
+          offer,
           { quantity: str(formData, 'quantity'), values: formData.getAll('option').map(String), method: str(formData, 'shippingMethod') },
           (quantity) => link.amount_cents * quantity + bumpTotal,
         )
@@ -107,8 +111,12 @@ async function createOrder(linkId: string, formData: FormData): Promise<PaymentR
     couponId = coupon.id;
   }
 
+  const products = subtotal - coupon.discountCents;
+  const pixOff = pixDiscount(perks.pixPercent, products);
+  const gift = perks.gift && subtotal >= perks.gift.fromCents ? perks.gift : null;
+
   const main = item ? `${item.quantity > 1 ? `${item.quantity}x ` : ''}${link.name}${item.variant ? ` (${item.variant})` : ''}` : link.name;
-  const description = [main, ...bumps.map((b) => b.title)].join(' + ');
+  const description = [main, ...bumps.map((b) => b.title), ...(gift ? [`Brinde: ${gift.title}`] : [])].join(' + ');
   const metadata: Record<string, string> = { subtotal_cents: String(subtotal) };
   if (coupon.id) metadata.coupon = coupon.code;
   if (bumps.length) metadata.order_bump = bumps.map((b) => b.id).join(',');
@@ -122,6 +130,9 @@ async function createOrder(linkId: string, formData: FormData): Promise<PaymentR
     if (item.variant) metadata.variant = item.variant;
     metadata.shipping_method = [item.method.name, deadlineLabel(item.method)].filter(Boolean).join(', ');
   }
+  if (pixOff) metadata.pix_discount_cents = String(pixOff);
+  if (gift) metadata.gift = gift.title;
+  if (company) metadata.company = company;
   if (phone) metadata.phone = phone;
   const tracking = trackingFromForm(formData);
   for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'src', 'sck'] as const) {
@@ -134,7 +145,7 @@ async function createOrder(linkId: string, formData: FormData): Promise<PaymentR
 
   try {
     const { payment } = await createPayment(merchant as MerchantRow, {
-      amountCents: subtotal - coupon.discountCents + shippingCents,
+      amountCents: products - pixOff + shippingCents,
       description,
       customerName: str(formData, 'name'),
       customerEmail: str(formData, 'email') || null,

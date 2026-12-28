@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { AddressFields } from '@/components/address-fields';
-import type { OrderChoice, PhysicalOffer, PixOrder } from '@/lib/physical';
+import type { BarTimer } from '@/lib/checkout-layout';
+import type { CheckoutPerks, OrderChoice, PhysicalOffer, PixOrder } from '@/lib/physical';
 import { PhysicalCheckout } from './physical-checkout';
-import { ExitPopup, brl, maskDocument, maskPhone, useCoupon, type PreviewCoupon } from './shared';
+import { ExitPopup, brl, clock, maskDocument, maskPhone, useCountdown, useCoupon, type PreviewCoupon } from './shared';
 import { TrackingFields } from './tracking-fields';
 
 export type CheckoutBump = { id: string; title: string; description: string | null; amountCents: number; photo?: string | null };
@@ -41,6 +42,13 @@ export interface CheckoutProps {
   previewCoupon: PreviewCoupon;
   /** Produto físico: fotos, variações e frete. Com ele, o checkout é o de 3 etapas com o Pix na própria página. */
   physical?: PhysicalOffer | null;
+  /** Produto físico: barra de aviso, desconto no Pix e brinde. */
+  perks?: CheckoutPerks;
+  timer?: BarTimer | null;
+  /** Produto físico: o que a loja montou acima e abaixo do pedido, e o rodapé. */
+  top?: ReactNode;
+  bottom?: ReactNode;
+  footer?: ReactNode;
   /** Cor, tamanho e quantidade que o comprador já escolheu na loja. */
   choice?: OrderChoice;
   /** Nome da loja, no caminhão da animação. */
@@ -241,31 +249,12 @@ function StandardCheckout(props: CheckoutProps) {
 
 /** Contador de oferta. O prazo fica salvo no navegador para não reiniciar a cada visita. */
 export function OfferTimer({ linkId, minutes, text }: { linkId: string; minutes: number; text: string | null }) {
-  const [left, setLeft] = useState<number | null>(null);
-  useEffect(() => {
-    const key = `ath_timer_${linkId}`;
-    let end = 0;
-    try {
-      end = Number(localStorage.getItem(key)) || 0;
-      if (!end || end < Date.now() - 86_400_000) {
-        end = Date.now() + minutes * 60_000;
-        localStorage.setItem(key, String(end));
-      }
-    } catch {
-      end = Date.now() + minutes * 60_000;
-    }
-    const tick = () => setLeft(Math.max(0, Math.round((end - Date.now()) / 1000)));
-    tick();
-    const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
-  }, [linkId, minutes]);
+  const left = useCountdown(`ath_timer_${linkId}`, minutes);
   if (left === null) return <div className="ck-timer" aria-hidden="true">&nbsp;</div>;
-  const mm = String(Math.floor(left / 60)).padStart(2, '0');
-  const ss = String(left % 60).padStart(2, '0');
   return (
     <div className="ck-timer" role="timer">
       <span>{left > 0 ? text || 'Oferta por tempo limitado' : 'A oferta está terminando'}</span>
-      <b>{mm}:{ss}</b>
+      <b>{clock(left)}</b>
     </div>
   );
 }

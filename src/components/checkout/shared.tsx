@@ -26,6 +26,30 @@ export function maskDocument(v: string) {
   return d.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2');
 }
 
+/** Contador que continua de onde estava quando a página é recarregada. Volta a valer depois de um dia. */
+export function useCountdown(storage: string, minutes: number): number | null {
+  const [left, setLeft] = useState<number | null>(null);
+  useEffect(() => {
+    let end = 0;
+    try {
+      end = Number(localStorage.getItem(storage)) || 0;
+      if (!end || end < Date.now() - 86_400_000) {
+        end = Date.now() + minutes * 60_000;
+        localStorage.setItem(storage, String(end));
+      }
+    } catch {
+      end = Date.now() + minutes * 60_000;
+    }
+    const tick = () => setLeft(Math.max(0, Math.round((end - Date.now()) / 1000)));
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [storage, minutes]);
+  return left;
+}
+
+export const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+
 /** Cupom do checkout. O desconto é conferido de novo no servidor quando as ofertas ou a quantidade mudam. */
 export function useCoupon(preview: PreviewCoupon, bumpIds: string[], quantity = 1) {
   const [code, setCode] = useState('');
@@ -33,10 +57,10 @@ export function useCoupon(preview: PreviewCoupon, bumpIds: string[], quantity = 
   const [message, setMessage] = useState<string | null>(null);
   const [checking, start] = useTransition();
 
-  function apply(value: string, quiet = false) {
+  function apply(value: string, quiet = false, ids = bumpIds, units = quantity) {
     if (!quiet) setMessage(null);
     start(async () => {
-      const r = await preview(value, bumpIds, quantity);
+      const r = await preview(value, ids, units);
       if (r.ok) {
         setApplied({ code: r.code, discountCents: r.discountCents });
         if (!quiet) setMessage(`Cupom ${r.code} aplicado.`);
@@ -67,9 +91,10 @@ export function useCoupon(preview: PreviewCoupon, bumpIds: string[], quantity = 
       setMessage(null);
     },
     apply: () => apply(code),
-    use(v: string) {
+    /** Aplica um código pronto. As ofertas e a quantidade só são passadas quando acabaram de mudar. */
+    use(v: string, ids?: string[], units?: number) {
       setCode(v);
-      apply(v);
+      apply(v, false, ids, units);
     },
   };
 }

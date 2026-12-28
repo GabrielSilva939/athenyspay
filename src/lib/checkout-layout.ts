@@ -72,6 +72,16 @@ export function checkoutTheme(layout: Layout | null, physical: boolean, accent: 
   return physical ? { ...LIGHT_THEME, accent } : null;
 }
 
+export type BarTimer = { storage: string; minutes: number; text: string; bg?: string; color?: string };
+
+/** Contador posto como primeira linha em "Montar página": no produto físico ele vira a barra do topo. */
+export function takeLeadTimer(rows: Row[]): { timer: BarTimer | null; rows: Row[] } {
+  const [first, ...rest] = rows;
+  const only = first?.kind === 'row' && first.cols === 1 && first.cells[0]?.length === 1 ? first.cells[0][0] : null;
+  if (only?.type !== 'timer') return { timer: null, rows };
+  return { timer: { storage: `ath_tb_${only.id}`, minutes: only.minutes, text: only.text, bg: only.bg, color: only.color }, rows: rest };
+}
+
 export const BLOCK_LABELS: Record<BlockType, string> = {
   text: 'Texto',
   image: 'Imagem',

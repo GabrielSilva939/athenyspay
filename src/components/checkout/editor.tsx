@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { checkoutTheme, safeUrl, themeVars, type Layout } from '@/lib/checkout-layout';
+import { checkoutTheme, safeUrl, takeLeadTimer, themeVars, type Layout } from '@/lib/checkout-layout';
 import { CopyButton } from '@/components/client-ui';
 import { RowsView } from './blocks';
 import { CheckoutForm, type CheckoutProps, type CheckoutTestimonial } from './checkout-form';
@@ -24,6 +24,11 @@ type Values = {
   showSalesCount: boolean;
   requirePhone: boolean;
   requireDocument: boolean;
+  notice: string;
+  pixPercent: number;
+  giftTitle: string;
+  giftPhoto: string;
+  giftFrom: string;
 };
 type Result = { ok: true } | { ok: false; error: string };
 type Settings = { headline: string; message: string; accentColor: string; successMessage: string };
@@ -31,11 +36,14 @@ type Extras = {
   imageUrl: string; bannerUrl: string; timerMinutes: string; timerText: string; guaranteeDays: string; testimonials: CheckoutTestimonial[];
   showSalesCount: boolean; requirePhone: boolean; requireDocument: boolean;
 };
+type Perks = { notice: string; pixPercent: string; giftTitle: string; giftPhoto: string; giftFrom: string };
 type PreviewBase = Omit<CheckoutProps, 'pay' | 'previewCoupon' | 'accent' | 'title' | 'message' | 'guaranteeDays' | 'testimonials' | 'salesCount' | 'requirePhone' | 'requireDocument'>;
 
 const SWATCHES = ['#D9A84E', '#22C55E', '#3B82F6', '#8B5CF6', '#EF4444', '#F97316'];
 const GUARANTEES = [0, 7, 15, 30];
 const DESKTOP_WIDTH = 1100;
+// O de produto físico tem três colunas no computador.
+const WIDE_WIDTH = 1360;
 const brl = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const noPay = async () => ({ error: 'Prévia' });
 const noCoupon = async () => ({ ok: false as const, error: 'Prévia' });
@@ -54,7 +62,7 @@ export function CheckoutEditor({
   productGuarantee: number;
   initial: Values;
   preview: PreviewBase;
-  save: (settings: Settings, extras: Extras) => Promise<Result>;
+  save: (settings: Settings, extras: Extras, perks: Perks | null) => Promise<Result>;
   addBump: (title: string, description: string, amount: string, photo: string) => Promise<Result>;
   removeBump: (id: string) => Promise<Result>;
   upload: UploadImage;
@@ -95,6 +103,7 @@ export function CheckoutEditor({
           requirePhone: v.requirePhone,
           requireDocument: v.requireDocument,
         },
+        preview.physical ? { notice: v.notice, pixPercent: String(v.pixPercent), giftTitle: v.giftTitle, giftPhoto: v.giftPhoto, giftFrom: v.giftFrom } : null,
       );
       if (r.ok) {
         setSaved(snapshot);
@@ -109,6 +118,15 @@ export function CheckoutEditor({
   const linkPhoto = safeUrl(v.imageUrl);
   const physical = preview.physical && linkPhoto ? { ...preview.physical, photos: [linkPhoto, ...preview.physical.photos.filter((p) => p !== linkPhoto)] } : preview.physical;
   const testimonials = v.testimonials.filter((t) => t.name.trim() && t.text.trim());
+  const giftFrom = Math.round(Number(v.giftFrom.replace(/\./g, '').replace(',', '.')) * 100);
+  const perks = { notice: v.notice.trim(), pixPercent: v.pixPercent, gift: v.giftTitle.trim() && giftFrom >= 100 ? { title: v.giftTitle.trim(), photo: safeUrl(v.giftPhoto) || null, fromCents: giftFrom } : null };
+  const lead = preview.physical && layout && !v.timerMinutes ? takeLeadTimer(layout.rows.slice(0, layout.rows.findIndex((r) => r.kind === 'checkout'))) : null;
+  const intro = (
+    <>
+      {safeUrl(v.bannerUrl) ? <img className="ck-banner" src={safeUrl(v.bannerUrl)} alt="" /> : null}
+      {lead ? <RowsView rows={lead.rows} /> : <PreviewRows layout={layout} part="before" />}
+    </>
+  );
   const required = [v.requirePhone ? 'celular' : '', v.requireDocument ? 'CPF' : ''].filter(Boolean);
   const images = [v.imageUrl ? 'Com foto' : preview.imageUrl ? 'Foto do produto' : 'Sem foto', v.bannerUrl ? 'com banner' : 'sem banner'].join(' · ');
   const section = (id: string) => ({ open: open === id, onToggle: () => setOpen((o) => (o === id ? '' : id)) });
@@ -181,6 +199,24 @@ export function CheckoutEditor({
             )}
           </Section>
 
+          {preview.physical ? (
+            <Section title="Aviso, desconto no Pix e brinde" hint={[v.pixPercent ? `${v.pixPercent}% no Pix` : 'Sem desconto', perks.gift ? 'com brinde' : 'sem brinde'].join(' · ')} {...section('vantagens')}>
+              <label>Aviso no topo do checkout (opcional)<input maxLength={90} value={v.notice} onChange={(e) => set({ notice: e.target.value })} placeholder="Troca grátis em até 30 dias" /></label>
+              <label>Desconto no Pix (%)<input type="number" min={0} max={50} value={v.pixPercent} onChange={(e) => set({ pixPercent: Math.max(0, Math.min(50, Math.floor(Number(e.target.value)) || 0)) })} /></label>
+              <p className="ed-note">Sai do valor que você recebe. Deixe 0 para não dar desconto.</p>
+              <Toggle label="Brinde por valor" hint="O comprador vê quanto falta para ganhar. Você envia junto com o pedido." checked={v.giftTitle !== '' || v.giftFrom !== ''} onChange={(on) => set(on ? { giftTitle: 'Brinde surpresa', giftFrom: ((preview.priceCents * 2) / 100).toFixed(2).replace('.', ',') } : { giftTitle: '', giftFrom: '', giftPhoto: '' })} />
+              {v.giftTitle !== '' || v.giftFrom !== '' ? (
+                <>
+                  <div className="ed-pair">
+                    <label>A partir de (R$)<input inputMode="decimal" value={v.giftFrom} onChange={(e) => set({ giftFrom: e.target.value })} placeholder="300,00" /></label>
+                    <label>Brinde<input maxLength={60} value={v.giftTitle} onChange={(e) => set({ giftTitle: e.target.value })} placeholder="Necessaire" /></label>
+                  </div>
+                  <ImageField label="Foto do brinde (opcional)" hint="Aparece no resumo do pedido." value={v.giftPhoto} onChange={(giftPhoto) => set({ giftPhoto })} upload={upload} disabled={!canEdit} />
+                </>
+              ) : null}
+            </Section>
+          ) : null}
+
           <Section
             title="Urgência e confiança"
             hint={[v.timerMinutes ? `Contador de ${v.timerMinutes} min` : 'Sem contador', v.guaranteeDays ? `garantia de ${v.guaranteeDays} dias` : 'sem garantia'].join(' · ')}
@@ -238,22 +274,29 @@ export function CheckoutEditor({
           </Section>
         </div>
 
-        <Preview device={device} setDevice={setDevice} linkId={link.id}>
+        <Preview device={device} setDevice={setDevice} linkId={link.id} width={preview.physical ? WIDE_WIDTH : DESKTOP_WIDTH}>
           <div
             className={`bd-canvas ck${theme?.mode === 'light' ? ' ck-light' : ''}${device === 'mobile' ? ' ck-m' : ''}`}
             style={(theme ? themeVars(theme) : { '--ck-accent': accent, '--orange': accent }) as CSSProperties}
           >
-            {v.timerMinutes > 0 ? <div className="ck-timer"><span>{v.timerText || 'Oferta por tempo limitado'}</span><b>{String(v.timerMinutes).padStart(2, '0')}:00</b></div> : null}
-            <div className="ck-top">
-              <StoreBrand name={brand.name} logo={brand.logo} accent={accent} />
-              <span className="ck-secure">🔒 Ambiente seguro</span>
-            </div>
-            {safeUrl(v.bannerUrl) ? <img className="ck-banner" src={safeUrl(v.bannerUrl)} alt="" /> : null}
-            <PreviewRows layout={layout} part="before" />
+            {preview.physical ? null : (
+              <>
+                {v.timerMinutes > 0 ? <div className="ck-timer"><span>{v.timerText || 'Oferta por tempo limitado'}</span><b>{String(v.timerMinutes).padStart(2, '0')}:00</b></div> : null}
+                <div className="ck-top">
+                  <StoreBrand name={brand.name} logo={brand.logo} accent={accent} />
+                  <span className="ck-secure">🔒 Ambiente seguro</span>
+                </div>
+                {intro}
+              </>
+            )}
             <CheckoutForm
               {...preview}
               imageUrl={safeUrl(v.imageUrl) || preview.imageUrl}
               physical={physical}
+              perks={perks}
+              timer={v.timerMinutes > 0 ? { storage: `ath_ed_${link.id}_${v.timerMinutes}`, minutes: v.timerMinutes, text: v.timerText } : (lead?.timer ?? null)}
+              top={intro}
+              bottom={<PreviewRows layout={layout} part="after" />}
               accent={accent}
               title={v.headline.trim() || link.name}
               message={v.message.trim() || null}
@@ -266,7 +309,7 @@ export function CheckoutEditor({
               pay={noPay}
               previewCoupon={noCoupon}
             />
-            <PreviewRows layout={layout} part="after" />
+            {preview.physical ? null : <PreviewRows layout={layout} part="after" />}
           </div>
         </Preview>
       </div>
@@ -284,18 +327,18 @@ function PreviewRows({ layout, part }: { layout: Layout | null; part: 'before' |
 }
 
 /** Moldura da prévia. No modo computador, a página inteira é reduzida para caber na coluna. */
-function Preview({ device, setDevice, linkId, children }: { device: 'mobile' | 'desktop'; setDevice: (d: 'mobile' | 'desktop') => void; linkId: string; children: ReactNode }) {
+function Preview({ device, setDevice, linkId, width, children }: { device: 'mobile' | 'desktop'; setDevice: (d: 'mobile' | 'desktop') => void; linkId: string; width: number; children: ReactNode }) {
   const stage = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   useEffect(() => {
     const el = stage.current;
     if (!el) return;
-    const fit = () => setZoom(device === 'desktop' ? Math.min(1, el.clientWidth / DESKTOP_WIDTH) : 1);
+    const fit = () => setZoom(device === 'desktop' ? Math.min(1, el.clientWidth / width) : 1);
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [device]);
+  }, [device, width]);
   return (
     <aside className="ed-preview" aria-label="Prévia do checkout">
       <div className="ed-preview-bar">
@@ -306,7 +349,7 @@ function Preview({ device, setDevice, linkId, children }: { device: 'mobile' | '
         <Link className="btn btn-sm" href={`/dashboard/checkout/${linkId}/construtor`}>Montar página</Link>
       </div>
       <div className={`ed-stage ${device}`} ref={stage}>
-        <div className="bd-inert" inert style={device === 'desktop' ? { width: DESKTOP_WIDTH, zoom } : undefined}>{children}</div>
+        <div className="bd-inert" inert style={device === 'desktop' ? { width, zoom } : undefined}>{children}</div>
       </div>
     </aside>
   );

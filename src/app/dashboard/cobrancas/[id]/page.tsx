@@ -41,6 +41,7 @@ export default async function PaymentDetail({
   ]);
   const canSimulate = payment.status === 'pending' && simulationEnabled();
 
+  const meta = (payment.metadata ? JSON.parse(payment.metadata) : {}) as Record<string, string>;
   const status = payment.status;
   const facts: [string, React.ReactNode][] = [
     ['Taxa', <Money key="t" cents={payment.fee_cents} />],
@@ -48,6 +49,9 @@ export default async function PaymentDetail({
     ['Descrição', payment.description ?? '—'],
     ...(item?.variant ? [['Variação', item.variant] as [string, string]] : []),
     ...(item ? [['Quantidade', String(item.quantity)], ['Frete', [item.shipping_method, item.shipping_deadline, item.shipping_cents ? formatBRL(item.shipping_cents) : 'grátis'].filter(Boolean).join(', ')]] as [string, string][] : []),
+    ...(meta.gift ? [['Brinde', `${meta.gift} (envie junto com o pedido)`] as [string, string]] : []),
+    ...(meta.pix_discount_cents ? [['Desconto no Pix', formatBRL(Number(meta.pix_discount_cents))] as [string, string]] : []),
+    ...(meta.company ? [['Empresa', meta.company] as [string, string]] : []),
     ...(address ? [['Entregar em', `${address.street}, ${address.number}${address.complement ? ` (${address.complement})` : ''}, ${address.district}, ${address.city}/${address.state}, CEP ${address.zip.replace(/^(\d{5})/, '$1-')}`] as [string, string]] : []),
     ['E-mail', payment.customer_email ?? '—'],
     ['CPF ou CNPJ', maskDocument(payment.customer_document)],

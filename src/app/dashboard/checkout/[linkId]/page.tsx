@@ -3,11 +3,13 @@ import { requireMerchant } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { getCheckoutExtras, getCheckoutLayout, getCheckoutSettings, recentSalesCount } from '@/lib/domain/checkout';
 import { listOrderBumps } from '@/lib/domain/growth';
+import { getPerks } from '@/lib/domain/perks';
 import { loadPhysicalOffer } from '@/lib/domain/physical';
 import { getProductByLink, isSoldOut } from '@/lib/domain/products';
 import { getProductSettings } from '@/lib/domain/product-shell';
 import { getSettings } from '@/lib/domain/settings';
 import { CheckoutEditor } from '@/components/checkout/editor';
+import { NO_PERKS } from '@/lib/physical';
 import { appUrl } from '@/lib/util';
 import type { PaymentLinkRow } from '@/lib/types';
 import { canOperate } from '@/lib/domain/users';
@@ -30,9 +32,10 @@ export default async function CheckoutEditorPage({ params }: { params: Promise<{
     getSettings(),
     recentSalesCount(link.id),
   ]);
-  const [ps, physical] = await Promise.all([
+  const [ps, physical, perks] = await Promise.all([
     product ? getProductSettings(product.id, product.kind) : null,
     product?.kind === 'physical' ? loadPhysicalOffer(product) : null,
+    product?.kind === 'physical' ? getPerks(link.id) : NO_PERKS,
   ]);
   // Mesma regra do checkout público: a laranja antiga dá lugar ao ouro Athenys.
   const brandColor = merchant.brand_color && merchant.brand_color !== '#ff7a00' ? merchant.brand_color : '#D9A84E';
@@ -60,6 +63,11 @@ export default async function CheckoutEditorPage({ params }: { params: Promise<{
         showSalesCount: extras.show_sales_count,
         requirePhone: extras.require_phone,
         requireDocument: extras.require_document,
+        notice: perks.notice,
+        pixPercent: perks.pixPercent,
+        giftTitle: perks.gift?.title ?? '',
+        giftPhoto: perks.gift?.photo ?? '',
+        giftFrom: perks.gift ? (perks.gift.fromCents / 100).toFixed(2).replace('.', ',') : '',
       }}
       preview={{
         linkId: link.id,
@@ -70,6 +78,7 @@ export default async function CheckoutEditorPage({ params }: { params: Promise<{
         soldOut: product ? isSoldOut(product) : false,
         physical,
         brandName: merchant.brand_name,
+        brandLogo: merchant.brand_logo_url ?? null,
         bumps: bumps.map((b) => ({ id: b.id, title: b.title, description: b.description, amountCents: b.amount_cents, photo: b.photo })),
         pixMinutes: settings.paymentTtlMinutes,
         needsAddress: !!ps?.request_address,

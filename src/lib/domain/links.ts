@@ -85,7 +85,7 @@ export async function deletePaymentLink(merchantId: string, id: string, actorId:
   if (link.product_id) throw new AppError('Este link é de um produto. Altere pela aba Produtos.', 409, 'link_in_use');
   if (link.payment_count > 0) throw new AppError('Este link já gerou cobranças. Desative em vez de excluir, para manter o histórico.', 409, 'link_in_use');
   await db().run('DELETE FROM bump_photos WHERE bump_id IN (SELECT id FROM order_bumps WHERE link_id = ?)', [id]);
-  const tables = ['order_bumps', 'checkout_settings', 'checkout_extras', 'checkout_layouts', 'checkout_images', 'link_photos', 'tracking_visits'];
+  const tables = ['order_bumps', 'checkout_settings', 'checkout_extras', 'checkout_perks', 'checkout_layouts', 'checkout_images', 'link_photos', 'tracking_visits'];
   await Promise.all(tables.map((table) => db().run(`DELETE FROM ${table} WHERE link_id = ?`, [id])));
   // A chave estrangeira barra a exclusão se uma cobrança entrou neste meio-tempo.
   await db().run('DELETE FROM payment_links WHERE id = ? AND merchant_id = ?', [id, merchantId]);
