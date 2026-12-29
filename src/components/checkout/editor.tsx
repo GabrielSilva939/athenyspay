@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
+import { Seg } from '@/components/seg';
 import { useRouter } from 'next/navigation';
 import { checkoutTheme, safeUrl, takeLeadTimer, themeVars, type Layout } from '@/lib/checkout-layout';
 import { CopyButton } from '@/components/client-ui';
@@ -231,11 +232,11 @@ export function CheckoutEditor({
             ) : null}
             <div className="ed-field">
               <span>Selo de garantia</span>
-              <div className="ed-chips" role="group" aria-label="Selo de garantia">
+              <Seg className="ed-chips" role="group" aria-label="Selo de garantia">
                 {[...new Set([...GUARANTEES, v.guaranteeDays])].sort((a, b) => a - b).map((d) => (
                   <button key={d} type="button" className={v.guaranteeDays === d ? 'on' : ''} aria-pressed={v.guaranteeDays === d} onClick={() => set({ guaranteeDays: d })}>{d ? `${d} dias` : 'Sem selo'}</button>
                 ))}
-              </div>
+              </Seg>
               {!v.guaranteeDays && productGuarantee ? <small>O produto tem garantia de {productGuarantee} dias, então o selo aparece com esse prazo.</small> : null}
             </div>
             <Toggle
@@ -342,10 +343,10 @@ function Preview({ device, setDevice, linkId, width, children }: { device: 'mobi
   return (
     <aside className="ed-preview" aria-label="Prévia do checkout">
       <div className="ed-preview-bar">
-        <div className="ed-chips" role="group" aria-label="Aparelho da prévia">
+        <Seg className="ed-chips" role="group" aria-label="Aparelho da prévia">
           <button type="button" className={device === 'mobile' ? 'on' : ''} aria-pressed={device === 'mobile'} onClick={() => setDevice('mobile')}>Celular</button>
           <button type="button" className={device === 'desktop' ? 'on' : ''} aria-pressed={device === 'desktop'} onClick={() => setDevice('desktop')}>Computador</button>
-        </div>
+        </Seg>
         <Link className="btn btn-sm" href={`/dashboard/checkout/${linkId}/construtor`}>Montar página</Link>
       </div>
       <div className={`ed-stage ${device}`} ref={stage}>

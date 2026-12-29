@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition, type CSSProperties, type DragEvent } from 'react';
 import Link from 'next/link';
+import { Seg } from '@/components/seg';
 import {
   BLOCK_LABELS,
   BUMP_LABELS,
@@ -206,10 +207,10 @@ export function CheckoutBuilder({
       <header className="bd-top">
         <Link href={backHref} className="bd-back" aria-label="Voltar">←</Link>
         <span className="bd-name">{name}</span>
-        <div className="bd-devices" role="group" aria-label="Prévia">
-          <button type="button" className={device === 'desktop' ? 'on' : ''} onClick={() => setDevice('desktop')} aria-pressed={device === 'desktop'} title="Computador">▭</button>
-          <button type="button" className={device === 'mobile' ? 'on' : ''} onClick={() => setDevice('mobile')} aria-pressed={device === 'mobile'} title="Celular">▯</button>
-        </div>
+        <Seg className="bd-devices" role="group" aria-label="Prévia">
+          <button type="button" className={device === 'desktop' ? 'on' : ''} onClick={() => setDevice('desktop')} aria-pressed={device === 'desktop'} title="Computador" aria-label="Computador"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="12" rx="2" /></svg></button>
+          <button type="button" className={device === 'mobile' ? 'on' : ''} onClick={() => setDevice('mobile')} aria-pressed={device === 'mobile'} title="Celular" aria-label="Celular"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5.5" y="2" width="9" height="16" rx="2" /></svg></button>
+        </Seg>
         <div className="bd-actions">
           {msg ? <span className={`small ${msg.ok ? 'ck-ok' : 'ck-err'}`} style={{ margin: 0 }}>{msg.text}</span> : null}
           <button type="button" className="btn-primary" onClick={() => doSave()} disabled={saving}>
@@ -301,13 +302,13 @@ export function CheckoutBuilder({
             <BlockEditor key={selected.id} block={selected} upload={upload} onChange={patchBlock} onRemove={removeBlock} onClose={() => setSel(null)} />
           ) : (
             <>
-              <div className="bd-tabs" role="tablist">
+              <Seg className="bd-tabs" role="tablist">
                 {(['componentes', 'linhas', 'config'] as const).map((t) => (
                   <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
                     {t === 'componentes' ? 'Componentes' : t === 'linhas' ? 'Linhas' : 'Configurações'}
                   </button>
                 ))}
-              </div>
+              </Seg>
               {tab === 'componentes' ? (
                 <>
                   <p className="bd-hint">Arraste para o checkout ou clique para adicionar acima do formulário.</p>

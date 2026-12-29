@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { Seg } from '@/components/seg';
 import { CopyButton } from '@/components/client-ui';
 import { AD_PLATFORMS, utmCode, type AdPlatform } from '@/lib/utm-codes';
 
@@ -41,14 +42,14 @@ export function AdCodes({ checkouts, seen }: { checkouts: Checkout[]; seen: Part
 
   return (
     <div className="adc">
-      <div className="adc-tabs" role="group" aria-label="Plataforma do anúncio">
+      <Seg className="adc-tabs" role="group" aria-label="Plataforma do anúncio">
         {AD_PLATFORMS.map((p) => (
           <button key={p.id} type="button" aria-pressed={p.id === platform} className={p.id === platform ? 'on' : ''} onClick={() => setPlatform(p.id)}>
             {p.name}
             {seen[p.id] ? <i aria-label="funcionando" /> : null}
           </button>
         ))}
-      </div>
+      </Seg>
 
       {platform === 'google' ? (
         <label className="adc-field">
