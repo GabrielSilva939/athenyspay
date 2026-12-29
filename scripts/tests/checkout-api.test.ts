@@ -224,3 +224,35 @@ test('a foto da loja sai pelo endereço do checkout; o que não é imagem volta 
     server.close();
   }
 });
+
+test('o código do painel não leva cliente fixo e envia os dados de cada comprador', async () => {
+  const { exampleCode } = require('../../src/lib/checkout-api-example');
+  const pedido = (i: number) => ({
+    numero: 2000 + i, total: 199.9,
+    itens: [{ nome: `Produto ${i}`, variacao: undefined, preco: 89.9, quantidade: 2 }],
+    frete: { nome: 'Correios', valor: 19.9, prazoMinimo: 2, prazoMaximo: 5 },
+    cliente: { nome: `Cliente ${'ABC'[i]} Souza`, email: `c${i}@teste.com`, celular: `(61) 9999${i}-0000`, cpf: ['529.982.247-25', '111.444.777-35', '123.456.789-09'][i] },
+    endereco: { cep: '70040-010', rua: `Rua ${i}`, numero: i + 1, bairro: 'Centro', cidade: 'Brasília', uf: 'DF' },
+  });
+  const run = async (code: string, fn: string, p: object) => {
+    let sent: any;
+    const fetch = async (_: string, o: any) => { sent = JSON.parse(o.body); return { ok: true, json: async () => ({ url: 'x' }) }; };
+    await new Function('fetch', 'process', `${code.replace('export ', '')}\nreturn ${fn};`)(fetch, { env: { ATHENYS_KEY: 'k' } })(p);
+    return sent;
+  };
+  for (let n = 0; n < 8; n++) {
+    const ask = { customer: !!(n & 1), document: !!(n & 2), address: !!(n & 4) };
+    const s = await newStore(`Loja código ${n}`);
+    await d.stores.saveStore(merchant.id, s.id, { name: s.name, color: null, mode: 'checkout', ask, returnUrl: 'https://loja.com.br/ok', postbackUrl: '' }, 'usr_x');
+    for (const lang of ['js', 'php'] as const) for (const mode of ['checkout', 'pix'] as const) assert.doesNotMatch(exampleCode(lang, 'https://x/api/v1', ask, mode), /Marina|52998224725|Poltrona|PEDIDO-1042|sualoja/);
+    for (let i = 0; i < 3; i++) {
+      const o = (await d.api.createCheckout(merchant, await run(exampleCode('js', 'https://x/api/v1', ask), 'pagarComAthenys', pedido(i)), s.id)).order;
+      assert.deepEqual([o.reference, o.items[0].name, o.items[0].cents, o.shipping[0].cents, o.returnUrl, o.ask], [String(2000 + i), `Produto ${i}`, 8990, 1990, 'https://loja.com.br/ok', ask]);
+      assert.equal(o.buyer?.name ?? '', ask.customer ? '' : pedido(i).cliente.nome);
+      assert.equal(o.buyer?.document ?? '', ask.document ? '' : pedido(i).cliente.cpf.replace(/\D/g, ''));
+      assert.equal(o.buyer?.street ?? '', ask.address ? '' : `Rua ${i}`);
+    }
+  }
+  const pix = await run(exampleCode('js', 'https://x/api/v1', NONE, 'pix'), 'gerarPixAthenys', pedido(2));
+  assert.deepEqual([pix.amount, pix.customer.name, pix.external_reference], [19990, 'Cliente C Souza', '2002']);
+});

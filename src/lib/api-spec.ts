@@ -213,7 +213,7 @@ export const API_ENDPOINTS: SpecEndpoint[] = [
     path: '/api/v1/checkouts',
     summary: 'Criar checkout',
     description:
-      'Para loja com código próprio. Envie o pedido e leve o comprador para o endereço de url, que vale por 24 horas. Em collect, diga o que a Athenys pergunta: true pede o que faltar e false não pergunta, porque a loja já pediu: o nome e o endereço aparecem prontos, e o CPF e o celular com parte dos números escondida. Sem collect, vale a escolha feita no painel, em Checkout na sua loja. Se um grupo está como false e falta um dado obrigatório, a API responde com o nome do campo.',
+      'Para loja com código próprio. Envie o pedido e leve o comprador para o endereço de url, que vale por 24 horas. Em collect, diga o que a Athenys pergunta: true pede o que faltar e false não pergunta, porque a loja já pediu: o nome e o endereço aparecem prontos, e o CPF e o celular com parte dos números escondida. Sem collect, vale a escolha feita no painel, em Lojas conectadas. Se um grupo está como false e falta um dado obrigatório, a API responde com o nome do campo.',
     params: [
       { name: 'store', in: 'body', type: 'string', required: false, description: 'ID da loja conectada (loja_…). Só é preciso com uma chave da conta inteira: a chave gerada na tela da loja já diz de qual ela é.' },
       { name: 'items', in: 'body', type: 'array', required: true, description: 'De 1 a 50 produtos: name, amount (preço de cada um, em centavos), quantity, details (cor, tamanho) e image_url.' },
