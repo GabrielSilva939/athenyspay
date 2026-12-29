@@ -17,12 +17,12 @@
   color-scheme: dark;
 }
 
-/* Vidro dourado dos botões: tinta translúcida, borda que pega luz e reflexo no alto. O login é sempre escuro. */
+/* Vidro dos botões: quase neutro, com um toque de dourado, borda que pega luz e reflexo no alto. O login é sempre escuro. */
 :root, .ath-auth {
-  --glass-text: #FCEFCF;
-  --glass: radial-gradient(110% 85% at 50% -28%, rgba(255,246,222,.36), transparent 66%), radial-gradient(80% 60% at 50% 128%, rgba(243,220,164,.30), transparent 72%), linear-gradient(180deg, rgba(217,168,78,.24), rgba(217,168,78,.13));
-  --glass-rim: rgba(243,220,164,.30);
-  --glass-light: inset 1px 1px .5px rgba(255,248,228,.55), inset -1px -1px .5px rgba(255,240,205,.26), inset 0 0 10px rgba(255,236,190,.07), 0 8px 20px -12px rgba(0,0,0,.8);
+  --glass-text: #FAF1DD;
+  --glass: radial-gradient(110% 85% at 50% -28%, rgba(255,249,234,.32), transparent 66%), radial-gradient(80% 60% at 50% 128%, rgba(246,229,190,.22), transparent 72%), linear-gradient(180deg, rgba(226,198,146,.20), rgba(226,198,146,.10));
+  --glass-rim: rgba(241,224,185,.28);
+  --glass-light: inset 1px 1px .5px rgba(255,253,247,.50), inset -1px -1px .5px rgba(255,248,232,.24), inset 0 0 10px rgba(255,250,238,.05), 0 8px 20px -12px rgba(0,0,0,.8);
 }
 
 [data-theme='light'] {
@@ -35,10 +35,10 @@
   --soft: #f7eedb;
   --orange: #a8781f;
   --orange-hover: #8C6420;
-  --glass-text: #553907;
-  --glass: radial-gradient(110% 85% at 50% -28%, rgba(255,255,255,.95), transparent 66%), radial-gradient(80% 60% at 50% 128%, rgba(255,250,236,.8), transparent 72%), linear-gradient(180deg, rgba(217,168,78,.30), rgba(217,168,78,.20));
-  --glass-rim: rgba(140,100,32,.34);
-  --glass-light: inset 1px 1px .5px #fff, inset -1px -1px .5px rgba(255,255,255,.85), 0 8px 18px -12px rgba(140,100,32,.65);
+  --glass-text: #47351A;
+  --glass: radial-gradient(110% 85% at 50% -28%, rgba(255,255,255,.95), transparent 66%), radial-gradient(80% 60% at 50% 128%, rgba(255,255,255,.8), transparent 72%), linear-gradient(180deg, rgba(192,158,94,.27), rgba(192,158,94,.17));
+  --glass-rim: rgba(130,102,52,.32);
+  --glass-light: inset 1px 1px .5px #fff, inset -1px -1px .5px rgba(255,255,255,.85), 0 8px 18px -12px rgba(70,60,40,.55);
   --danger: #c43d2d;
   --success: #1f9d5b;
   --warn: #9a6a00;
