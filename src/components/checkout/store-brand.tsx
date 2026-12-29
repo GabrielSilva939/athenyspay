@@ -13,14 +13,17 @@ function inkOf(img: HTMLImageElement): 'light' | 'dark' | '' {
     const px = g.getImageData(0, 0, c.width, c.height).data;
     // Logo com fundo próprio já se destaca sozinho.
     if (px[3] > 250) return '';
-    let [sum, n] = [0, 0];
+    let [sum, dark, n] = [0, 0, 0];
     for (let i = 0; i < px.length; i += 4) {
       if (px[i + 3] < 120) continue;
-      sum += px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11;
+      const l = px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11;
+      sum += l;
+      if (l < 85) dark++;
       n++;
     }
     if (!n) return '';
-    return sum / n > 170 ? 'light' : sum / n < 85 ? 'dark' : '';
+    // Símbolo claro com o nome em preto: a média engana, mas o nome sumiria no fundo escuro.
+    return sum / n < 85 || dark / n > 0.35 ? 'dark' : sum / n > 170 ? 'light' : '';
   } catch {
     return '';
   }

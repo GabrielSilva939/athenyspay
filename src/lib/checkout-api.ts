@@ -19,6 +19,10 @@ export type CheckoutOrder = {
   postbackUrl: string | null;
   reference: string | null;
   metadata: Record<string, string>;
+  /** Loja conectada que enviou o pedido. */
+  storeId?: string | null;
+  /** Pedido de exemplo do painel: mostra o checkout, mas não cobra. */
+  sample?: boolean;
 };
 
 export const CHECKOUT_LIMITS = { items: 50, quantity: 999, metadata: 20 } as const;

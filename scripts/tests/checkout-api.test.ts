@@ -30,7 +30,7 @@ const rejects = (p: Promise<unknown>, code: string, text?: RegExp) => assert.rej
 before(async () => {
   const dbmod = require('../../src/lib/db');
   await dbmod.migrate();
-  d = { dbmod, users: require('../../src/lib/domain/users'), api: require('../../src/lib/domain/checkout-api'), payments: require('../../src/lib/domain/payments'), settings: require('../../src/lib/domain/settings') };
+  d = { dbmod, users: require('../../src/lib/domain/users'), api: require('../../src/lib/domain/checkout-api'), stores: require('../../src/lib/domain/stores'), payments: require('../../src/lib/domain/payments'), settings: require('../../src/lib/domain/settings') };
   await d.settings.setSetting('pix_key', 'athenys@teste.com.br');
   const { merchantId } = await d.users.registerMerchant({ name: 'Casa Olimpo', email: 'loja@teste.com', password: 'senha12345' });
   merchant = await d.users.getMerchantById(merchantId);
@@ -82,14 +82,95 @@ test('a Athenys pede o que a loja não pediu, e o servidor exige', async () => {
   assert.equal(out.address.zip, '70040010');
 });
 
-test('a escolha do painel vale quando a chamada não diz nada, e a chamada pode mudar', async () => {
-  await d.api.saveCheckoutApiSettings(merchant.id, { ask: { customer: false, document: false, address: true }, returnUrl: 'https://loja.com.br/obrigado' }, 'usr_x');
-  const a = await d.api.createCheckout(merchant, full);
+const settle = () => new Promise((ok) => setTimeout(ok, 20));
+const newStore = (name: string, input: Record<string, unknown> = {}, m = merchant) =>
+  d.stores.createStore(m.id, name, 'usr_x').then((s: any) =>
+    d.stores.saveStore(m.id, s.id, { name, color: null, mode: 'checkout', ask: NONE, returnUrl: '', postbackUrl: '', ...input }, 'usr_x'));
+
+test('a escolha da loja vale quando a chamada não diz nada, e a chamada pode mudar', async () => {
+  const s = await newStore('Casa Olimpo', { ask: { customer: false, document: false, address: true }, returnUrl: 'https://loja.com.br/obrigado' });
+  const a = await d.api.createCheckout(merchant, full, s.id);
   assert.deepEqual(a.order.ask, { customer: false, document: false, address: true });
   assert.equal(a.order.returnUrl, 'https://loja.com.br/obrigado');
-  const b = await d.api.createCheckout(merchant, { ...full, collect: { address: false } });
+  const b = await d.api.createCheckout(merchant, { ...full, collect: { address: false } }, s.id);
   assert.equal(b.order.ask.address, false);
-  await assert.rejects(d.api.saveCheckoutApiSettings(merchant.id, { ask: NONE, returnUrl: 'javascript:alert(1)' }, 'usr_x'));
+  await assert.rejects(newStore('X Ruim', { returnUrl: 'javascript:alert(1)' }));
+  await assert.rejects(newStore('X Ruim', { postbackUrl: 'ftp://loja.com.br/x' }));
+});
+
+test('cada loja da mesma conta só enxerga os próprios pedidos', async () => {
+  const a = await newStore('Loja A', { color: '#112233', postbackUrl: 'https://a.com.br/aviso' });
+  const b = await newStore('Loja B');
+  const c = await d.api.createCheckout(merchant, full, a.id);
+  assert.equal(c.order.storeId, a.id);
+  assert.equal(c.order.postbackUrl, 'https://a.com.br/aviso');
+  assert.equal(await d.api.getCheckout(c.id, merchant.id, b.id), null);
+  assert.equal((await d.api.getCheckout(c.id, merchant.id, a.id)).id, c.id);
+  const p = await d.api.payCheckout(c.id, form({}), {});
+  assert.equal(await d.payments.getPaymentForMerchant(merchant.id, p.id, b.id), null);
+  assert.equal((await d.payments.getPaymentForMerchant(merchant.id, p.id, a.id)).id, p.id);
+  assert.deepEqual((await d.payments.listPayments({ merchantId: merchant.id, storeId: a.id })).map((x: any) => x.id), [p.id]);
+  assert.deepEqual(await d.payments.listPayments({ merchantId: merchant.id, storeId: b.id }), []);
+  assert.deepEqual(await d.stores.storeOfPayment(p.id), { id: a.id, name: 'Loja A' });
+  await d.payments.markPaid(p.id, 'test');
+  const sum = (await d.stores.listStores(merchant.id)).find((s: any) => s.id === a.id);
+  assert.equal(sum.paidCount, 1);
+  assert.equal(sum.paidCents, p.amount_cents);
+  // A marca é da loja, e a cor que ela não definiu vem da conta.
+  const brand = (id: string) => d.stores.loadStoreBrand(merchant.id, id).then((r: any) => d.stores.brandOf({ ...merchant, brand_color: '#aabbcc' }, r));
+  assert.deepEqual(await brand(a.id), { name: 'Loja A', logo: null, color: '#112233' });
+  assert.equal((await brand(b.id)).color, '#aabbcc');
+});
+
+test('a chave diz a loja; chave da conta usa a primeira loja ou a indicada, nunca a de outro vendedor', async () => {
+  const [first] = await d.stores.listStores(merchant.id);
+  const b = (await d.stores.listStores(merchant.id)).at(-1);
+  assert.equal((await d.api.createCheckout(merchant, { ...full, collect: NONE })).order.storeId, first.id);
+  assert.equal((await d.api.createCheckout(merchant, { ...full, collect: NONE, store: b.id })).order.storeId, b.id);
+  await rejects(d.api.createCheckout(merchant, { ...full, store: first.id }, b.id), 'store_mismatch');
+  const { merchantId } = await d.users.registerMerchant({ name: 'Outro Vendedor', email: 'outro@teste.com', password: 'senha12345' });
+  const other = await d.users.getMerchantById(merchantId);
+  await rejects(d.api.createCheckout(other, { ...full, store: first.id }), 'store_not_found');
+  await assert.rejects(d.stores.saveStore(other.id, first.id, { name: 'Roubo', color: null, mode: 'pix', ask: NONE, returnUrl: '', postbackUrl: '' }, 'usr_y'), /não encontrada/);
+  await assert.rejects(d.stores.archiveStore(other.id, first.id, 'usr_y'), /não encontrada/);
+  assert.deepEqual(await d.stores.listStoreKeys(other.id, first.id), []);
+});
+
+test('pedido recusado aparece na loja com o motivo e some no próximo pedido certo', async () => {
+  const s = await newStore('Loja Erro');
+  await rejects(d.api.createCheckout(merchant, { ...full, customer: {} }, s.id), 'missing_customer');
+  await settle();
+  assert.match((await d.stores.getStore(merchant.id, s.id)).lastError, /customer\.name/);
+  await d.api.createCheckout(merchant, full, s.id);
+  await settle();
+  const now = await d.stores.getStore(merchant.id, s.id);
+  assert.equal(now.lastError, null);
+  assert.ok(now.lastOrderAt);
+});
+
+test('pedido de exemplo mostra o checkout e nunca gera Pix; loja desconectada para de receber', async () => {
+  const s = await newStore('Loja Exemplo');
+  const c = await d.api.createSampleCheckout(s);
+  await rejects(d.api.payCheckout(c.id, form({}), {}), 'sample_checkout');
+  assert.equal((await d.stores.getStore(merchant.id, s.id)).lastOrderAt, null);
+  const real = await d.api.createCheckout(merchant, full, s.id);
+  await d.stores.archiveStore(merchant.id, s.id, 'usr_x');
+  await rejects(d.api.createCheckout(merchant, full, s.id), 'store_not_found');
+  // O comprador que já estava no checkout ainda consegue pagar.
+  assert.equal((await d.api.payCheckout(real.id, form({}), {})).status, 'pending');
+});
+
+test('quem já tinha configurado antes das lojas começa com uma loja igual, uma vez só', async () => {
+  const { merchantId } = await d.users.registerMerchant({ name: 'Antiga', email: 'antiga@teste.com', password: 'senha12345' });
+  await d.dbmod.db().run("INSERT INTO checkout_api_settings (merchant_id, ask_customer, ask_document, ask_address, return_url, updated_at) VALUES (?, 0, 1, 0, 'https://antiga.com.br/ok', '2026-12-29T12:00:00.000Z')", [merchantId]);
+  await d.dbmod.migrate();
+  await d.dbmod.migrate();
+  const list = await d.stores.listStores(merchantId);
+  assert.equal(list.length, 1);
+  assert.deepEqual([list[0].name, list[0].ask, list[0].returnUrl], ['Antiga', { customer: false, document: true, address: false }, 'https://antiga.com.br/ok']);
+  await d.stores.archiveStore(merchantId, list[0].id, 'usr_x');
+  await d.dbmod.migrate();
+  assert.equal((await d.stores.listStores(merchantId)).length, 0);
 });
 
 test('valores, endereços e chaves reservadas são conferidos; pedido sem entrega não tem endereço', async () => {

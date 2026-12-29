@@ -1,13 +1,15 @@
 import { db } from '../db';
-import { finalBuyer, itemsCents, methodLabel, orderDescription, readCheckout, webUrl, type CheckoutOrder } from '../checkout-api';
-import { ASK_ALL, readBuyer, type Ask, type Buyer } from '../handoff';
+import { finalBuyer, itemsCents, methodLabel, orderDescription, readCheckout, type CheckoutOrder } from '../checkout-api';
+import { ASK_ALL, readBuyer, type Buyer } from '../handoff';
 import type { OrderRoute, ShippingMethod } from '../physical';
 import type { MerchantRow, PaymentRow } from '../types';
+import { runAfterResponse } from '../background';
+import { checkoutExample } from '../checkout-api-example';
 import { AppError, addMinutes, appUrl, newId, nowIso, sha256 } from '../util';
-import { audit } from './audit';
 import { findCity } from './cities';
 import { createPayment, getPaymentChecked } from './payments';
 import { cleanShippingInput } from './products';
+import { markStoreError, markStoreOrder, resolveStore, type Store } from './stores';
 import { savePaymentTracking, type SaleTracking } from './tracking';
 import { assertApproved } from './users';
 import { assertSafeWebhookUrl } from './webhooks';
@@ -17,27 +19,6 @@ import { assertSafeWebhookUrl } from './webhooks';
 const OPEN_MINUTES = 24 * 60;
 /** Pedido que ninguém pagou é apagado depois deste prazo, com os dados do comprador. */
 const KEEP_DAYS = 7;
-
-export type CheckoutApiSettings = { ask: Ask; returnUrl: string | null };
-
-export async function getCheckoutApiSettings(merchantId: string): Promise<CheckoutApiSettings> {
-  const r = await db().first<{ ask_customer: number; ask_document: number; ask_address: number; return_url: string | null }>(
-    'SELECT ask_customer, ask_document, ask_address, return_url FROM checkout_api_settings WHERE merchant_id = ?',
-    [merchantId],
-  );
-  return r ? { ask: { customer: !!r.ask_customer, document: !!r.ask_document, address: !!r.ask_address }, returnUrl: r.return_url } : { ask: ASK_ALL, returnUrl: null };
-}
-
-export async function saveCheckoutApiSettings(merchantId: string, input: { ask: Ask; returnUrl: string }, actorId: string): Promise<void> {
-  const url = webUrl(input.returnUrl, 'Endereço da loja');
-  await db().run(
-    `INSERT INTO checkout_api_settings (merchant_id, ask_customer, ask_document, ask_address, return_url, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(merchant_id) DO UPDATE SET ask_customer = excluded.ask_customer, ask_document = excluded.ask_document,
-       ask_address = excluded.ask_address, return_url = excluded.return_url, updated_at = excluded.updated_at`,
-    [merchantId, Number(input.ask.customer), Number(input.ask.document), Number(input.ask.address), url, nowIso()],
-  );
-  await audit({ merchantId, actorType: 'merchant', actorId, action: 'checkout_api.updated', target: merchantId, details: { ...input.ask } });
-}
 
 type SessionRow = { id: string; merchant_id: string; data: string; expires_at: string; created_at: string };
 type PaidRow = PaymentRow & { buyer: string; shipping: string | null };
@@ -67,7 +48,7 @@ function readSession(row: SessionRow, payments: PaidRow[]): CheckoutSession {
   };
 }
 
-export async function getCheckout(id: string, merchantId?: string): Promise<CheckoutSession | null> {
+export async function getCheckout(id: string, merchantId?: string, storeId?: string | null): Promise<CheckoutSession | null> {
   const [row, payments] = await Promise.all([
     db().first<SessionRow>('SELECT * FROM checkout_sessions WHERE id = ?', [id]),
     db().all<PaidRow>(
@@ -75,19 +56,41 @@ export async function getCheckout(id: string, merchantId?: string): Promise<Chec
       [id],
     ),
   ]);
-  return row && (!merchantId || row.merchant_id === merchantId) ? readSession(row, payments) : null;
+  if (!row || (merchantId && row.merchant_id !== merchantId)) return null;
+  const session = readSession(row, payments);
+  return storeId && session.order.storeId !== storeId ? null : session;
 }
 
-export async function createCheckout(merchant: MerchantRow, body: Record<string, unknown>): Promise<CheckoutSession> {
-  assertApproved(merchant);
-  const order = readCheckout(body, await getCheckoutApiSettings(merchant.id));
-  if (order.postbackUrl) order.postbackUrl = assertSafeWebhookUrl(order.postbackUrl);
-  const row: SessionRow = { id: newId('chk'), merchant_id: merchant.id, data: JSON.stringify(order), expires_at: addMinutes(OPEN_MINUTES), created_at: nowIso() };
-  await Promise.all([
-    db().run('INSERT INTO checkout_sessions (id, merchant_id, data, expires_at, created_at) VALUES (?, ?, ?, ?, ?)', [row.id, row.merchant_id, row.data, row.expires_at, row.created_at]),
-    db().run('DELETE FROM checkout_sessions WHERE merchant_id = ? AND expires_at < ? AND id NOT IN (SELECT checkout_id FROM checkout_payments)', [merchant.id, addMinutes(-KEEP_DAYS * 1440)]),
-  ]);
+async function openSession(merchantId: string, order: CheckoutOrder): Promise<CheckoutSession> {
+  const row: SessionRow = { id: newId('chk'), merchant_id: merchantId, data: JSON.stringify(order), expires_at: addMinutes(OPEN_MINUTES), created_at: nowIso() };
+  await db().run('INSERT INTO checkout_sessions (id, merchant_id, data, expires_at, created_at) VALUES (?, ?, ?, ?, ?)', [row.id, row.merchant_id, row.data, row.expires_at, row.created_at]);
+  await runAfterResponse(() =>
+    db().run('DELETE FROM checkout_sessions WHERE merchant_id = ? AND expires_at < ? AND id NOT IN (SELECT checkout_id FROM checkout_payments)', [merchantId, addMinutes(-KEEP_DAYS * 1440)]),
+  );
   return readSession(row, []);
+}
+
+/** `keyStore`: loja da chave usada, quando a chave é de uma loja só. */
+export async function createCheckout(merchant: MerchantRow, body: Record<string, unknown>, keyStore: string | null = null): Promise<CheckoutSession> {
+  const store = await resolveStore(merchant.id, keyStore, body.store);
+  try {
+    assertApproved(merchant);
+    const order = readCheckout(body, { ask: store?.ask ?? ASK_ALL, returnUrl: store?.returnUrl ?? null });
+    order.postbackUrl = order.postbackUrl ? assertSafeWebhookUrl(order.postbackUrl) : store?.postbackUrl ?? null;
+    order.storeId = store?.id ?? null;
+    const session = await openSession(merchant.id, order);
+    if (store) await markStoreOrder(store.id);
+    return session;
+  } catch (err) {
+    if (store && err instanceof AppError) await markStoreError(store.id, err.message);
+    throw err;
+  }
+}
+
+/** Pedido de exemplo, para o vendedor ver o checkout da loja antes de ligar o site. Nunca gera Pix. */
+export async function createSampleCheckout(store: Store): Promise<CheckoutSession> {
+  const order = readCheckout(checkoutExample(store.ask, store.returnUrl), { ask: store.ask, returnUrl: store.returnUrl });
+  return openSession(store.merchantId, { ...order, items: order.items.map((i) => ({ ...i, image: null })), storeId: store.id, sample: true });
 }
 
 export function checkoutStatus(s: CheckoutSession): 'open' | 'paid' | 'expired' {
@@ -107,6 +110,7 @@ export function serializeCheckout(s: CheckoutSession) {
   return {
     id: s.id,
     object: 'checkout',
+    store: o.storeId ?? null,
     status: checkoutStatus(s),
     url: `${appUrl()}/c/${s.id}`,
     amount_cents: s.payment?.amount_cents ?? itemsCents(o) - o.discountCents + (o.shipping[0]?.cents ?? 0),
@@ -134,6 +138,7 @@ export async function payCheckout(id: string, form: FormData, tracking: SaleTrac
     s = await getCheckout(id);
   }
   if (!s) throw new AppError('Este checkout não existe mais. Volte à loja e finalize o pedido de novo.', 404, 'not_found');
+  if (s.order.sample) throw new AppError('Este é um pedido de exemplo, então o Pix não é gerado.', 400, 'sample_checkout');
   if (isPaid(s.payment)) throw new AppError('Este pedido já foi pago.', 400, 'already_paid');
   if (s.expiresAt < nowIso()) throw new AppError('Este checkout venceu. Volte à loja e finalize o pedido de novo.', 400, 'checkout_expired');
   const o = s.order;
@@ -165,6 +170,7 @@ export async function payCheckout(id: string, form: FormData, tracking: SaleTrac
     customerDocument: buyer.document || null,
     metadata,
     postbackUrl: o.postbackUrl,
+    storeId: o.storeId,
     idempotencyKey: `checkout:${s.id}:${s.closed}:${sha256(JSON.stringify([buyer, method?.id])).slice(0, 24)}`,
     actor: { type: 'public' },
   });

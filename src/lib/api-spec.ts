@@ -32,7 +32,7 @@ export const API_VERSION = 'v1';
 export const API_GROUPS = [
   { id: 'intro', title: 'Introdução' },
   { id: 'payments', title: 'Cobranças Pix' },
-  { id: 'checkouts', title: 'Checkout na sua loja' },
+  { id: 'checkouts', title: 'Lojas conectadas' },
   { id: 'products', title: 'Produtos e links' },
   { id: 'coupons', title: 'Cupons' },
   { id: 'balance', title: 'Saldo e saques' },
@@ -215,6 +215,7 @@ export const API_ENDPOINTS: SpecEndpoint[] = [
     description:
       'Para loja com código próprio. Envie o pedido e leve o comprador para o endereço de url, que vale por 24 horas. Em collect, diga o que a Athenys pergunta: true pede o que faltar e false não pergunta, porque a loja já pediu: o nome e o endereço aparecem prontos, e o CPF e o celular com parte dos números escondida. Sem collect, vale a escolha feita no painel, em Checkout na sua loja. Se um grupo está como false e falta um dado obrigatório, a API responde com o nome do campo.',
     params: [
+      { name: 'store', in: 'body', type: 'string', required: false, description: 'ID da loja conectada (loja_…). Só é preciso com uma chave da conta inteira: a chave gerada na tela da loja já diz de qual ela é.' },
       { name: 'items', in: 'body', type: 'array', required: true, description: 'De 1 a 50 produtos: name, amount (preço de cada um, em centavos), quantity, details (cor, tamanho) e image_url.' },
       { name: 'collect', in: 'body', type: 'object', required: false, description: 'customer (nome, e-mail e celular), document (CPF ou CNPJ) e address (entrega), cada um true ou false.' },
       { name: 'customer', in: 'body', type: 'object', required: false, description: 'name, email, phone, document e company. O que a loja enviar já vem preenchido. Com collect.customer em false, name é obrigatório.' },
@@ -231,6 +232,7 @@ export const API_ENDPOINTS: SpecEndpoint[] = [
     errors: [
       ERR_AUTH,
       { code: 'invalid_checkout', status: 400, meaning: 'Campo inválido. A mensagem explica qual.' },
+      { code: 'store_mismatch', status: 400, meaning: 'A chave usada é de outra loja.' },
       { code: 'missing_customer', status: 400, meaning: 'collect.customer está em false e faltou o nome.' },
       { code: 'missing_address', status: 400, meaning: 'collect.address está em false e faltou parte do endereço. A mensagem lista os campos.' },
     ],
