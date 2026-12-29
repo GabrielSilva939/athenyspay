@@ -51,13 +51,14 @@ export function useCountdown(storage: string, minutes: number): number | null {
 export const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
 /** Cupom do checkout. O desconto é conferido de novo no servidor quando as ofertas ou a quantidade mudam. */
-export function useCoupon(preview: PreviewCoupon, bumpIds: string[], quantity = 1) {
+export function useCoupon(preview: PreviewCoupon | undefined, bumpIds: string[], quantity = 1) {
   const [code, setCode] = useState('');
   const [applied, setApplied] = useState<{ code: string; discountCents: number } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [checking, start] = useTransition();
 
   function apply(value: string, quiet = false, ids = bumpIds, units = quantity) {
+    if (!preview) return;
     if (!quiet) setMessage(null);
     start(async () => {
       const r = await preview(value, ids, units);

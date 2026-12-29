@@ -1,3 +1,4 @@
+import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
 import type { CSSProperties } from 'react';
 import { db } from '@/lib/db';
@@ -11,6 +12,7 @@ import { loadPhysicalOffer } from '@/lib/domain/physical';
 import { getPerks } from '@/lib/domain/perks';
 import { NO_PERKS, choiceFromLink } from '@/lib/physical';
 import { getProductByLink, isSoldOut } from '@/lib/domain/products';
+import { BUYER_COOKIE, unpackHandoff } from '@/lib/handoff';
 import { getSettings } from '@/lib/domain/settings';
 import { getProductSettings, videoEmbed } from '@/lib/domain/product-shell';
 import { PixelScripts, loadPixels } from '@/components/pixels';
@@ -27,7 +29,7 @@ const DEFAULT_ACCENT = '#D9A84E';
 const maskCnpj = (d: string) => d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
 
 export default async function PaymentLinkPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const [{ id }, query] = await Promise.all([params, searchParams]);
+  const [{ id }, query, jar] = await Promise.all([params, searchParams, cookies()]);
   const link = await getActivePaymentLink(id);
   if (!link) notFound();
   const [merchant, custom, extras, bumps, pixels, product, settings, layout] = await Promise.all([
@@ -76,6 +78,7 @@ export default async function PaymentLinkPage({ params, searchParams }: { params
     soldOut: product ? isSoldOut(product) : false,
     physical: physical,
     choice: physical ? choiceFromLink(physical.options, query) : undefined,
+    given: unpackHandoff(jar.get(BUYER_COOKIE)?.value),
     brandName: brandName,
     brandLogo: merchant?.brand_logo_url ?? null,
     storeUrl: ps?.sales_page_url ?? merchant?.website ?? null,

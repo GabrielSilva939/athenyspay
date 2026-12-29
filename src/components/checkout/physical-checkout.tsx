@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   NO_PERKS, PHYSICAL_LIMITS, arrivalLabel, deadlineLabel, isOfferSoldOut, maxQuantity, pixDiscount, quoteShipping, suggestEmail, variantLabel, type PhysicalOffer, type PixOrder,
 } from '@/lib/physical';
+import { ASK_ALL, hideDocument, hidePhone, type Buyer } from '@/lib/handoff';
 import { UF_LIST } from '@/lib/uf';
 import { lookupCep, maskZip } from '@/lib/viacep';
 import type { CheckoutProps } from './checkout-form';
@@ -25,6 +26,8 @@ type Phase = 'form' | 'loading' | 'leaving' | 'pix';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const digits = (v: string) => v.replace(/\D/g, '');
+/** Os dados vindos da loja, no formato dos campos. O e-mail já foi conferido lá: não se pede de novo. */
+const fromStore = (b: Buyer): Fields => ({ ...b, emailConfirm: b.email, phone: maskPhone(b.phone), document: maskDocument(b.document), zip: maskZip(b.zip) });
 const isEmail = (v: string) => /^\S+@\S+\.\S{2,}$/.test(v.trim());
 
 /**
@@ -32,11 +35,16 @@ const isEmail = (v: string) => /^\S+@\S+\.\S{2,}$/.test(v.trim());
  * e a etiqueta de envio, que se preenche com as respostas. O Pix é pago na mesma página.
  */
 export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffer }) {
-  const { physical: offer, perks = NO_PERKS } = props;
-  const [f, setF] = useState<Fields>(EMPTY);
+  const { physical: offer, perks = NO_PERKS, ask = ASK_ALL } = props;
+  // Fica com o que veio da loja na abertura, mesmo que a página seja atualizada no meio da compra.
+  const [given] = useState(() => (props.given ? { at: props.given.at, f: fromStore(props.given.buyer) } : null));
+  const [f, setF] = useState<Fields>(given?.f ?? EMPTY);
   const [errors, setErrors] = useState<Errors>({});
-  const [step, setStep] = useState(0);
-  const [cep, setCep] = useState<'idle' | 'searching' | 'found' | 'manual'>('idle');
+  const [business, setBusiness] = useState(given ? digits(given.f.document).length === 14 : false);
+  const [step, setStep] = useState(() => (given ? firstMissing(given.f) : 0));
+  // Com dados da loja, a primeira etapa mostra só estes campos, até o comprador pedir para alterar.
+  const [asked, setAsked] = useState<string[] | null>(() => (given ? Object.keys(check(0, given.f)) : null));
+  const [cep, setCep] = useState<'idle' | 'searching' | 'found' | 'manual'>(() => (!given || digits(given.f.zip).length !== 8 ? 'idle' : given.f.street && given.f.district && given.f.city && given.f.state ? 'found' : 'searching'));
   const [cepNote, setCepNote] = useState('');
   // A escolha vem da loja, no endereço. Na prévia do painel, mostra a primeira variação disponível.
   const [choice, setChoice] = useState<(string | null)[]>(() => props.choice?.values ?? offer.variants.find((v) => v.stock !== 0)?.label.split(' / ') ?? offer.options.map(() => null));
@@ -44,7 +52,6 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
   const [mustPick] = useState(() => choice.includes(null));
   const [pickError, setPickError] = useState('');
   const [quantity, setQuantity] = useState(props.choice?.quantity ?? 1);
-  const [business, setBusiness] = useState(false);
   // No celular o resumo começa fechado, com a foto pequena e o total à vista.
   const [open, setOpen] = useState(mustPick);
   const [dock, setDock] = useState(false);
@@ -58,7 +65,7 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
   const order = useRef<HTMLElement>(null);
   const film = useRef<FilmHandle>(null);
   const arrival = useRef<ArrivalHandle>(null);
-  const zipAsked = useRef('');
+  const zipAsked = useRef(cep === 'found' ? digits(f.zip) : '');
   const store = `ath_pix_${props.linkId}`;
   const draft = `ath_form_${props.linkId}`;
 
@@ -71,14 +78,15 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
   const coupon = useCoupon(props.previewCoupon, selected, units);
   const products = props.priceCents * units;
   const subtotal = products + bumps.reduce((s, b) => s + b.amountCents, 0);
+  const storeOff = props.order?.discountCents ?? 0;
   const discount = coupon.applied ? Math.min(coupon.applied.discountCents, subtotal - 100) : 0;
   const methods = quoteShipping(offer.shipping, subtotal);
   const method = methods.find((m) => m.id === methodId) ?? methods[0];
   const pixOff = pixDiscount(perks.pixPercent, subtotal - discount);
-  const total = subtotal - discount - pixOff + method.cents;
+  const total = subtotal - storeOff - discount - pixOff + method.cents;
   const gift = perks.gift && subtotal >= perks.gift.fromCents ? perks.gift : null;
   const free = offer.shipping.freeFromCents;
-  const saved = discount + pixOff + (offer.shipping.methods.find((m) => m.id === method.id)?.cents ?? 0) - method.cents;
+  const saved = storeOff + discount + pixOff + (offer.shipping.methods.find((m) => m.id === method.id)?.cents ?? 0) - method.cents;
   const goals: Goal[] = [
     ...(free !== null && offer.shipping.methods.some((m) => m.cents) ? [{ icon: 'truck' as const, from: free, name: offer.shipping.methods.length > 1 ? `frete grátis (${offer.shipping.methods.reduce((a, b) => (b.cents < a.cents ? b : a)).name})` : 'frete grátis' }] : []),
     ...(perks.gift ? [{ icon: 'gift' as const, from: perks.gift.fromCents, name: perks.gift.title }] : []),
@@ -117,9 +125,14 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
   useEffect(() => {
     if (!transparent) return;
     try {
-      const old = JSON.parse(sessionStorage.getItem(draft) ?? 'null') as { f: Fields; quantity: number; methodId: string; selected: string[]; coupon: string } | null;
-      if (!old) return;
-      setF({ ...EMPTY, ...old.f });
+      const old = JSON.parse(sessionStorage.getItem(draft) ?? 'null') as { at?: number; f: Fields; quantity: number; methodId: string; selected: string[]; coupon: string } | null;
+      // O comprador voltou da loja com dados novos: o rascunho antigo não vale mais.
+      if (!old || (given && old.at !== given.at)) {
+        void completeAddress(f);
+        return;
+      }
+      const data = { ...EMPTY, ...old.f, ...(given ? { document: given.f.document, company: given.f.company } : null) };
+      setF(data);
       setMethodId(old.methodId);
       const extras = old.selected.filter((id) => props.bumps.some((b) => b.id === id));
       setSelected(extras);
@@ -129,16 +142,17 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
       if (old.f.street) {
         zipAsked.current = digits(old.f.zip);
         setCep('manual');
-      }
+        if (given) setStep(firstMissing(data));
+      } else void completeAddress(data);
     } catch {
       /* sem armazenamento */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    if (!transparent || (f === EMPTY && !selected.length && quantity === (props.choice?.quantity ?? 1))) return;
+    if (!transparent || (f === (given?.f ?? EMPTY) && !selected.length && quantity === (props.choice?.quantity ?? 1))) return;
     try {
-      sessionStorage.setItem(draft, JSON.stringify({ f: { ...f, document: '', company: '' }, quantity, methodId, selected, coupon: coupon.applied?.code ?? '' }));
+      sessionStorage.setItem(draft, JSON.stringify({ at: given?.at, f: { ...f, document: '', company: '' }, quantity, methodId, selected, coupon: coupon.applied?.code ?? '' }));
     } catch {
       /* sem armazenamento */
     }
@@ -246,20 +260,23 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
     if (whole) requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>('[name=number]')?.focus());
   }
 
-  function check(which: number): Errors {
+  function check(which: number, f: Fields, business = digits(f.document).length === 14): Errors {
     const e: Errors = {};
     if (which === 0) {
-      if (f.name.trim().length < 3) e.name = 'Digite o seu nome completo.';
-      if (!isEmail(f.email)) e.email = 'Confira o e-mail.';
-      if (props.confirmEmail && f.emailConfirm.trim().toLowerCase() !== f.email.trim().toLowerCase()) e.emailConfirm = 'Os e-mails não são iguais.';
-      if (digits(f.phone).length < 10) e.phone = 'Digite o celular com DDD.';
+      if (ask.customer) {
+        if (f.name.trim().length < 3) e.name = 'Digite o seu nome completo.';
+        if (!isEmail(f.email)) e.email = 'Confira o e-mail.';
+        if (props.confirmEmail && f.emailConfirm.trim().toLowerCase() !== f.email.trim().toLowerCase()) e.emailConfirm = 'Os e-mails não são iguais.';
+        if (digits(f.phone).length < 10) e.phone = 'Digite o celular com DDD.';
+      }
       const doc = digits(f.document).length;
+      if (!ask.document) return e;
       if (business) {
-        if (f.company.trim().length < 2) e.company = 'Digite o nome da empresa.';
+        if (ask.customer && f.company.trim().length < 2) e.company = 'Digite o nome da empresa.';
         if (doc !== 14) e.document = 'Digite os 14 números do CNPJ.';
       } else if ((props.requireDocument || doc) && doc !== 11) e.document = 'Digite os 11 números do CPF.';
     }
-    if (which === 1) {
+    if (which === 1 && ask.address) {
       if (digits(f.zip).length !== 8) e.zip = 'Digite os 8 números do CEP.';
       if (!f.street.trim()) e.street = 'Digite a rua.';
       if (!f.number.trim()) e.number = 'Digite o número.';
@@ -270,7 +287,28 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
     return e;
   }
 
+  function firstMissing(data: Fields): number {
+    return [0, 1].find((i) => Object.keys(check(i, data)).length) ?? 2;
+  }
+
+  /** A loja mandou o CEP sem o endereço inteiro: busca o que falta e, se fechar tudo, segue para o pagamento. */
+  async function completeAddress(data: Fields) {
+    const zip = digits(data.zip);
+    if (!given || !ask.address) return;
+    if (zip.length !== 8) return setCep('idle');
+    if (data.street && data.district && data.city && data.state) return;
+    zipAsked.current = zip;
+    const found = await lookupCep(zip).catch(() => null);
+    if (zipAsked.current !== zip) return;
+    const patch = Object.fromEntries(Object.entries(found ?? {}).filter(([k]) => !data[k as keyof Fields]));
+    const full = { ...data, ...patch };
+    setF((old) => ({ ...old, ...patch }));
+    setCep(full.street && full.district && full.city && full.state ? 'found' : 'manual');
+    if (!Object.keys(check(0, full)).length) setStep(firstMissing(full));
+  }
+
   function goTo(i: number) {
+    if (i < 1) setAsked(null);
     setStep(i);
     requestAnimationFrame(() => {
       const root = form.current?.closest('.px-main');
@@ -292,14 +330,15 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
 
   function next() {
     if (needPick()) return;
-    const e = check(step);
+    const e = check(step, f, business);
     setErrors(e);
     const first = Object.keys(e)[0];
     if (first) {
       requestAnimationFrame(() => form.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus());
       return;
     }
-    goTo(step + 1);
+    // Quem já tem o endereço completo não passa por ele de novo.
+    goTo(step === 0 && !Object.keys(check(1, f)).length ? 2 : step + 1);
   }
 
   async function submit(ev: React.FormEvent<HTMLFormElement>) {
@@ -308,7 +347,7 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
     if (step < 2) return next();
     if (needPick()) return;
     for (const i of [0, 1]) {
-      const e = check(i);
+      const e = check(i, f, business);
       if (Object.keys(e).length) {
         setErrors(e);
         return goTo(i);
@@ -359,7 +398,7 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
     setPix(null);
     setPhase('form');
     // Depois de recarregar, os dados não estão mais na tela: volta para a primeira etapa que falta.
-    goTo([0, 1].find((i) => Object.keys(check(i)).length) ?? 2);
+    goTo([0, 1].find((i) => Object.keys(check(i, f, business)).length) ?? 2);
   }
 
   /** O valor está esgotado em todas as combinações possíveis com o que já foi escolhido. */
@@ -376,6 +415,7 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
     <dl className="px-lines">
       <div><dt>Produtos</dt><dd>{brl(subtotal)}</dd></div>
       <div><dt>Frete<small>{[method.name, deadlineLabel(method)].filter(Boolean).join(' · ')}</small></dt><dd className={method.cents ? '' : 'free'}>{method.cents ? brl(method.cents) : 'Grátis'}</dd></div>
+      {storeOff ? <div className="off"><dt>Desconto</dt><dd>-{brl(storeOff)}</dd></div> : null}
       {discount ? <div className="off"><dt>Cupom {coupon.applied?.code}</dt><dd>-{brl(discount)}</dd></div> : null}
       {pixOff ? <div className="off"><dt>Desconto no Pix ({perks.pixPercent}%)</dt><dd>-{brl(pixOff)}</dd></div> : null}
       <div className="px-total"><dt>Total</dt><dd><Ticker cents={total} /></dd></div>
@@ -406,9 +446,14 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
   );
   const go = soldOut ? 'Produto esgotado' : step === 0 ? 'Continuar' : step === 1 ? 'Enviar para este endereço' : `Gerar Pix de ${brl(total)}`;
   const arrives = step > 0 ? arrivalLabel(method) : null;
-  const edit = (i: number) => (step > i && !locked ? () => goTo(i) : undefined);
+  // Com o endereço pronto, a escolha do frete vai para junto do pagamento.
+  const shipHere = !!given && methods.length > 1;
+  const edit = (i: number) => ((i === 0 ? ask.customer || ask.document : ask.address) && (step > i || (i === 0 && asked && ask.customer)) && !locked ? () => goTo(i) : undefined);
+  const editable = !!(ask.customer || ask.document || ask.address);
+  const phoneSeen = hidePhone(f.phone) || props.seen?.phone;
+  const docSeen = hideDocument(f.document) || props.seen?.document || '';
   const label = [
-    { key: 'who', name: 'Para', main: f.name.trim(), rest: [business ? f.company.trim() : '', step > 0 ? `${f.email}, ${f.phone}` : ''], now: step === 0, onEdit: edit(0) },
+    { key: 'who', name: 'Para', main: f.name.trim(), rest: [business ? f.company.trim() : '', ...(step > 0 || given ? [[f.email, phoneSeen?.replace(' ', '\u00a0')].filter(Boolean).join(', '), docSeen && `${docSeen.length > 14 ? 'CNPJ' : 'CPF'} ${docSeen}`] : [])], now: step === 0, onEdit: edit(0) },
     {
       key: 'where',
       name: 'Entrega',
@@ -419,7 +464,24 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
     },
     { key: 'how', name: 'Envio', main: step > 0 ? method.name : '', rest: [arrives ? `Previsão pagando hoje: ${arrives}` : ''] },
   ];
+  const shipping = (
+    <fieldset className="px-methods">
+      <legend>Como você quer receber</legend>
+      {methods.map((m) => {
+        const arrival = arrivalLabel(m);
+        return (
+          <label key={m.id} className={m.id === method.id ? 'on' : ''}>
+            <input type="radio" name="shippingMethod" value={m.id} checked={m.id === method.id} onChange={() => setMethodId(m.id)} />
+            <span><strong>{m.name}</strong>{arrival ? <small>Previsão: {arrival}</small> : null}</span>
+            <b className={m.cents ? '' : 'free'}>{m.cents ? brl(m.cents) : 'Grátis'}</b>
+          </label>
+        );
+      })}
+    </fieldset>
+  );
   const doc = business ? 'CNPJ' : `CPF${props.requireDocument ? '' : ' (opcional)'}`;
+  // Campo que a loja já pediu nunca aparece.
+  const shows = (k: keyof Fields) => (k === 'document' ? ask.document : ask.customer && (k !== 'company' || ask.document)) && (!asked || asked.includes(k));
   const first = f.name.trim().split(/\s+/)[0];
 
   return (
@@ -430,7 +492,7 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
             <div className="px-shop"><StoreBrand name={props.brandName ?? ''} logo={props.brandLogo ?? null} accent="var(--ck-accent)" /></div>
             <section className={`px-order${open ? ' open' : ''}`} ref={order}>
               <button type="button" className="px-peek" aria-expanded={open} aria-controls="px-order-body" onClick={() => setOpen(!open)}>
-                <span className="px-thumb">{thumb ? <img src={thumb} alt="" /> : <Parcel />}<em>{units}</em></span>
+                <span className="px-thumb">{thumb ? <img src={thumb} alt="" /> : <Parcel />}<em>{props.order ? props.order.items.reduce((s, i) => s + i.quantity, 0) : units}</em></span>
                 <span><small>Resumo do seu pedido</small><strong>{props.title}</strong><small>{open ? 'Fechar' : gallery.length > 1 ? `Ver ${gallery.length} fotos e detalhes` : 'Ver detalhes'}<Icon name="down" size={15} stroke={2.2} /></small></span>
                 <b><Ticker cents={pix?.amountCents ?? total} /></b>
               </button>
@@ -440,9 +502,10 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
                 <div className="px-item lead">
                   <div>
                     <h1>{props.title}</h1>
+                    {props.order?.items.length === 1 && props.order.items[0].details ? <p>{props.order.items[0].details}</p> : null}
                     {choice.some(Boolean) ? <p>{choice.map((c, i) => (c ? `${offer.options[i].name}: ${c}` : '')).filter(Boolean).join(' · ')}</p> : null}
                   </div>
-                  {soldOut || locked ? <p>{units} {units === 1 ? 'unidade' : 'unidades'}</p> : (
+                  {props.order ? (props.order.items.length === 1 ? <p>{props.order.items[0].quantity} {props.order.items[0].quantity === 1 ? 'unidade' : 'unidades'}</p> : null) : soldOut || locked ? <p>{units} {units === 1 ? 'unidade' : 'unidades'}</p> : (
                     <div className="px-qty" role="group" aria-label="Quantidade">
                       <button type="button" aria-label="Diminuir" disabled={units <= 1} onClick={() => setQuantity(units - 1)}>−</button>
                       <span aria-live="polite">{units}</span>
@@ -479,6 +542,13 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
                     {pickError ? <p className="px-err" role="alert">{pickError}</p> : null}
                   </div>
                 ) : null}
+                {props.order && props.order.items.length > 1 ? props.order.items.map((i, n) => (
+                  <div className="px-item" key={n}>
+                    <span className="px-item-pic">{i.image ? <img src={i.image} alt="" /> : <Icon name="tag" size={20} />}</span>
+                    <strong>{i.name}<small>{[i.details, i.quantity > 1 ? `${i.quantity} unidades` : ''].filter(Boolean).join(' · ')}</small></strong>
+                    <b>{brl(i.cents * i.quantity)}</b>
+                  </div>
+                )) : null}
                 {bumps.map((b) => (
                   <div className="px-item in" key={b.id}>
                     <span className="px-item-pic">{b.photo ? <img src={b.photo} alt="" /> : '+'}</span>
@@ -511,24 +581,27 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
               {choice.map((c, i) => <input key={i} type="hidden" name="option" value={c ?? ''} />)}
 
               {(phase === 'loading' || phase === 'leaving') && !filming ? <TruckScene phase={phase} brand={props.brandName ?? ''} photo={thumb} /> : null}
-              {phase === 'pix' && pix ? <PixPanel pix={pix} onBack={backToForm} onPaid={paid} /> : null}
+              {phase === 'pix' && pix ? <PixPanel pix={pix} onBack={backToForm} onPaid={paid} fixed={!editable && methods.length < 2 && !props.bumps.length} /> : null}
 
               <div hidden={phase !== 'form' && !(filming && phase === 'loading')} className="px-steps">
-                <Step i={0} at={step} title="Para quem é a encomenda?" hint="Comece pelo nome. A etiqueta se preenche com você.">
-                  {business ? <Field label="Nome da empresa" error={errors.company} ok={f.company.trim().length > 1}><input name="company" autoComplete="organization" maxLength={120} value={f.company} onChange={(e) => set({ company: e.target.value })} /></Field> : null}
-                  <Field label={business ? 'Nome de quem recebe' : 'Nome completo'} error={errors.name} ok={f.name.trim().length > 2}><input name="name" autoComplete="name" maxLength={120} placeholder="Como está no documento" value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field>
-                  <Field label="E-mail" error={errors.email} ok={isEmail(f.email) && !fixMail}><input name="email" type="email" autoComplete="email" maxLength={160} placeholder="voce@email.com" value={f.email} onChange={(e) => set({ email: e.target.value })} /></Field>
-                  {fixMail ? <button type="button" className="px-fix" onClick={() => set({ email: fixMail })}>Você quis dizer <b>{fixMail}</b>?</button> : null}
-                  {props.confirmEmail ? <Field label="Confirme o e-mail" error={errors.emailConfirm}><input name="emailConfirm" type="email" autoComplete="off" value={f.emailConfirm} onPaste={(e) => e.preventDefault()} onChange={(e) => set({ emailConfirm: e.target.value })} /></Field> : null}
-                  <Field label="Celular / WhatsApp" error={errors.phone} ok={digits(f.phone).length === 11}><input name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="(11) 90000-0000" value={f.phone} onChange={(e) => set({ phone: maskPhone(e.target.value) })} /></Field>
-                  <Field label={doc} error={errors.document} ok={digits(f.document).length === (business ? 14 : 11)}>
-                    <input name="document" inputMode="numeric" autoComplete="off" placeholder={business ? '00.000.000/0000-00' : '000.000.000-00'} maxLength={business ? 18 : 14} value={f.document} onChange={(e) => set({ document: maskDocument(e.target.value) })} />
-                  </Field>
-                  <button type="button" role="switch" aria-checked={business} className="px-firm" onClick={() => { setBusiness(!business); set({ document: '', company: '' }); }}><i />Comprar como empresa</button>
+                <Step i={0} at={step} title={asked ? `Falta pouco${first ? `, ${first}` : ''}` : 'Para quem é a encomenda?'} hint={asked ? 'Seus dados vieram da loja. Complete só o que falta.' : 'Comece pelo nome. A etiqueta se preenche com você.'}>
+                  {business && shows('company') ? <Field label="Nome da empresa" error={errors.company} ok={f.company.trim().length > 1}><input name="company" autoComplete="organization" maxLength={120} value={f.company} onChange={(e) => set({ company: e.target.value })} /></Field> : null}
+                  {shows('name') ? <Field label={business ? 'Nome de quem recebe' : 'Nome completo'} error={errors.name} ok={f.name.trim().length > 2}><input name="name" autoComplete="name" maxLength={120} placeholder="Como está no documento" value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field> : null}
+                  {shows('email') ? <Field label="E-mail" error={errors.email} ok={isEmail(f.email) && !fixMail}><input name="email" type="email" autoComplete="email" maxLength={160} placeholder="voce@email.com" value={f.email} onChange={(e) => set({ email: e.target.value })} /></Field> : null}
+                  {fixMail && shows('email') ? <button type="button" className="px-fix" onClick={() => set({ email: fixMail })}>Você quis dizer <b>{fixMail}</b>?</button> : null}
+                  {props.confirmEmail && shows('emailConfirm') ? <Field label="Confirme o e-mail" error={errors.emailConfirm}><input name="emailConfirm" type="email" autoComplete="off" value={f.emailConfirm} onPaste={(e) => e.preventDefault()} onChange={(e) => set({ emailConfirm: e.target.value })} /></Field> : null}
+                  {shows('phone') ? <Field label="Celular / WhatsApp" error={errors.phone} ok={digits(f.phone).length === 11}><input name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="(11) 90000-0000" value={f.phone} onChange={(e) => set({ phone: maskPhone(e.target.value) })} /></Field> : null}
+                  {shows('document') ? (
+                    <Field label={doc} error={errors.document} ok={digits(f.document).length === (business ? 14 : 11)}>
+                      <input name="document" inputMode="numeric" autoComplete="off" placeholder={business ? '00.000.000/0000-00' : '000.000.000-00'} maxLength={business ? 18 : 14} value={f.document} onChange={(e) => set({ document: maskDocument(e.target.value) })} />
+                    </Field>
+                  ) : null}
+                  {asked || !ask.customer || !ask.document ? null : <button type="button" role="switch" aria-checked={business} className="px-firm" onClick={() => { setBusiness(!business); set({ document: '', company: '' }); }}><i />Comprar como empresa</button>}
+                  {(['company', 'name', 'email', 'emailConfirm', 'phone', 'document'] as const).map((k) => (shows(k) ? null : <input key={k} type="hidden" name={k} value={f[k]} />))}
                   <button type="submit" className="ck-submit" disabled={soldOut}>{go}<Icon name="arrow" /></button>
                 </Step>
 
-                <Step i={1} at={step} title={first ? `Onde a gente entrega, ${first}?` : 'Onde a gente entrega?'} hint="Digite o CEP e o endereço aparece sozinho.">
+                <Step i={1} at={step} title={first ? `Onde a gente entrega, ${first}?` : 'Onde a gente entrega?'} hint={given?.f.zip ? 'Complete só o que falta do endereço.' : 'Digite o CEP e o endereço aparece sozinho.'}>
                   <Field label="CEP" error={errors.zip} ok={cep === 'found' || cep === 'manual'}>
                     <input name="zip" inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" maxLength={9} value={f.zip} onChange={(e) => void changeZip(e.target.value)} />
                   </Field>
@@ -563,30 +636,20 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
                         <Field label="Número" error={errors.number}><input name="number" maxLength={12} value={f.number} onChange={(e) => set({ number: e.target.value })} /></Field>
                         <Field label="Complemento"><input name="complement" maxLength={60} placeholder="Apto, bloco" value={f.complement} onChange={(e) => set({ complement: e.target.value })} /></Field>
                       </div>
-                      <fieldset className="px-methods">
-                        <legend>Como você quer receber</legend>
-                        {methods.map((m) => {
-                          const arrival = arrivalLabel(m);
-                          return (
-                            <label key={m.id} className={m.id === method.id ? 'on' : ''}>
-                              <input type="radio" name="shippingMethod" value={m.id} checked={m.id === method.id} onChange={() => setMethodId(m.id)} />
-                              <span><strong>{m.name}</strong>{arrival ? <small>Previsão: {arrival}</small> : null}</span>
-                              <b className={m.cents ? '' : 'free'}>{m.cents ? brl(m.cents) : 'Grátis'}</b>
-                            </label>
-                          );
-                        })}
-                      </fieldset>
+                      {shipHere ? null : shipping}
                     </>
                   ) : null}
                   <button type="submit" className="ck-submit" disabled={cep === 'searching'}>Enviar para este endereço<Icon name="arrow" /></button>
                 </Step>
 
-                <Step i={2} at={step} title="Tudo pronto. Falta o Pix." hint="Confira a etiqueta acima. Se algo mudou, toque em Alterar.">
+                <Step i={2} at={step} title={given && first ? `Tudo pronto, ${first}. Falta o Pix.` : 'Tudo pronto. Falta o Pix.'} hint={given ? `Seus dados vieram da loja. ${editable ? 'Algo mudou? Toque em Alterar.' : 'É só pagar.'}` : 'Confira a etiqueta acima. Se algo mudou, toque em Alterar.'}>
                   <div className="px-pay">
                     <Icon name="pix" size={30} />
                     <span><strong>Pix</strong><small>Cai em segundos. O código vale por {props.pixMinutes} minutos.</small></span>
                     {pixOff ? <b>{perks.pixPercent}% de desconto</b> : null}
                   </div>
+                  {given && fixMail && ask.customer ? <button type="button" className="px-fix" onClick={() => set({ email: fixMail, emailConfirm: fixMail })}>Você quis dizer <b>{fixMail}</b>?</button> : null}
+                  {shipHere ? shipping : null}
                   {props.bumps.map((b) => (
                     <label key={b.id} className={`ck-bump b-${props.bumpStyle ?? 'destaque'}${b.photo ? ' pic' : ''}${selected.includes(b.id) ? ' on' : ''}`}>
                       <input type="checkbox" name="bump" value={b.id} checked={selected.includes(b.id)} onChange={() => setSelected((s) => (s.includes(b.id) ? s.filter((x) => x !== b.id) : [...s, b.id]))} />

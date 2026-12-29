@@ -175,7 +175,7 @@ export function Goals({ goals, subtotal }: { goals: Goal[]; subtotal: number }) 
   );
 }
 
-export function PixPanel({ pix, onBack, onPaid }: { pix: PixOrder; onBack: () => void; onPaid: () => void }) {
+export function PixPanel({ pix, onBack, onPaid, fixed = false }: { pix: PixOrder; onBack: () => void; onPaid: () => void; fixed?: boolean }) {
   const [status, setStatus] = useState<'pending' | 'paid' | 'expired'>('pending');
   useEffect(() => {
     if (status !== 'pending') return;
@@ -223,7 +223,7 @@ export function PixPanel({ pix, onBack, onPaid }: { pix: PixOrder; onBack: () =>
         </div>
       </div>
       <p className="px-waiting" role="status"><span className="ck-dot" aria-hidden="true" /> {status === 'paid' ? 'Pagamento confirmado!' : 'Aguardando o pagamento'}</p>
-      <button type="button" className="ck-link" onClick={onBack}>Alterar o pedido</button>
+      {fixed ? null : <button type="button" className="ck-link" onClick={onBack}>Alterar o pedido</button>}
     </section>
   );
 }

@@ -214,3 +214,14 @@ test('teste recusado mostra o motivo do app e não entra na fila de reenvio', as
   assert.equal(last.status, 'failed');
   assert.match(last.last_error, /HTTP 401: .*Chave inválida/);
 });
+
+test('API: a cobrança vai com o QR Code e só a loja dona consegue consultar', async () => {
+  const m = await d.users.getMerchantById(merchantId);
+  const { payment } = await d.payments.createPayment(m, { amountCents: 197990, customerName: 'Marina Duarte', actor: { type: 'api' } });
+  const own = await d.payments.getPaymentForMerchantChecked(merchantId, payment.id);
+  const body = await d.payments.serializePaymentWithQr(own);
+  assert.match(body.pix.qr_code_svg, /^<svg/);
+  assert.equal(body.amount_cents, 197990);
+  assert.equal(await d.payments.getPaymentForMerchantChecked('mer_outra', payment.id), null);
+  assert.equal((await d.payments.serializePaymentWithQr({ ...own, status: 'paid' })).pix.qr_code_svg, null);
+});

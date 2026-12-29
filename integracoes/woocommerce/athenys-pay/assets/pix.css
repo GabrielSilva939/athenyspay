@@ -1,0 +1,24 @@
+.athenys-pix { position: relative; margin: 0 0 36px; padding: 26px; border: 1px solid color-mix(in srgb, currentColor 16%, transparent); border-radius: 16px; }
+.athenys-pix h2 { margin: 0 0 6px; }
+.athenys-pix header p { margin: 0; }
+.athenys-pix-body { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: center; margin: 22px 0; }
+.athenys-pix img { display: block; width: 220px; height: 220px; padding: 10px; border-radius: 12px; background: #fff; box-sizing: border-box; }
+.athenys-pix strong { font-size: 1.7em; line-height: 1.1; }
+.athenys-pix ol { margin: 12px 0 16px; padding-left: 1.2em; }
+.athenys-pix code { display: block; margin-bottom: 12px; padding: 11px 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; border-radius: 9px; background: color-mix(in srgb, currentColor 7%, transparent); }
+.athenys-pix button { width: 100%; min-height: 48px; }
+.athenys-pix-wait { display: flex; align-items: center; gap: 10px; margin: 0; font-weight: 600; }
+.athenys-pix-wait i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #e0a106; animation: athenys-pulse 1.4s ease-in-out infinite; }
+.athenys-pix.paid .athenys-pix-body, .athenys-pix.expired .athenys-pix-body, .athenys-pix.paid header, .athenys-pix.expired header { display: none; }
+.athenys-pix.paid .athenys-pix-wait { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.athenys-pix-done { display: flex; align-items: center; gap: 20px; }
+.athenys-pix-done[hidden] { display: none; }
+.athenys-pix-done p { margin: 0; }
+.athenys-pix-done svg { flex: none; fill: none; stroke: #1f9d57; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.athenys-pix-done svg > * { stroke-dasharray: 160; animation: athenys-draw .7s ease-out both; }
+.athenys-pix-done path { animation-delay: .35s; }
+.athenys-pix.expired i { background: #c0392b; animation: none; }
+@keyframes athenys-pulse { 50% { opacity: .3; } }
+@keyframes athenys-draw { from { stroke-dashoffset: 160; } to { stroke-dashoffset: 0; } }
+@media (max-width: 640px) { .athenys-pix { padding: 20px; } .athenys-pix-body { grid-template-columns: minmax(0, 1fr); } .athenys-pix img { margin: 0 auto; } }
+@media (prefers-reduced-motion: reduce) { .athenys-pix-wait i, .athenys-pix-done svg > * { animation: none; } }

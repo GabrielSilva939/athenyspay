@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import { db } from '../db';
 import { onProductPaymentPaid } from './products';
 import { buildPixCode } from '../pix';
@@ -52,6 +53,13 @@ export function serializePayment(p: PaymentRow) {
     refunded_at: p.refunded_at,
     expires_at: p.expires_at,
   };
+}
+
+/** Uma cobrança só, com o QR Code em SVG: a loja mostra o Pix sem precisar gerar a imagem. */
+export async function serializePaymentWithQr(p: PaymentRow) {
+  const data = serializePayment(p);
+  const qr = p.status === 'pending' ? await QRCode.toString(p.pix_code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null;
+  return { ...data, pix: { ...data.pix, qr_code_svg: qr } };
 }
 
 export interface CreatePaymentInput {
@@ -199,6 +207,12 @@ export async function getPaymentForMerchant(merchantId: string, paymentId: strin
   ]);
   if (!row) return null;
   return maybeExpire(row);
+}
+
+/** Cobrança para a API: a pendente é conferida no parceiro, então a loja recebe a situação de agora. */
+export async function getPaymentForMerchantChecked(merchantId: string, paymentId: string): Promise<PaymentRow | null> {
+  const own = await db().first<{ id: string }>('SELECT id FROM payments WHERE id = ? AND merchant_id = ?', [paymentId, merchantId]);
+  return own ? getPaymentChecked(own.id) : null;
 }
 
 /** Cobrança para a página de pagamento, conferida no parceiro. A recém-criada ainda não pode ter sido paga: aparece na hora. */

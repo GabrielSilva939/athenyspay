@@ -4,6 +4,8 @@ import type { CSSProperties } from 'react';
 import { db } from '@/lib/db';
 import { getCheckoutLayout, getCheckoutSettings } from '@/lib/domain/checkout';
 import { checkoutTheme, themeVars } from '@/lib/checkout-layout';
+import { getCheckoutPurchase } from '@/lib/domain/checkout-api';
+import { methodLabel } from '@/lib/checkout-api';
 import { getOrderItem } from '@/lib/domain/physical';
 import { getPaymentChecked } from '@/lib/domain/payments';
 import { getProductByLink, getShipping } from '@/lib/domain/products';
@@ -30,7 +32,7 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   const payment = await getPaymentChecked(id);
   if (!payment) notFound();
 
-  const [merchant, custom, product, shipping, pixels, item, layout] = await Promise.all([
+  const [merchant, custom, product, shipping, pixels, item, layout, bought] = await Promise.all([
     db().first<MerchantRow>('SELECT * FROM merchants WHERE id = ?', [payment.merchant_id]),
     payment.payment_link_id ? getCheckoutSettings(payment.payment_link_id) : null,
     payment.payment_link_id ? getProductByLink(payment.payment_link_id) : undefined,
@@ -38,13 +40,14 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
     loadPixels(payment.merchant_id),
     getOrderItem(payment.id),
     payment.payment_link_id ? getCheckoutLayout(payment.payment_link_id) : null,
+    payment.payment_link_id ? null : getCheckoutPurchase(payment.id),
   ]);
   const ps = product ? await getProductSettings(product.id, product.kind) : null;
   const members = ps?.delivery === 'members';
   const upsell = ps?.upsell_link_id ? await db().first<{ id: string; name: string; amount_cents: number }>('SELECT id, name, amount_cents FROM payment_links WHERE id = ? AND active = 1 AND merchant_id = ?', [ps.upsell_link_id, payment.merchant_id]) : null;
   const merchantColor = merchant?.brand_color && merchant.brand_color !== '#ff7a00' ? merchant.brand_color : DEFAULT_ACCENT;
   const accent = custom?.accent_color ?? merchantColor;
-  const theme = checkoutTheme(layout, product?.kind === 'physical', accent);
+  const theme = checkoutTheme(layout, product?.kind === 'physical' || !!bought, accent);
   const brandName = merchant?.brand_name ?? 'Loja';
   const qr = payment.status === 'pending' ? await QRCode.toString(payment.pix_code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null;
   const orderNo = payment.id.replace(/^pay_/, '').slice(0, 8).toUpperCase();
@@ -121,6 +124,15 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
               <a className="ck-link" style={{ display: 'inline-block', marginTop: 14 }} href={ps.thankyou_url} target="_blank" rel="noopener noreferrer">Continuar para a página do produtor</a>
             ) : null}
 
+            {bought?.method ? (
+              <div className="ck-access">
+                <strong>A loja já está com o seu pedido</strong>
+                <p>Entrega em {bought.buyer.street}, {bought.buyer.number}{bought.buyer.complement ? ` (${bought.buyer.complement})` : ''}, {bought.buyer.district}, {bought.buyer.city}/{bought.buyer.state}.</p>
+                <p>{methodLabel(bought.method)}.</p>
+              </div>
+            ) : null}
+            {bought?.order.returnUrl ? <a className="ck-submit" style={{ marginTop: 14 }} href={bought.order.returnUrl}>Voltar para a loja</a> : null}
+
             {shipping ? (
               <div className="ck-access">
                 <ol className="ck-track">
@@ -148,6 +160,7 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
             {payment.status === 'expired' && payment.payment_link_id ? (
               <a className="ck-submit" href={`/l/${payment.payment_link_id}`}>Gerar um novo Pix</a>
             ) : null}
+            {payment.status === 'expired' && bought ? <a className="ck-submit" href={`/c/${bought.checkoutId}`}>Gerar um novo Pix</a> : null}
           </section>
         ) : null}
 

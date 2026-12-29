@@ -1,6 +1,6 @@
 import { withApiAuth, readJson, ok } from '@/lib/api';
 import { AppError, parseDateParam } from '@/lib/util';
-import { createPayment, listPayments, serializePayment } from '@/lib/domain/payments';
+import { createPayment, listPayments, serializePayment, serializePaymentWithQr } from '@/lib/domain/payments';
 import { chargeWithCoupon } from '@/lib/domain/growth';
 import type { PaymentStatus } from '@/lib/types';
 
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
         actor: { type: 'api' },
       }),
     );
-    return ok(serializePayment(payment), created ? 201 : 200);
+    return ok(await serializePaymentWithQr(payment), created ? 201 : 200);
   }, 'payments:write');
 }
 

@@ -4,6 +4,8 @@
  * então a documentação nunca fica diferente do comportamento real.
  */
 
+import { checkoutExample } from './checkout-api-example';
+
 export interface SpecParam {
   name: string;
   in: 'path' | 'query' | 'header' | 'body';
@@ -30,6 +32,7 @@ export const API_VERSION = 'v1';
 export const API_GROUPS = [
   { id: 'intro', title: 'Introdução' },
   { id: 'payments', title: 'Cobranças Pix' },
+  { id: 'checkouts', title: 'Checkout na sua loja' },
   { id: 'products', title: 'Produtos e links' },
   { id: 'coupons', title: 'Cupons' },
   { id: 'balance', title: 'Saldo e saques' },
@@ -59,6 +62,27 @@ const PAYMENT_EXAMPLE = {
   paid_at: null,
   refunded_at: null,
   expires_at: '2026-12-01T12:00:00.000Z',
+};
+
+const { collect, items, shipping, customer, address, external_reference, return_url } = checkoutExample({ customer: false, document: false, address: false }, null);
+const CHECKOUT_EXAMPLE = {
+  id: 'chk_5d0c1f7e9a3b48c6d2e4f801',
+  object: 'checkout',
+  status: 'open',
+  url: 'https://.../c/chk_5d0c1f7e9a3b48c6d2e4f801',
+  amount_cents: 197990,
+  collect,
+  items,
+  discount: 0,
+  shipping: [shipping],
+  customer: { ...customer, company: null },
+  address: { ...address, complement: null },
+  external_reference,
+  metadata: {},
+  return_url,
+  payment_id: null,
+  created_at: '2026-12-01T11:00:00.000Z',
+  expires_at: '2026-12-02T11:00:00.000Z',
 };
 
 const COUPON_EXAMPLE = {
@@ -181,6 +205,46 @@ export const API_ENDPOINTS: SpecEndpoint[] = [
     },
     responseExample: PAYMENT_EXAMPLE,
     errors: [ERR_AUTH, ERR_VALIDATION, { code: 'coupon_exhausted', status: 400, meaning: 'O cupom atingiu o limite de usos.' }],
+  },
+  {
+    id: 'create-checkout',
+    group: 'checkouts',
+    method: 'POST',
+    path: '/api/v1/checkouts',
+    summary: 'Criar checkout',
+    description:
+      'Para loja com código próprio. Envie o pedido e leve o comprador para o endereço de url, que vale por 24 horas. Em collect, diga o que a Athenys pergunta: true pede o que faltar e false não pergunta, porque a loja já pediu: o nome e o endereço aparecem prontos, e o CPF e o celular com parte dos números escondida. Sem collect, vale a escolha feita no painel, em Checkout na sua loja. Se um grupo está como false e falta um dado obrigatório, a API responde com o nome do campo.',
+    params: [
+      { name: 'items', in: 'body', type: 'array', required: true, description: 'De 1 a 50 produtos: name, amount (preço de cada um, em centavos), quantity, details (cor, tamanho) e image_url.' },
+      { name: 'collect', in: 'body', type: 'object', required: false, description: 'customer (nome, e-mail e celular), document (CPF ou CNPJ) e address (entrega), cada um true ou false.' },
+      { name: 'customer', in: 'body', type: 'object', required: false, description: 'name, email, phone, document e company. O que a loja enviar já vem preenchido. Com collect.customer em false, name é obrigatório.' },
+      { name: 'address', in: 'body', type: 'object', required: false, description: 'zip, street, number, complement, district, city e state (UF). Com collect.address em false, só complement é opcional.' },
+      { name: 'shipping', in: 'body', type: 'object ou array', required: false, description: 'Frete: name, amount, min_days e max_days. Envie uma lista de até 5 para o comprador escolher. Sem shipping, o pedido não tem entrega e o endereço não é usado.' },
+      { name: 'discount', in: 'body', type: 'integer', required: false, description: 'Desconto dado pela loja, em centavos.' },
+      { name: 'return_url', in: 'body', type: 'string', required: false, description: 'Página da loja para onde o comprador volta depois de pagar.' },
+      { name: 'external_reference', in: 'body', type: 'string', required: false, description: 'Número do pedido na loja (até 120 caracteres).' },
+      { name: 'postback_url', in: 'body', type: 'string', required: false, description: 'URL HTTPS que recebe os avisos deste pedido, como payment.paid. O ID do checkout vem em data.metadata.checkout_id. Ao receber, confirme o status em GET /api/v1/checkouts/{id}.' },
+      { name: 'metadata', in: 'body', type: 'object', required: false, description: 'Até 20 pares chave/valor livres.' },
+    ],
+    requestExample: checkoutExample({ customer: false, document: false, address: false }, null),
+    responseExample: CHECKOUT_EXAMPLE,
+    errors: [
+      ERR_AUTH,
+      { code: 'invalid_checkout', status: 400, meaning: 'Campo inválido. A mensagem explica qual.' },
+      { code: 'missing_customer', status: 400, meaning: 'collect.customer está em false e faltou o nome.' },
+      { code: 'missing_address', status: 400, meaning: 'collect.address está em false e faltou parte do endereço. A mensagem lista os campos.' },
+    ],
+  },
+  {
+    id: 'get-checkout',
+    group: 'checkouts',
+    method: 'GET',
+    path: '/api/v1/checkouts/{id}',
+    summary: 'Consultar checkout',
+    description: 'Devolve a situação (open, paid ou expired) e os dados finais do comprador, inclusive os que ele preencheu no checkout. Use para confirmar o pagamento ao receber um aviso.',
+    params: [{ name: 'id', in: 'path', type: 'string', required: true, description: 'ID do checkout.' }],
+    responseExample: { ...CHECKOUT_EXAMPLE, status: 'paid', payment_id: 'pay_3bf4d7b7419a2e4005a54dae' },
+    errors: [ERR_AUTH, { code: 'not_found', status: 404, meaning: 'O checkout não existe ou é de outra conta.' }],
   },
   {
     id: 'list-payments',
