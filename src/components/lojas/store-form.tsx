@@ -51,7 +51,7 @@ export function StoreForm({ store, accountColor, accountLogo, base, save, sample
   const set = (p: Partial<Values>) => { setV({ ...v, ...p }); setDirty(true); setNote(null); };
   // O seletor de imagem guarda a foto em campos ocultos: qualquer mudança neles também conta.
   const touched = () => { setDirty(true); setNote(null); };
-  const code = exampleCode(lang, base, v.ask, v.returnUrl.trim(), v.mode);
+  const code = exampleCode(lang, base, v.ask, v.mode);
   const accent = v.color ?? accountColor;
   const fields = GROUPS.filter((g) => v.ask[g.id]).flatMap((g) => g.sees);
 
@@ -154,7 +154,7 @@ export function StoreForm({ store, accountColor, accountLogo, base, save, sample
         {keys}
 
         <h2 className="ca-next"><i>{v.mode === 'checkout' ? 6 : 5}</i>Código para o site</h2>
-        <p className="muted">O exemplo já segue as suas escolhas. Troque os dados de exemplo pelos do pedido.</p>
+        <p className="muted">É colocado uma vez só e serve para todos os clientes. A cada compra, ele envia sozinho os dados de quem está comprando naquela hora.</p>
         <div className="code-block">
           <div className="code-head">
             <span className="ca-tabs" role="group" aria-label="Linguagem do exemplo">
@@ -164,7 +164,7 @@ export function StoreForm({ store, accountColor, accountLogo, base, save, sample
           </div>
           <pre>{code}</pre>
         </div>
-        <p className="muted">Todos os campos estão na <Link href={`/dashboard/docs#${v.mode === 'checkout' ? 'create-checkout' : 'create-payment'}`}>documentação</Link>.</p>
+        <p className="muted">Quem cuida do site só confere se os nomes depois de <code>pedido</code> são os que ele usa. Todos os campos estão na <Link href={`/dashboard/docs#${v.mode === 'checkout' ? 'create-checkout' : 'create-payment'}`}>documentação</Link>.</p>
       </section>
     </div>
   );

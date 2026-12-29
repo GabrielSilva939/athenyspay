@@ -1,6 +1,6 @@
 import type { Ask } from './handoff';
 
-/** Pedido de exemplo do painel e da documentação: só leva os dados que a loja escolheu enviar. */
+/** Pedido fictício, para abrir o checkout de exemplo e para a documentação. Nunca entra no código que o vendedor copia. */
 export function checkoutExample(ask: Ask, returnUrl: string | null) {
   return {
     external_reference: 'PEDIDO-1042',
@@ -15,41 +15,120 @@ export function checkoutExample(ask: Ask, returnUrl: string | null) {
   };
 }
 
-const key = (k: string) => (/^[a-z_]+$/i.test(k) ? k : `'${k}'`);
-const quote = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+type Lang = 'js' | 'php';
+const HEAD = `// Roda no servidor da loja, sozinho, a cada compra.
+// "pedido" é a compra feita agora no site, com os dados do cliente.
+// Se o site usa outros nomes, troque só o que começa com`;
 
-function print(value: unknown, lang: 'js' | 'php', depth: number): string {
-  const [open, close] = lang === 'js' ? (Array.isArray(value) ? ['[', ']'] : ['{', '}']) : ['[', ']'];
-  if (typeof value === 'string') return quote(value);
-  if (typeof value !== 'object' || value === null) return String(value);
-  const pad = '  '.repeat(depth);
-  const rows = Array.isArray(value)
-    ? value.map((v) => print(v, lang, depth + 1))
-    : Object.entries(value).map(([k, v]) => `${lang === 'js' ? `${key(k)}: ` : `'${k}' => `}${print(v, lang, depth + 1)}`);
-  return `${open}\n${rows.map((r) => `${pad}  ${r},`).join('\n')}\n${pad}${close}`;
+/** Os dados vêm sempre do pedido da loja: um valor fixo aqui iria igual em todas as compras. */
+function checkoutFields(lang: Lang, ask: Ask): string {
+  const js = lang === 'js';
+  const rows = (pad: string, from: string, fields: [string, string][]) =>
+    fields.map(([k, v]) => (js ? `${pad}${k}: ${from}.${v},` : `${pad}'${k}' => ${from}['${v}'],`)).join('\n');
+  const group = (name: string, from: string, fields: [string, string][]) =>
+    fields.length ? `\n${js ? `      ${name}: {` : `    '${name}' => [`}\n${rows(js ? '        ' : '      ', from, fields)}\n${js ? '      },' : '    ],'}` : '';
+  const customer: [string, string][] = [
+    ...(ask.customer ? [] : ([['name', 'nome'], ['email', 'email'], ['phone', 'celular']] as [string, string][])),
+    ...(ask.document ? [] : ([['document', 'cpf']] as [string, string][])),
+  ];
+  const address: [string, string][] = ask.address ? [] : [['zip', 'cep'], ['street', 'rua'], ['number', 'numero'], ['complement', 'complemento'], ['district', 'bairro'], ['city', 'cidade'], ['state', 'uf']];
+  return group('customer', js ? 'pedido.cliente' : "$pedido['cliente']", customer) + group('address', js ? 'pedido.endereco' : "$pedido['endereco']", address);
+}
+
+function checkoutCode(lang: Lang, base: string, ask: Ask): string {
+  if (lang === 'js') {
+    return `${HEAD}
+// "pedido." ou "item."
+export async function pagarComAthenys(pedido) {
+  const r = await fetch('${base}/checkouts', {
+    method: 'POST',
+    headers: {
+      Authorization: \`Bearer \${process.env.ATHENYS_KEY}\`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      external_reference: String(pedido.numero),
+      items: pedido.itens.map((item) => ({
+        name: item.nome,
+        details: item.variacao, // cor, tamanho
+        amount: Math.round(item.preco * 100), // de reais para centavos
+        quantity: item.quantidade,
+        image_url: item.foto, // endereço completo, com https://
+      })),
+      shipping: { // apague este bloco se o pedido não tem entrega
+        name: pedido.frete.nome,
+        amount: Math.round(pedido.frete.valor * 100),
+        min_days: pedido.frete.prazoMinimo,
+        max_days: pedido.frete.prazoMaximo,
+      },${checkoutFields('js', ask)}
+    }),
+  });
+  const checkout = await r.json();
+  if (!r.ok) throw new Error(checkout.error.message);
+  return checkout.url; // leve o comprador para este endereço
+}`;
+  }
+  return `<?php
+${HEAD}
+// $pedido ou $item
+function pagarComAthenys(array $pedido): string {
+  $curl = curl_init('${base}/checkouts');
+  $dados = [
+    'external_reference' => (string) $pedido['numero'],
+    'items' => array_map(fn ($item) => [
+      'name' => $item['nome'],
+      'details' => $item['variacao'] ?? null, // cor, tamanho
+      'amount' => (int) round($item['preco'] * 100), // de reais para centavos
+      'quantity' => (int) $item['quantidade'],
+      'image_url' => $item['foto'] ?? null, // endereço completo, com https://
+    ], $pedido['itens']),
+    'shipping' => [ // apague este bloco se o pedido não tem entrega
+      'name' => $pedido['frete']['nome'],
+      'amount' => (int) round($pedido['frete']['valor'] * 100),
+      'min_days' => $pedido['frete']['prazo_minimo'] ?? null,
+      'max_days' => $pedido['frete']['prazo_maximo'] ?? null,
+    ],${checkoutFields('php', ask)}
+  ];
+  curl_setopt_array($curl, [
+    CURLOPT_POST => true,
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . getenv('ATHENYS_KEY'), 'Content-Type: application/json'],
+    CURLOPT_POSTFIELDS => json_encode($dados),
+  ]);
+  $checkout = json_decode((string) curl_exec($curl), true);
+  if (empty($checkout['url'])) throw new Exception($checkout['error']['message'] ?? 'Sem resposta da Athenys');
+  return $checkout['url']; // leve o comprador para este endereço
+}`;
 }
 
 /** Pix dentro do site da loja: só a cobrança. A página é da loja. */
-export const pixExample = {
-  external_reference: 'PEDIDO-1042',
-  amount: 197990,
-  description: 'Poltrona Olimpo (Cor: Terracota)',
-  customer: { name: 'Marina Duarte', email: 'marina@email.com', document: '52998224725' },
-};
-
-function pixCode(lang: 'js' | 'php', base: string): string {
+function pixCode(lang: Lang, base: string): string {
   if (lang === 'js') {
-    return `// No servidor da loja, quando o comprador escolher Pix
-const r = await fetch('${base}/payments', {
-  method: 'POST',
-  headers: {
-    Authorization: \`Bearer \${process.env.ATHENYS_KEY}\`,
-    'Content-Type': 'application/json',
-    'Idempotency-Key': 'PEDIDO-1042',
-  },
-  body: JSON.stringify(${print(pixExample, 'js', 1)}),
-});
-const cobranca = await r.json();
+    return `${HEAD}
+// "pedido."
+export async function gerarPixAthenys(pedido) {
+  const r = await fetch('${base}/payments', {
+    method: 'POST',
+    headers: {
+      Authorization: \`Bearer \${process.env.ATHENYS_KEY}\`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': String(pedido.numero), // o mesmo pedido nunca gera dois Pix
+    },
+    body: JSON.stringify({
+      external_reference: String(pedido.numero),
+      amount: Math.round(pedido.total * 100), // de reais para centavos
+      description: \`Pedido \${pedido.numero}\`,
+      customer: {
+        name: pedido.cliente.nome,
+        email: pedido.cliente.email,
+        document: pedido.cliente.cpf,
+      },
+    }),
+  });
+  const cobranca = await r.json();
+  if (!r.ok) throw new Error(cobranca.error.message);
+  return cobranca;
+}
 // Mostre na sua página:
 //   cobranca.pix.qr_code_svg      o QR Code
 //   cobranca.pix.copy_paste_code  o copia e cola
@@ -57,15 +136,34 @@ const cobranca = await r.json();
 // status "paid" quer dizer que o Pix caiu`;
   }
   return `<?php
-// No servidor da loja, quando o comprador escolher Pix
-$curl = curl_init('${base}/payments');
-curl_setopt_array($curl, [
-  CURLOPT_POST => true,
-  CURLOPT_RETURNTRANSFER => true,
-  CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . getenv('ATHENYS_KEY'), 'Content-Type: application/json', 'Idempotency-Key: PEDIDO-1042'],
-  CURLOPT_POSTFIELDS => json_encode(${print(pixExample, 'php', 1)}),
-]);
-$cobranca = json_decode(curl_exec($curl), true);
+${HEAD}
+// $pedido
+function gerarPixAthenys(array $pedido): array {
+  $curl = curl_init('${base}/payments');
+  $dados = [
+    'external_reference' => (string) $pedido['numero'],
+    'amount' => (int) round($pedido['total'] * 100), // de reais para centavos
+    'description' => 'Pedido ' . $pedido['numero'],
+    'customer' => [
+      'name' => $pedido['cliente']['nome'],
+      'email' => $pedido['cliente']['email'],
+      'document' => $pedido['cliente']['cpf'],
+    ],
+  ];
+  curl_setopt_array($curl, [
+    CURLOPT_POST => true,
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_HTTPHEADER => [
+      'Authorization: Bearer ' . getenv('ATHENYS_KEY'),
+      'Content-Type: application/json',
+      'Idempotency-Key: ' . $pedido['numero'], // o mesmo pedido nunca gera dois Pix
+    ],
+    CURLOPT_POSTFIELDS => json_encode($dados),
+  ]);
+  $cobranca = json_decode((string) curl_exec($curl), true);
+  if (empty($cobranca['pix'])) throw new Exception($cobranca['error']['message'] ?? 'Sem resposta da Athenys');
+  return $cobranca;
+}
 // Mostre na sua página:
 //   $cobranca['pix']['qr_code_svg']      o QR Code
 //   $cobranca['pix']['copy_paste_code']  o copia e cola
@@ -73,31 +171,7 @@ $cobranca = json_decode(curl_exec($curl), true);
 // status "paid" quer dizer que o Pix caiu`;
 }
 
-export function exampleCode(lang: 'js' | 'php', base: string, ask: Ask, returnUrl: string | null, mode: 'checkout' | 'pix' = 'checkout'): string {
-  if (mode === 'pix') return pixCode(lang, base);
-  const body = checkoutExample(ask, returnUrl);
-  if (lang === 'js') {
-    return `// No servidor da loja, quando o comprador clicar em pagar
-const r = await fetch('${base}/checkouts', {
-  method: 'POST',
-  headers: {
-    Authorization: \`Bearer \${process.env.ATHENYS_KEY}\`,
-    'Content-Type': 'application/json',
-  },
-  body: JSON.stringify(${print(body, 'js', 1)}),
-});
-const checkout = await r.json();
-// Leve o comprador para checkout.url`;
-  }
-  return `<?php
-// No servidor da loja, quando o comprador clicar em pagar
-$curl = curl_init('${base}/checkouts');
-curl_setopt_array($curl, [
-  CURLOPT_POST => true,
-  CURLOPT_RETURNTRANSFER => true,
-  CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . getenv('ATHENYS_KEY'), 'Content-Type: application/json'],
-  CURLOPT_POSTFIELDS => json_encode(${print(body, 'php', 1)}),
-]);
-$checkout = json_decode(curl_exec($curl), true);
-header('Location: ' . $checkout['url'], true, 303);`;
+/** Código pronto para o site. Quem pede cada dado e a página de volta valem pelo painel, sem mexer no código. */
+export function exampleCode(lang: Lang, base: string, ask: Ask, mode: 'checkout' | 'pix' = 'checkout'): string {
+  return mode === 'pix' ? pixCode(lang, base) : checkoutCode(lang, base, ask);
 }
