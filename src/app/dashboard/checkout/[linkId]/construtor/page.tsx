@@ -1,3 +1,4 @@
+import { pixNeedsPayer } from '@/lib/providers';
 import { notFound } from 'next/navigation';
 import { requireMerchant } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -69,7 +70,7 @@ export default async function CheckoutBuilderPage({ params }: { params: Promise<
         testimonials: extras.testimonials,
         salesCount: null,
         requirePhone: extras.require_phone,
-        requireDocument: extras.require_document,
+        requireDocument: extras.require_document || pixNeedsPayer(),
         pixMinutes: settings.paymentTtlMinutes,
         needsAddress: !!ps?.request_address,
         confirmEmail: !!ps?.confirm_email,

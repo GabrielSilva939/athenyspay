@@ -2,9 +2,9 @@ import QRCode from 'qrcode';
 import { db } from '../db';
 import { onProductPaymentPaid } from './products';
 import { buildPixCode } from '../pix';
-import { getPixProvider } from '../providers';
+import { getPixProvider, pixProviderNamed } from '../providers';
 import { assertProviderReady, newTxid } from './provider';
-import { AppError, addMinutes, assertAmountCents, isValidEmail, newId, nowIso } from '../util';
+import { AppError, addMinutes, assertAmountCents, isValidCnpj, isValidCpf, isValidEmail, newId, nowIso } from '../util';
 import { allDone, runAfterResponse } from '../background';
 import { audit } from './audit';
 import { addLedgerEntry, getBalanceCents } from './ledger';
@@ -103,6 +103,11 @@ export async function createPayment(
   const postbackUrl = input.postbackUrl ? assertSafeWebhookUrl(input.postbackUrl) : null;
   // Modo atual: chave Pix estática da plataforma. Modo parceiro: cobrança criada no parceiro, dividida para a subconta.
   const provider = getPixProvider();
+  const customerDocument = input.customerDocument?.replace(/\D/g, '') || null;
+  if (provider?.needsPayer) {
+    if (!email) throw new AppError('Informe o e-mail do comprador.', 400, 'invalid_customer');
+    if (!customerDocument || !(isValidCpf(customerDocument) || isValidCnpj(customerDocument))) throw new AppError('Informe um CPF ou CNPJ válido do comprador.', 400, 'invalid_customer');
+  }
 
   // Em produção cada consulta ao banco é uma chamada HTTP: o que não depende um do outro vai junto.
   const [settings, terms, subaccountRef] = await Promise.all([
@@ -112,7 +117,7 @@ export async function createPayment(
   ]);
   const id = newId('pay');
   const now = nowIso();
-  const expiresAt = addMinutes(settings.paymentTtlMinutes);
+  let expiresAt = addMinutes(settings.paymentTtlMinutes);
   const txid = provider ? newTxid() : id.replace(/_/g, '').slice(0, 25);
   let pixCode: string;
   let providerChargeId: string | null = null;
@@ -123,8 +128,10 @@ export async function createPayment(
       description: input.description?.trim() || `Cobrança ${id}`,
       expiresInSeconds: settings.paymentTtlMinutes * 60,
       subaccountRef,
+      payer: { name: customerName, email, document: customerDocument, phone: input.metadata?.phone?.replace(/\D/g, '') || null },
     });
     pixCode = charge.copyPaste;
+    if (charge.expiresAt) expiresAt = charge.expiresAt;
     providerChargeId = charge.providerChargeId;
   } else {
     pixCode = buildPixCode({
@@ -154,7 +161,7 @@ export async function createPayment(
         input.description?.trim() || null,
         customerName,
         email,
-        input.customerDocument?.replace(/\D/g, '') || null,
+        customerDocument,
         input.metadata ? JSON.stringify(input.metadata) : null,
         txid,
         pixCode,
@@ -246,14 +253,12 @@ async function maybeExpire(row: PaymentRow): Promise<PaymentRow> {
  * Sem resposta do parceiro, continua pendente e é conferida de novo; depois de 2 dias, expira.
  */
 async function settleOverdue(paymentId: string): Promise<void> {
-  const provider = getPixProvider();
-  const ref = provider
-    ? await db().first<{ provider_charge_id: string; amount_cents: number; expires_at: string }>(
-        `SELECT r.provider_charge_id, p.amount_cents, p.expires_at
-           FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id WHERE r.payment_id = ? AND r.provider = ?`,
-        [paymentId, provider.name],
-      )
-    : undefined;
+  const ref = await db().first<{ provider: string; provider_charge_id: string; amount_cents: number; expires_at: string }>(
+    `SELECT r.provider, r.provider_charge_id, p.amount_cents, p.expires_at
+       FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id WHERE r.payment_id = ?`,
+    [paymentId],
+  );
+  const provider = ref ? pixProviderNamed(ref.provider) : null;
   if (provider && ref) {
     try {
       const st = await provider.getCharge(ref.provider_charge_id);
@@ -338,15 +343,14 @@ export async function markPaid(paymentId: string, source: 'simulation' | 'provid
  * Não depende do cron nem de webhook. Falha na consulta não quebra a página: o cron confere depois.
  */
 export async function checkProviderPayment(paymentId: string): Promise<boolean> {
-  const provider = getPixProvider();
-  if (!provider) return false;
-  const r = await db().first<{ provider_charge_id: string; amount_cents: number; status: string }>(
-    `SELECT r.provider_charge_id, p.amount_cents, p.status
+  const r = await db().first<{ provider: string; provider_charge_id: string; amount_cents: number; status: string }>(
+    `SELECT r.provider, r.provider_charge_id, p.amount_cents, p.status
        FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id
-      WHERE r.payment_id = ? AND r.provider = ?`,
-    [paymentId, provider.name],
+      WHERE r.payment_id = ?`,
+    [paymentId],
   );
-  if (!r || r.status !== 'pending') return false;
+  const provider = r ? pixProviderNamed(r.provider) : null;
+  if (!provider || !r || r.status !== 'pending') return false;
   try {
     const st = await provider.getCharge(r.provider_charge_id);
     if (st.state === 'paid' && st.amountCents === r.amount_cents) return markPaid(paymentId, 'provider');
@@ -358,19 +362,52 @@ export async function checkProviderPayment(paymentId: string): Promise<boolean> 
 }
 
 /**
+ * O parceiro avisou que uma cobrança mudou. O aviso só dispara a conferência: a baixa vem da consulta a ele.
+ * Vale também para a cobrança que já venceu aqui e foi paga depois. Devolve `false` se a cobrança não é daqui.
+ */
+export async function confirmProviderCharge(providerName: string, chargeId: string): Promise<boolean> {
+  const r = await db().first<{ payment_id: string; amount_cents: number; status: PaymentStatus }>(
+    `SELECT r.payment_id, p.amount_cents, p.status
+       FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id
+      WHERE r.provider = ? AND r.provider_charge_id = ?`,
+    [providerName, chargeId],
+  );
+  if (!r) return false;
+  if (r.status !== 'pending' && r.status !== 'expired') return true;
+  const provider = pixProviderNamed(providerName);
+  if (!provider) throw new Error(`Parceiro ${providerName} sem configuração`);
+  const st = await provider.getCharge(chargeId, true);
+  if (st.state === 'paid' && st.amountCents === r.amount_cents) {
+    if (r.status === 'expired') await db().run(`UPDATE payments SET status = 'pending', updated_at = ? WHERE id = ? AND status = 'expired'`, [nowIso(), r.payment_id]);
+    await markPaid(r.payment_id, 'provider');
+  } else if (r.status === 'pending' && (st.state === 'expired' || st.state === 'cancelled')) {
+    await expirePayment(r.payment_id);
+  }
+  return true;
+}
+
+/** Estorno ou contestação avisados pelo parceiro: ficam no histórico para a equipe tratar. Não mexe no saldo sozinho. */
+export async function recordProviderDispute(providerName: string, chargeId: string, event: string): Promise<void> {
+  const r = await db().first<{ payment_id: string; merchant_id: string }>(
+    `SELECT r.payment_id, p.merchant_id FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id
+      WHERE r.provider = ? AND r.provider_charge_id = ?`,
+    [providerName, chargeId],
+  );
+  if (r) await audit({ merchantId: r.merchant_id, actorType: 'system', action: 'payment.dispute', target: r.payment_id, details: { provider: providerName, event } });
+}
+
+/**
  * Confirma no parceiro as cobranças pendentes criadas por ele. Não depende de webhook: consulta a cobrança.
  * Só marca como paga quando o valor recebido é igual ao da cobrança.
  * `sample` sorteia as cobranças: com muitas pendentes, todas são conferidas ao longo das chamadas.
  */
 export async function reconcileProviderPayments(limit = 100, sample = false): Promise<{ checked: number; paid: number; expired: number; failed: number }> {
-  const provider = getPixProvider();
-  if (!provider) return { checked: 0, paid: 0, expired: 0, failed: 0 };
-  const rows = await db().all<{ payment_id: string; provider_charge_id: string; amount_cents: number }>(
-    `SELECT r.payment_id, r.provider_charge_id, p.amount_cents
+  const rows = await db().all<{ payment_id: string; provider: string; provider_charge_id: string; amount_cents: number }>(
+    `SELECT r.payment_id, r.provider, r.provider_charge_id, p.amount_cents
        FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id
-      WHERE p.status = 'pending' AND r.provider = ?
+      WHERE p.status = 'pending'
       ORDER BY ${sample ? 'RANDOM()' : 'p.created_at'} LIMIT ?`,
-    [provider.name, limit],
+    [limit],
   );
   let paid = 0;
   let expired = 0;
@@ -379,6 +416,8 @@ export async function reconcileProviderPayments(limit = 100, sample = false): Pr
     // Uma cobrança com erro na consulta não pode travar as demais.
     let status;
     try {
+      const provider = pixProviderNamed(r.provider);
+      if (!provider) throw new Error('Parceiro sem configuração');
       status = await provider.getCharge(r.provider_charge_id);
     } catch {
       failed++;
