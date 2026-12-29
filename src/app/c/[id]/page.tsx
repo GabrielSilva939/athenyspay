@@ -10,6 +10,7 @@ import { db } from '@/lib/db';
 import { hideDocument, hidePhone } from '@/lib/handoff';
 import { checkoutStatus, getCheckout } from '@/lib/domain/checkout-api';
 import { getSettings } from '@/lib/domain/settings';
+import { brandOf, loadStoreBrand } from '@/lib/domain/stores';
 import type { MerchantRow } from '@/lib/types';
 import { goPayCheckoutAction, payCheckoutAction, resumeCheckoutAction } from './actions';
 
@@ -27,15 +28,16 @@ export default async function ApiCheckoutPage({ params }: { params: Promise<{ id
   if (!session) notFound();
   const status = checkoutStatus(session);
   if (status === 'paid') redirect(`/pay/${session.payment!.id}`);
-  const [merchant, pixels, settings] = await Promise.all([
+  const [merchant, pixels, settings, store] = await Promise.all([
     db().first<MerchantRow>('SELECT * FROM merchants WHERE id = ?', [session.merchantId]),
     loadPixels(session.merchantId),
     getSettings(),
+    loadStoreBrand(session.merchantId, session.order.storeId),
   ]);
   const { order } = session;
-  const accent = merchant?.brand_color && merchant.brand_color !== '#ff7a00' ? merchant.brand_color : DEFAULT_ACCENT;
-  const brandName = merchant?.brand_name ?? 'Loja';
-  const logo = merchant?.brand_logo_url ?? null;
+  const brand = brandOf(merchant, store);
+  const accent = brand.color ?? DEFAULT_ACCENT;
+  const { name: brandName, logo } = brand;
   const look = themeVars({ ...LIGHT_THEME, accent }) as CSSProperties;
 
   if (status === 'expired') {
@@ -94,6 +96,7 @@ export default async function ApiCheckoutPage({ params }: { params: Promise<{ id
   if (delivery) {
     return (
       <div className="ck ck-light" style={look}>
+        {order.sample ? <SampleNote /> : null}
         <CheckoutForm
           {...props}
           physical={{ photos, options: [], variants: [], stock: null, shipping: { methods: order.shipping, freeFromCents: null, origin: null } }}
@@ -107,6 +110,7 @@ export default async function ApiCheckoutPage({ params }: { params: Promise<{ id
   }
   return (
     <div className="ck ck-light" style={look}>
+      {order.sample ? <SampleNote /> : null}
       <header className="ck-top">
         <StoreBrand name={brandName} logo={logo} accent={accent} />
         <span className="ck-secure">🔒 Ambiente seguro</span>
@@ -118,4 +122,8 @@ export default async function ApiCheckoutPage({ params }: { params: Promise<{ id
       <PixelScripts pixels={pixels} />
     </div>
   );
+}
+
+function SampleNote() {
+  return <p className="ck-sample" role="note">Pedido de exemplo. Os dados são fictícios e o Pix não é gerado.</p>;
 }

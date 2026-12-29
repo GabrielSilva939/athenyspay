@@ -10,6 +10,7 @@ import { hasPermission, isMemberRole, type Permission, type TeamRole } from './p
 import { listMerchantAccess, type MerchantAccess } from './domain/team';
 import { canOperate } from './domain/users';
 import { cleanScopes, type ApiScope } from './api-scopes';
+import { runAfterResponse } from './background';
 
 export const SESSION_COOKIE = 'cp_session';
 const SESSION_DAYS = 7;
@@ -174,7 +175,7 @@ export async function readOneTimeSecret(name: string): Promise<string | null> {
 
 const KEY_PATTERN = /^Bearer\s+(sk_test_[A-Za-z0-9_-]{20,})$/;
 
-export async function createApiKey(merchantId: string, label: string, actorId: string, scopes?: string[]) {
+export async function createApiKey(merchantId: string, label: string, actorId: string, scopes?: string[], storeId?: string) {
   const merchant = await db().first<{ status: string }>('SELECT status FROM merchants WHERE id = ?', [merchantId]);
   if (!canOperate(merchant)) {
     throw new AppError('Seu cadastro precisa estar aprovado para criar chaves de API.', 403, 'merchant_not_approved');
@@ -192,6 +193,7 @@ export async function createApiKey(merchantId: string, label: string, actorId: s
     if (clean.length === 0) throw new AppError('Selecione pelo menos um escopo para a chave.', 400, 'invalid_scopes');
     await db().run('INSERT INTO api_key_scopes (key_id, scopes) VALUES (?, ?)', [id, JSON.stringify(clean)]);
   }
+  if (storeId) await db().run('INSERT INTO checkout_store_keys (key_id, store_id) VALUES (?, ?)', [id, storeId]);
   await audit({ merchantId, actorType: 'merchant', actorId, action: 'api_key.created', target: id });
   return secret;
 }
@@ -214,18 +216,22 @@ export async function listApiKeys(merchantId: string): Promise<(ApiKeyRow & { sc
 }
 
 /** Autentica uma requisição da API pública pelo header Authorization: Bearer sk_test_... */
-export async function authenticateApiRequest(req: Request): Promise<{ merchantId: string; status: string; keyId: string; scopes: ApiScope[] | null }> {
+export async function authenticateApiRequest(req: Request): Promise<{ merchant: MerchantRow; keyId: string; storeId: string | null; scopes: ApiScope[] | null }> {
   const header = req.headers.get('authorization') ?? '';
   const match = KEY_PATTERN.exec(header);
   if (!match) throw new AppError('Chave de API ausente ou em formato inválido.', 401, 'unauthorized');
-  const row = await db().first<{ key_id: string; merchant_id: string; status: string; scopes: string | null }>(
-    `SELECT k.id AS key_id, k.merchant_id, m.status, s.scopes FROM api_keys k
+  // Uma consulta só: em produção cada ida ao banco é uma chamada HTTP.
+  const row = await db().first<{ key_id: string; key_used_at: string | null; key_scopes: string | null; key_store: string | null } & MerchantRow>(
+    `SELECT m.*, k.id AS key_id, k.last_used_at AS key_used_at, s.scopes AS key_scopes, ks.store_id AS key_store FROM api_keys k
      JOIN merchants m ON m.id = k.merchant_id
      LEFT JOIN api_key_scopes s ON s.key_id = k.id
+     LEFT JOIN checkout_store_keys ks ON ks.key_id = k.id
      WHERE k.key_hash = ? AND k.revoked_at IS NULL`,
     [sha256(match[1])],
   );
   if (!row) throw new AppError('Chave de API inválida ou revogada.', 401, 'unauthorized');
-  await db().run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', [nowIso(), row.key_id]);
-  return { merchantId: row.merchant_id, status: row.status, keyId: row.key_id, scopes: row.scopes ? (JSON.parse(row.scopes) as ApiScope[]) : null };
+  const { key_id: keyId, key_used_at: usedAt, key_scopes: scopes, key_store: storeId, ...merchant } = row;
+  // "Último uso" com precisão de um minuto: loja movimentada não grava a cada pedido.
+  if (!usedAt || Date.now() - Date.parse(usedAt) > 60_000) await runAfterResponse(() => db().run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', [nowIso(), keyId]));
+  return { merchant: merchant as MerchantRow, keyId, storeId, scopes: scopes ? (JSON.parse(scopes) as ApiScope[]) : null };
 }

@@ -56,7 +56,7 @@ export async function updateBranding(merchantId: string, color: string, logo: st
 }
 
 export async function getBrandLogo(id: string): Promise<{ mime: string; data: string } | undefined> {
-  return db().first<{ mime: string; data: string }>('SELECT mime, data FROM brand_logos WHERE id = ?', [id]);
+  return db().first<{ mime: string; data: string }>('SELECT mime, data FROM brand_logos WHERE id = ? UNION ALL SELECT mime, data FROM checkout_store_logos WHERE id = ?', [id, id]);
 }
 
 /** Envia o cadastro para análise. Exige razão social e documento. */

@@ -73,6 +73,8 @@ export interface CreatePaymentInput {
   idempotencyKey?: string | null;
   /** Endereço que recebe os avisos só desta cobrança (API, checkouts parceiros). */
   postbackUrl?: string | null;
+  /** Loja conectada dona da cobrança. */
+  storeId?: string | null;
   actor: { type: 'api' | 'merchant' | 'public'; id?: string | null };
 }
 
@@ -181,7 +183,10 @@ export async function createPayment(
     );
   }
 
-  if (postbackUrl) await savePostback(id, merchant.id, postbackUrl);
+  await Promise.all([
+    postbackUrl ? savePostback(id, merchant.id, postbackUrl) : null,
+    input.storeId ? db().run('INSERT INTO checkout_store_payments (payment_id, store_id) VALUES (?, ?)', [id, input.storeId]) : null,
+  ]);
   // O comprador recebe o Pix sem esperar registro, webhooks e avisos.
   await runAfterResponse(() =>
     allDone([
@@ -200,18 +205,19 @@ export async function createPayment(
   return { payment, created: true };
 }
 
-export async function getPaymentForMerchant(merchantId: string, paymentId: string): Promise<PaymentRow | null> {
-  const row = await db().first<PaymentRow>('SELECT * FROM payments WHERE id = ? AND merchant_id = ?', [
-    paymentId,
-    merchantId,
-  ]);
+const ofStore = (storeId: string | null | undefined, id = 'id') => (storeId ? { sql: ` AND ${id} IN (SELECT payment_id FROM checkout_store_payments WHERE store_id = ?)`, params: [storeId] } : { sql: '', params: [] });
+
+export async function getPaymentForMerchant(merchantId: string, paymentId: string, storeId?: string | null): Promise<PaymentRow | null> {
+  const s = ofStore(storeId);
+  const row = await db().first<PaymentRow>(`SELECT * FROM payments WHERE id = ? AND merchant_id = ?${s.sql}`, [paymentId, merchantId, ...s.params]);
   if (!row) return null;
   return maybeExpire(row);
 }
 
 /** Cobrança para a API: a pendente é conferida no parceiro, então a loja recebe a situação de agora. */
-export async function getPaymentForMerchantChecked(merchantId: string, paymentId: string): Promise<PaymentRow | null> {
-  const own = await db().first<{ id: string }>('SELECT id FROM payments WHERE id = ? AND merchant_id = ?', [paymentId, merchantId]);
+export async function getPaymentForMerchantChecked(merchantId: string, paymentId: string, storeId?: string | null): Promise<PaymentRow | null> {
+  const s = ofStore(storeId);
+  const own = await db().first<{ id: string }>(`SELECT id FROM payments WHERE id = ? AND merchant_id = ?${s.sql}`, [paymentId, merchantId, ...s.params]);
   return own ? getPaymentChecked(own.id) : null;
 }
 
@@ -419,6 +425,7 @@ export interface PaymentFilter {
   status?: PaymentStatus | '';
   search?: string;
   merchantId?: string;
+  storeId?: string | null;
   limit?: number;
   offset?: number;
   createdFrom?: string; // ISO
@@ -431,6 +438,10 @@ function paymentWhere(filter: PaymentFilter): { sql: string; params: unknown[] }
   if (filter.merchantId) {
     where.push('merchant_id = ?');
     params.push(filter.merchantId);
+  }
+  if (filter.storeId) {
+    where.push('id IN (SELECT payment_id FROM checkout_store_payments WHERE store_id = ?)');
+    params.push(filter.storeId);
   }
   if (filter.status) {
     where.push('status = ?');

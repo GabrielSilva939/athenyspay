@@ -5,6 +5,7 @@ import { requireMerchant } from '@/lib/auth';
 import { getPaymentForMerchant } from '@/lib/domain/payments';
 import { getPaymentTimeline } from '@/lib/domain/timeline';
 import { getCheckoutPurchase } from '@/lib/domain/checkout-api';
+import { storeOfPayment } from '@/lib/domain/stores';
 import { getOrderItem } from '@/lib/domain/physical';
 import { getShipping } from '@/lib/domain/products';
 import { deliveryState } from '@/lib/domain/delivery';
@@ -33,13 +34,14 @@ export default async function PaymentDetail({
   if (!p) notFound();
 
   const payment = p as PaymentRow;
-  const [qr, timeline, delivery, item, shipped, bought] = await Promise.all([
+  const [qr, timeline, delivery, item, shipped, bought, store] = await Promise.all([
     payment.status === 'pending' ? QRCode.toString(payment.pix_code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null,
     getPaymentTimeline(merchant.id, payment.id),
     deliveryState(merchant.id, payment),
     getOrderItem(payment.id),
     getShipping(payment.id),
     payment.payment_link_id ? null : getCheckoutPurchase(payment.id),
+    payment.payment_link_id ? null : storeOfPayment(payment.id),
   ]);
   const address = shipped ?? (bought?.method ? bought.buyer : null);
   const canSimulate = payment.status === 'pending' && simulationEnabled();
@@ -50,6 +52,7 @@ export default async function PaymentDetail({
     ['Taxa', <Money key="t" cents={payment.fee_cents} />],
     [status === 'paid' ? 'Você recebeu' : 'Líquido', <Money key="l" cents={payment.amount_cents - payment.fee_cents} />],
     ['Descrição', payment.description ?? '—'],
+    ...(store ? [['Loja', store.name] as [string, string]] : []),
     ...(item?.variant ? [['Variação', item.variant] as [string, string]] : []),
     ...(item ? [['Quantidade', String(item.quantity)], ['Frete', [item.shipping_method, item.shipping_deadline, item.shipping_cents ? formatBRL(item.shipping_cents) : 'grátis'].filter(Boolean).join(', ')]] as [string, string][] : []),
     ...(bought?.order.reference ? [['Pedido na loja', bought.order.reference] as [string, string]] : []),

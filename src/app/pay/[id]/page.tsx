@@ -9,6 +9,7 @@ import { methodLabel } from '@/lib/checkout-api';
 import { getOrderItem } from '@/lib/domain/physical';
 import { getPaymentChecked } from '@/lib/domain/payments';
 import { getProductByLink, getShipping } from '@/lib/domain/products';
+import { brandOf, loadStoreBrand } from '@/lib/domain/stores';
 import { getProductSettings } from '@/lib/domain/product-shell';
 import { orderLoginAction } from '@/app/aluno/actions';
 import { CopyButton, StatusPoller, SubmitButton } from '@/components/client-ui';
@@ -45,17 +46,17 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   const ps = product ? await getProductSettings(product.id, product.kind) : null;
   const members = ps?.delivery === 'members';
   const upsell = ps?.upsell_link_id ? await db().first<{ id: string; name: string; amount_cents: number }>('SELECT id, name, amount_cents FROM payment_links WHERE id = ? AND active = 1 AND merchant_id = ?', [ps.upsell_link_id, payment.merchant_id]) : null;
-  const merchantColor = merchant?.brand_color && merchant.brand_color !== '#ff7a00' ? merchant.brand_color : DEFAULT_ACCENT;
-  const accent = custom?.accent_color ?? merchantColor;
+  const brand = brandOf(merchant, await loadStoreBrand(payment.merchant_id, bought?.order.storeId));
+  const accent = custom?.accent_color ?? brand.color ?? DEFAULT_ACCENT;
   const theme = checkoutTheme(layout, product?.kind === 'physical' || !!bought, accent);
-  const brandName = merchant?.brand_name ?? 'Loja';
+  const brandName = brand.name;
   const qr = payment.status === 'pending' ? await QRCode.toString(payment.pix_code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null;
   const orderNo = payment.id.replace(/^pay_/, '').slice(0, 8).toUpperCase();
 
   return (
     <div className={`ck${theme?.mode === 'light' ? ' ck-light' : ''}`} style={(theme ? themeVars(theme) : { '--ck-accent': accent, '--orange': accent }) as CSSProperties}>
       <header className="ck-top">
-        <StoreBrand name={brandName} logo={merchant?.brand_logo_url ?? null} accent={accent} />
+        <StoreBrand name={brandName} logo={brand.logo} accent={accent} />
         <span className="ck-secure">Pedido #{orderNo}</span>
       </header>
 

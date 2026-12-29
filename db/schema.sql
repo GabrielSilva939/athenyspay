@@ -871,3 +871,53 @@ CREATE TABLE IF NOT EXISTS checkout_payments (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_checkout_payments_checkout ON checkout_payments(checkout_id);
+
+-- Lojas conectadas: um vendedor pode ter várias, cada uma com marca, escolhas do checkout e chaves próprias.
+-- mode: 'checkout' leva o comprador ao checkout da Athenys; 'pix' mostra o Pix dentro do site da loja.
+CREATE TABLE IF NOT EXISTS checkout_stores (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  name TEXT NOT NULL,
+  color TEXT,
+  logo_url TEXT,
+  mode TEXT NOT NULL DEFAULT 'checkout' CHECK (mode IN ('checkout', 'pix')),
+  ask_customer INTEGER NOT NULL DEFAULT 1,
+  ask_document INTEGER NOT NULL DEFAULT 1,
+  ask_address INTEGER NOT NULL DEFAULT 1,
+  return_url TEXT,
+  postback_url TEXT,
+  last_order_at TEXT,
+  last_error TEXT,
+  last_error_at TEXT,
+  archived_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_checkout_stores_merchant ON checkout_stores(merchant_id, created_at);
+
+-- Quem configurou antes de existirem as lojas começa com uma loja igual.
+INSERT INTO checkout_stores (id, merchant_id, name, ask_customer, ask_document, ask_address, return_url, created_at, updated_at)
+  SELECT 'loja_' || substr(s.merchant_id, instr(s.merchant_id, '_') + 1), s.merchant_id, m.brand_name, s.ask_customer, s.ask_document, s.ask_address, s.return_url, s.updated_at, s.updated_at
+    FROM checkout_api_settings s JOIN merchants m ON m.id = s.merchant_id
+   WHERE NOT EXISTS (SELECT 1 FROM checkout_stores c WHERE c.merchant_id = s.merchant_id);
+
+CREATE TABLE IF NOT EXISTS checkout_store_logos (
+  id TEXT PRIMARY KEY,
+  store_id TEXT NOT NULL REFERENCES checkout_stores(id),
+  mime TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- Chave de uma loja só enxerga os pedidos dela. Chave sem loja vale para a conta inteira.
+CREATE TABLE IF NOT EXISTS checkout_store_keys (
+  key_id TEXT PRIMARY KEY REFERENCES api_keys(id),
+  store_id TEXT NOT NULL REFERENCES checkout_stores(id)
+);
+CREATE INDEX IF NOT EXISTS idx_checkout_store_keys_store ON checkout_store_keys(store_id);
+
+CREATE TABLE IF NOT EXISTS checkout_store_payments (
+  payment_id TEXT PRIMARY KEY REFERENCES payments(id),
+  store_id TEXT NOT NULL REFERENCES checkout_stores(id)
+);
+CREATE INDEX IF NOT EXISTS idx_checkout_store_payments_store ON checkout_store_payments(store_id);
