@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { packHandoff, publicQuery, readBuyer, unpackHandoff } from '../../src/lib/handoff';
+import { hideDocument, hidePhone, packHandoff, publicQuery, readBuyer, unpackHandoff } from '../../src/lib/handoff';
 import { GET, POST } from '../../src/app/l/[id]/pedido/route';
 
 const params = { params: Promise.resolve({ id: 'lnk_abc' }) };
@@ -40,4 +40,12 @@ test('sem dados, o checkout abre normal e esquece a visita anterior', async () =
   const g = await GET(new Request('https://checkout/l/lnk_abc/pedido?nome=Ana&cor=preto'), params);
   assert.equal(g.headers.get('location'), '/l/lnk_abc?cor=preto');
   assert.equal(publicQuery(new URLSearchParams('nome=Ana')), '');
+});
+
+test('CPF, CNPJ e celular aparecem com parte dos números escondida', () => {
+  assert.equal(hideDocument('529.982.247-25'), '***.982.247-**');
+  assert.equal(hideDocument('11222333000181'), '**.222.333/****-81');
+  assert.equal(hidePhone('61999990000'), '(61) *****-0000');
+  assert.equal(hidePhone('6133334444'), '(61) ****-4444');
+  assert.equal(hidePhone('619'), '');
 });

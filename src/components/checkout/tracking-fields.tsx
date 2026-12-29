@@ -33,7 +33,8 @@ export function TrackingFields({ linkId }: { linkId: string }) {
   const [data, setData] = useState<Data>({});
   useEffect(() => {
     // Só no checkout público: a prévia do construtor no painel não conta visita.
-    if (!window.location.pathname.startsWith('/l/')) return;
+    const api = window.location.pathname.startsWith('/c/');
+    if (!api && !window.location.pathname.startsWith('/l/')) return;
     const url = new URL(window.location.href);
     const fromUrl: Data = {};
     for (const k of KEYS) {
@@ -54,6 +55,8 @@ export function TrackingFields({ linkId }: { linkId: string }) {
     const visitor = visitorId();
     const full: Data = { ...utm, visitor, fbc: cookie('_fbc'), fbp: cookie('_fbp'), page_url: window.location.href.slice(0, 1000) };
     setData(full);
+    // A visita é contada por link de pagamento: o checkout da API não tem um.
+    if (api) return;
     const key = `ath_vis_${linkId}`;
     try {
       const last = Number(sessionStorage.getItem(key) ?? 0);

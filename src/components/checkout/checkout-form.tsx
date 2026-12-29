@@ -3,7 +3,8 @@
 import { useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { AddressFields } from '@/components/address-fields';
 import type { BarTimer } from '@/lib/checkout-layout';
-import type { Handoff } from '@/lib/handoff';
+import type { CheckoutItem } from '@/lib/checkout-api';
+import { ASK_ALL, type Ask, type Handoff } from '@/lib/handoff';
 import { maskZip } from '@/lib/viacep';
 import type { CheckoutPerks, OrderChoice, PhysicalOffer, PixOrder } from '@/lib/physical';
 import { PhysicalCheckout } from './physical-checkout';
@@ -41,7 +42,8 @@ export interface CheckoutProps {
   exitPopup?: { title: string; code: string } | null;
   bumpStyle?: 'destaque' | 'classico' | 'brasa' | 'bolha';
   pay: (formData: FormData) => Promise<{ error: string }>;
-  previewCoupon: PreviewCoupon;
+  /** Sem ela, o checkout não tem campo de cupom. */
+  previewCoupon?: PreviewCoupon;
   /** Produto físico: fotos, variações e frete. Com ele, o checkout é o de 3 etapas com o Pix na própria página. */
   physical?: PhysicalOffer | null;
   /** Produto físico: barra de aviso, desconto no Pix e brinde. */
@@ -55,6 +57,12 @@ export interface CheckoutProps {
   choice?: OrderChoice;
   /** O que o comprador já preencheu na loja: o checkout só pergunta o resto. */
   given?: Handoff | null;
+  /** Pedido enviado pela loja na API: os produtos e o desconto já vêm fechados. */
+  order?: { items: CheckoutItem[]; discountCents: number };
+  /** O que a Athenys pode perguntar. Grupo que a loja já pediu não aparece nem pode ser alterado aqui. */
+  ask?: Ask;
+  /** CPF e celular que a loja já pediu, com parte dos números escondida. Os números inteiros não vão para o navegador. */
+  seen?: { phone: string; document: string };
   /** Nome da loja, no caminhão da animação. */
   brandName?: string;
   brandLogo?: string | null;
@@ -85,7 +93,10 @@ function StandardCheckout(props: CheckoutProps) {
   const bumpTotal = props.bumps.filter((b) => selected.includes(b.id)).reduce((s, b) => s + b.amountCents, 0);
   const subtotal = props.priceCents + bumpTotal;
   const discount = applied ? Math.min(applied.discountCents, subtotal - 100) : 0;
-  const total = subtotal - discount;
+  const storeOff = props.order?.discountCents ?? 0;
+  const total = subtotal - discount - storeOff;
+  const ask = props.ask ?? ASK_ALL;
+  const asks = ask.customer || ask.document;
 
   function toggleBump(id: string) {
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
@@ -105,7 +116,7 @@ function StandardCheckout(props: CheckoutProps) {
     });
   }
 
-  const steps = useMemo(() => (askAddress ? ['Seus dados', 'Entrega', 'Pagamento'] : ['Seus dados', 'Pagamento']), [askAddress]);
+  const steps = useMemo(() => ['Seus dados', ...(askAddress ? ['Entrega'] : []), 'Pagamento'], [askAddress]);
 
   return (
     <div className="ck-grid">
@@ -123,10 +134,13 @@ function StandardCheckout(props: CheckoutProps) {
           {props.message ? <p className="ck-desc ck-note">{props.message}</p> : null}
 
           <dl className="ck-lines">
-            <div><dt>{props.title}</dt><dd>{brl(props.priceCents)}</dd></div>
+            {(props.order?.items ?? [{ name: props.title, details: null, cents: props.priceCents, quantity: 1 }]).map((i, n) => (
+              <div key={n}><dt>{i.quantity > 1 ? `${i.quantity}x ` : ''}{i.name}{i.details ? ` (${i.details})` : ''}</dt><dd>{brl(i.cents * i.quantity)}</dd></div>
+            ))}
             {props.bumps.filter((b) => selected.includes(b.id)).map((b) => (
               <div key={b.id}><dt>{b.title}</dt><dd>{brl(b.amountCents)}</dd></div>
             ))}
+            {storeOff ? <div className="ck-discount"><dt>Desconto</dt><dd>-{brl(storeOff)}</dd></div> : null}
             {discount ? <div className="ck-discount"><dt>Cupom {applied?.code}</dt><dd>-{brl(discount)}</dd></div> : null}
             <div className="ck-total"><dt>Total</dt><dd>{brl(total)}</dd></div>
           </dl>
@@ -169,21 +183,24 @@ function StandardCheckout(props: CheckoutProps) {
 
         <section className="ck-card">
           <h2 className="ck-h"><span>1</span> Seus dados</h2>
+          {asks ? null : <p className="ck-known"><b>{buyer?.name}</b>{[buyer?.email, props.seen?.phone].filter(Boolean).join(' · ')}{props.seen?.document ? <span>{props.seen.document.length > 14 ? 'CNPJ' : 'CPF'} {props.seen.document}</span> : null}</p>}
+          {ask.customer ? (<>
           <label>Nome completo<input name="name" required minLength={2} maxLength={120} autoComplete="name" placeholder="Como está no documento" defaultValue={buyer?.name} /></label>
           <label>E-mail<input name="email" type="email" required autoComplete="email" placeholder="voce@email.com" defaultValue={buyer?.email} /></label>
           {props.confirmEmail ? (
             <label>Confirme o e-mail<input name="emailConfirm" type="email" required autoComplete="off" placeholder="Digite o e-mail de novo" onPaste={(e) => e.preventDefault()} /></label>
           ) : null}
-          <div className="form-row">
-            <label>
+          </>) : null}
+          {asks ? <div className="form-row">
+            {ask.customer ? <label>
               Celular{props.requirePhone || askAddress ? '' : ' (opcional)'}
               <input name="phone" inputMode="tel" autoComplete="tel" required={props.requirePhone || askAddress} value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} placeholder="(11) 90000-0000" />
-            </label>
-            <label>
+            </label> : null}
+            {ask.document ? <label>
               CPF{props.requireDocument ? '' : ' (opcional)'}
               <input name="document" inputMode="numeric" required={props.requireDocument} value={doc} onChange={(e) => setDoc(maskDocument(e.target.value))} placeholder="000.000.000-00" />
-            </label>
-          </div>
+            </label> : null}
+          </div> : null}
         </section>
 
         {askAddress ? (

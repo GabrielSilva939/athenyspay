@@ -35,6 +35,7 @@ const GROUPS: NavGroup[] = [
       { href: '/dashboard/integracoes', label: 'Apps', icon: 'plug' },
       { href: '/dashboard/webhooks', label: 'Webhooks', icon: 'webhook' },
       { href: '/dashboard/api-keys', label: 'Athenys API', icon: 'key' },
+      { href: '/dashboard/checkout-api', label: 'Checkout na sua loja', icon: 'link' },
       { href: '/dashboard/docs', label: 'Documentação da API', icon: 'book' },
     ],
   },

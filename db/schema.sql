@@ -841,3 +841,33 @@ CREATE TABLE IF NOT EXISTS checkout_perks (
   gift_from_cents INTEGER,
   updated_at TEXT NOT NULL
 );
+
+-- Checkout criado pela API, para lojas com código próprio. ask_*: 1 quando a Athenys pede, 0 quando a loja já pediu.
+CREATE TABLE IF NOT EXISTS checkout_api_settings (
+  merchant_id TEXT PRIMARY KEY REFERENCES merchants(id),
+  ask_customer INTEGER NOT NULL DEFAULT 1,
+  ask_document INTEGER NOT NULL DEFAULT 1,
+  ask_address INTEGER NOT NULL DEFAULT 1,
+  return_url TEXT,
+  updated_at TEXT NOT NULL
+);
+
+-- Pedido enviado pela loja: produtos, frete, comprador e escolhas, em JSON validado.
+CREATE TABLE IF NOT EXISTS checkout_sessions (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  data TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_checkout_sessions_merchant ON checkout_sessions(merchant_id, expires_at);
+
+-- Cobranças de cada checkout, com os dados finais do comprador e o frete escolhido.
+CREATE TABLE IF NOT EXISTS checkout_payments (
+  payment_id TEXT PRIMARY KEY REFERENCES payments(id),
+  checkout_id TEXT NOT NULL REFERENCES checkout_sessions(id),
+  buyer TEXT NOT NULL,
+  shipping TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_checkout_payments_checkout ON checkout_payments(checkout_id);

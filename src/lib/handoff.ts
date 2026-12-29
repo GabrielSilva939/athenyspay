@@ -13,6 +13,11 @@ export type Buyer = Record<Key, string>;
 /** `at` diferencia uma ida ao checkout da outra. */
 export type Handoff = { at: number; buyer: Buyer };
 
+/** Checkout da API: true quando a Athenys pede o que faltar; false quando a loja já pediu e o comprador não vê a pergunta. */
+export type AskGroup = 'customer' | 'document' | 'address';
+export type Ask = Record<AskGroup, boolean>;
+export const ASK_ALL: Ask = { customer: true, document: true, address: true };
+
 const KEYS = Object.keys(LIMITS) as Key[];
 /** Nomes de campo aceitos, em português e em inglês, já sem acento, maiúscula ou separador. */
 const NAMES: Record<Key, string[]> = {
@@ -62,6 +67,18 @@ export function publicQuery(params: URLSearchParams): string {
   const personal = new Set([...KEYS.flatMap((k) => NAMES[k]), ...LAST_NAME]);
   const kept = new URLSearchParams([...params].filter(([k]) => !personal.has(plain(k))));
   return kept.size ? `?${kept}` : '';
+}
+
+/** Documento e celular na tela, só com parte dos números: o comprador reconhece, quem olha de lado não copia. */
+export function hideDocument(raw: string): string {
+  const d = raw.replace(/\D/g, '');
+  if (d.length === 11) return `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**`;
+  return d.length === 14 ? `**.${d.slice(2, 5)}.${d.slice(5, 8)}/****-${d.slice(12)}` : '';
+}
+
+export function hidePhone(raw: string): string {
+  const d = raw.replace(/\D/g, '');
+  return d.length === 10 || d.length === 11 ? `(${d.slice(0, 2)}) ${d.length === 11 ? '*****' : '****'}-${d.slice(-4)}` : '';
 }
 
 const toBase64Url = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
