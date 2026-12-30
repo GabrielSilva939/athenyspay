@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { ADMIN_PASSWORD_MIN, readHubLink } from '@/lib/domain/hub-door';
+import { ADMIN_PASSWORD_MIN, readInvite } from '@/lib/domain/hub-invite';
 import { acceptInviteAction } from '@/app/actions/auth';
 import { SubmitButton } from '@/components/client-ui';
 import { Flash } from '@/components/ui';
@@ -10,7 +10,7 @@ export const metadata = { title: 'Criar acesso', robots: { index: false, follow:
 export default async function InvitePage({ searchParams }: { searchParams: Promise<{ t?: string; erro?: string }> }) {
   const sp = await searchParams;
   const token = typeof sp.t === 'string' ? sp.t : '';
-  if (!(await readHubLink(token, 'convite'))) notFound();
+  if (!(await readInvite(token))) notFound();
   return (
     <main className="hub-in">
       <div className="hub-in-box">

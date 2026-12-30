@@ -1,8 +1,7 @@
-import { entryContext, readOneTimeSecret, requireAdmin } from '@/lib/auth';
+import { readOneTimeSecret, requireAdmin } from '@/lib/auth';
 import { isRootAdmin, listAdmins } from '@/lib/domain/admins';
 import { countUnprotected } from '@/lib/domain/encryption';
 import { backupCodesLeft, deviceName, IDLE_MINUTES, isPasswordOnly, listEntries, listHubSessions, SESSION_HOURS, type EntryResult } from '@/lib/domain/hub';
-import { DEVICE_LINK_MINUTES, listDevices } from '@/lib/domain/hub-door';
 import { pushConfig } from '@/lib/domain/push';
 import { databaseTotals } from '@/lib/domain/admin-metrics';
 import { encryptionOn } from '@/lib/vault';
@@ -10,11 +9,10 @@ import { emailProviderStatus } from '@/lib/email';
 import { CopyButton, SubmitButton } from '@/components/client-ui';
 import { ConsumeSecret } from '@/components/consume-secret';
 import { HubConfirm } from '@/components/hub-confirm';
-import { HubLink } from '@/components/hub-link';
 import { HubPush } from '@/components/hub-ui';
 import { Empty, Flash, PageHead } from '@/components/ui';
 import { formatDateTime } from '@/lib/util';
-import { endSessionAction, newBackupCodesAction, newDeviceLinkAction, removeDeviceAction, resetAppAction } from '../../actions';
+import { endSessionAction, newBackupCodesAction, resetAppAction } from '../../actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,8 +28,8 @@ const RESULT: Record<EntryResult, [string, string]> = {
 export default async function HubSecurity({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const me = await requireAdmin();
   const sp = await searchParams;
-  const [link, devices, here, issued, left, sessions, entries, root, admins, base, unprotected] = await Promise.all([
-    readOneTimeSecret('hub_device'), listDevices(), entryContext(false), readOneTimeSecret('backup_codes'), backupCodesLeft(me.id), listHubSessions(), listEntries(), isRootAdmin(me.id), listAdmins(), databaseTotals(), countUnprotected(),
+  const [issued, left, sessions, entries, root, admins, base, unprotected] = await Promise.all([
+    readOneTimeSecret('backup_codes'), backupCodesLeft(me.id), listHubSessions(), listEntries(), isRootAdmin(me.id), listAdmins(), databaseTotals(), countUnprotected(),
   ]);
   const free = await Promise.all(admins.map(async (a) => ((await isPasswordOnly(a.id)) ? a.id : null)));
   const mine = free.includes(me.id);
@@ -53,16 +51,10 @@ export default async function HubSecurity({ searchParams }: { searchParams: Prom
         </section>
       ) : null}
 
-      {link ? (
-        <HubLink link={link} title="Abra este link no outro aparelho">
-          <p>Vale {DEVICE_LINK_MINUTES} minutos e serve uma vez. Depois de liberar, o aparelho ainda pede senha e código.</p>
-        </HubLink>
-      ) : null}
-
       <div className="hub-cols">
         <section>
           <h2>Proteção</h2>
-          <div className="list-item hub-row"><span><b>Código no celular</b><small>{mine ? 'Você entra só com e-mail e senha, em aparelho liberado.' : `Pedido em toda entrada sua. Restam ${left} códigos reserva.`}{!mine && noCode.length ? ` ${noCode.map((a) => a.name).join(', ')} entra só com e-mail e senha.` : ''}</small></span><span className={`badge ${mine ? 'badge-warn' : 'badge-success'}`}>{mine ? 'Desligado' : 'Ligado'}</span></div>
+          <div className="list-item hub-row"><span><b>Código no celular</b><small>{mine ? 'Você entra só com e-mail e senha.' : `Pedido em toda entrada sua. Restam ${left} códigos reserva.`}{!mine && noCode.length ? ` ${noCode.map((a) => a.name).join(', ')} entra só com e-mail e senha.` : ''}</small></span><span className={`badge ${mine ? 'badge-warn' : 'badge-success'}`}>{mine ? 'Desligado' : 'Ligado'}</span></div>
           <div className="list-item hub-row"><span><b>Tempo da sessão</b><small>Fecha com {IDLE_MINUTES} minutos sem uso ou {SESSION_HOURS} horas</small></span><span className="badge badge-success">Ligado</span></div>
           <div className="list-item hub-row"><span><b>Avisos de entrada, saque e suporte</b><small>{emailProviderStatus().configured ? 'As entradas também vão por e-mail.' : 'Só no aparelho, porque o envio de e-mail ainda não está configurado.'}</small></span><span>{push.configured ? <HubPush publicKey={push.publicKey} /> : <span className="badge badge-warn">Falta configurar</span>}</span></div>
           {mine ? null : <>
@@ -81,15 +73,6 @@ export default async function HubSecurity({ searchParams }: { searchParams: Prom
               {s.session_id === me.sessionId ? null : <form action={endSessionAction}><input type="hidden" name="id" value={s.session_id.slice(0, 12)} /><SubmitButton className="btn-sm btn-danger" pendingLabel="Encerrando…">Encerrar</SubmitButton></form>}
             </div>
           ))}
-          <h2 className="hub-gap">Aparelhos liberados</h2>
-          <p className="small muted">Só estes navegadores abrem o painel. Para qualquer outro, a página não existe.</p>
-          {devices.map((d) => (
-            <div className="list-item hub-row" key={d.id}>
-              <span><b>{deviceName(d.user_agent)}{d.id === here.device ? ' (este)' : ''}</b><small>{[d.email, d.place].filter(Boolean).join(', ')}<br />Última entrada em {formatDateTime(d.last_used_at)}</small></span>
-              {d.id === here.device ? null : <form action={removeDeviceAction}><input type="hidden" name="id" value={d.id.slice(0, 16)} /><SubmitButton className="btn-sm btn-danger" pendingLabel="Retirando…">Retirar</SubmitButton></form>}
-            </div>
-          ))}
-          <details className="hub-more"><summary>Liberar outro aparelho</summary><form action={newDeviceLinkAction} className="stack"><p>Gera um link para abrir o painel no seu celular ou em outro computador.</p><HubConfirm userId={me.id} /><SubmitButton className="btn-sm" pendingLabel="Gerando…">Gerar link</SubmitButton></form></details>
           <h2 className="hub-gap">Banco de dados</h2>
           <div className="list-item hub-row"><span><b>{base.engine}</b><small>{base.sellers} contas · {base.payments} cobranças · {base.entries} lançamentos</small></span><span className="badge badge-success">Funcionando</span></div>
           <div className="list-item hub-row"><span><b>Criptografia da Athenys</b><small>{!encryptionOn() ? 'Falta criar a chave na Vercel' : unprotected ? `${unprotected} dados antigos para converter, em Configurações` : 'CPF, documentos, chaves e endereços'}</small></span><span className={`badge ${encryptionOn() ? 'badge-success' : 'badge-warn'}`}>{encryptionOn() ? 'Ligada' : 'Desligada'}</span></div>

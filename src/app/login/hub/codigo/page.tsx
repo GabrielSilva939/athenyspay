@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import QRCode from 'qrcode';
-import { assertHubDoor, challengeToken } from '@/lib/auth';
+import { challengeToken } from '@/lib/auth';
 import { HUB, readChallenge, setupSecret } from '@/lib/domain/hub';
 import { totpUri } from '@/lib/totp';
 import { hubCodeAction } from '@/app/actions/auth';
@@ -12,7 +12,6 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Código', robots: { index: false, follow: false } };
 
 export default async function HubCodePage({ searchParams }: { searchParams: Promise<{ erro?: string }> }) {
-  await assertHubDoor();
   const sp = await searchParams;
   const c = await readChallenge(await challengeToken());
   if (!c) redirect(`${HUB}/entrar?erro=${encodeURIComponent(sp.erro ?? 'O tempo acabou. Entre com a senha de novo.')}`);

@@ -6,7 +6,6 @@ import { seal } from '../vault';
 import { AppError, addMinutes, appUrl, formatDateTime, hashPassword, newId, nowIso, randomToken, sha256, verifyPassword } from '../util';
 import { allowedAdminIds, isRootAdmin } from './admins';
 import { audit } from './audit';
-import { allowDevice } from './hub-door';
 import { notifyAdmins } from './push';
 
 /**
@@ -29,7 +28,7 @@ export interface EntryContext {
   device: string | null;
 }
 
-export type EntryResult = 'ok' | 'senha' | 'codigo' | 'sem_acesso' | 'sessao' | 'escondido';
+export type EntryResult = 'ok' | 'senha' | 'codigo' | 'sem_acesso' | 'sessao' | 'escondido' /* registros antigos */;
 
 export interface EntryRow {
   id: string;
@@ -80,11 +79,10 @@ export async function isPasswordOnly(userId: string): Promise<boolean> {
     'SELECT p.user_id FROM admin_password_only p LEFT JOIN admin_access a ON a.user_id = p.user_id WHERE p.user_id = ? AND COALESCE(a.is_root, 0) = 0', [userId]));
 }
 
-/** Registra a entrada, libera o navegador e avisa a equipe. */
+/** Registra a entrada e avisa a equipe. */
 export async function recordArrival(email: string, userId: string, ctx: EntryContext): Promise<void> {
   const known = ctx.device && (await db().first(`SELECT id FROM admin_entries WHERE user_id = ? AND device = ? AND result = 'ok' LIMIT 1`, [userId, ctx.device]));
   await recordEntry(email, userId, 'ok', ctx, !known);
-  if (ctx.device) await allowDevice(ctx.device, ctx, userId);
   await alertAdmins(known ? 'Entrada no painel' : 'Entrada no painel por um aparelho novo', `${email} entrou. ${where(ctx)}`, 'entrada');
 }
 

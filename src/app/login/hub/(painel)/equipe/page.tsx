@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 import { requireAdmin, readOneTimeSecret } from '@/lib/auth';
 import { allowedAdminIds, isRootAdmin, listAdmins, MAX_ADMINS } from '@/lib/domain/admins';
-import { INVITE_HOURS } from '@/lib/domain/hub-door';
+import { INVITE_HOURS } from '@/lib/domain/hub-invite';
 import { SubmitButton } from '@/components/client-ui';
 import { HubLink } from '@/components/hub-link';
 import { Empty, Flash, PageHead } from '@/components/ui';

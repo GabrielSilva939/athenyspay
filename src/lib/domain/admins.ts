@@ -54,17 +54,9 @@ async function assertFreeSeat(): Promise<void> {
   }
 }
 
-/** Derruba na hora: sessões abertas e navegadores liberados da pessoa. */
+/** Derruba na hora: as sessões abertas da pessoa. */
 export async function dropAccess(userId: string): Promise<void> {
   for (const table of ['sessions', 'admin_sessions', 'admin_challenges']) await db().run(`DELETE FROM ${table} WHERE user_id = ?`, [userId]);
-  // Um navegador que outra pessoa com acesso também já usou passa para ela, para ninguém ser trancado fora por tabela.
-  const allowed = (await allowedAdminIds()).filter((id) => id !== userId);
-  for (const id of allowed) {
-    await db().run(
-      `UPDATE admin_devices SET user_id = ? WHERE user_id = ? AND revoked_at IS NULL
-          AND id IN (SELECT device FROM admin_entries WHERE user_id = ? AND result = 'ok' AND device IS NOT NULL)`, [id, userId, id]);
-  }
-  await db().run('UPDATE admin_devices SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [nowIso(), userId]);
 }
 
 async function targetAdmin(targetId: string) {

@@ -1,7 +1,6 @@
 import { cookies } from 'next/headers';
-import { ONE_TIME_COOKIE } from '@/lib/auth';
+import { HUB_DEVICE_COOKIE, ONE_TIME_COOKIE } from '@/lib/auth';
 import { HUB } from '@/lib/domain/hub';
-import { HUB_DEVICE_COOKIE } from '@/lib/surface';
 
 export const dynamic = 'force-dynamic';
 
