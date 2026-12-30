@@ -79,7 +79,7 @@ export function AcquirerPicker({ routes, current, paused, fee, canEdit, choose }
 
   return (
     <>
-      <div className="aq" style={{ '--n': routes.length } as CSSProperties}>
+      <div className={`aq${routes.length === 4 ? ' four' : ''}`} style={{ '--n': routes.length } as CSSProperties}>
         {routes.map((r) => {
           const on = r.id === active;
           const { own, few, rate, seconds } = r.stats;
