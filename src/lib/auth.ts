@@ -1,7 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { db } from './db';
 import { AppError, newId, nowIso, randomToken, sha256 } from './util';
 import { audit } from './domain/audit';
@@ -12,6 +12,7 @@ import { canOperate } from './domain/users';
 import { cleanScopes, type ApiScope } from './api-scopes';
 import { runAfterResponse } from './background';
 import { dropHubSession, readHubSession, registerHubSession, CHALLENGE_MINUTES, HUB, SESSION_HOURS, type EntryContext, type HubUser } from './domain/hub';
+import { isBlocked } from './domain/hub-visits';
 
 export const SESSION_COOKIE = 'cp_session';
 const SESSION_DAYS = 7;
@@ -81,10 +82,10 @@ export const getAdminSession = cache(async (): Promise<HubUser | null> => {
 const strict = (maxAge: number) => ({ httpOnly: true, sameSite: 'strict' as const, secure: process.env.NODE_ENV === 'production', path: '/', maxAge });
 
 /** Quem está pedindo para entrar: endereço, navegador e cidade aproximada (a Vercel informa a cidade). */
-export async function entryContext(): Promise<EntryContext> {
+export async function entryContext(mark = true): Promise<EntryContext> {
   const [jar, head] = await Promise.all([cookies(), headers()]);
   let device = jar.get(HUB_DEVICE_COOKIE)?.value;
-  if (!device) {
+  if (!device && mark) {
     device = randomToken();
     jar.set(HUB_DEVICE_COOKIE, device, strict(400 * 86_400));
   }
@@ -96,6 +97,11 @@ export async function entryContext(): Promise<EntryContext> {
     place: [city, head.get('x-vercel-ip-country-region'), head.get('x-vercel-ip-country')].filter(Boolean).join(', ') || null,
     device: device ? sha256(device) : null,
   };
+}
+
+/** Visita bloqueada no painel: a entrada responde como um endereço que não existe. */
+export async function assertNotBlocked(): Promise<void> {
+  if (await isBlocked(await entryContext(false))) notFound();
 }
 
 export async function setChallenge(token: string | null): Promise<void> {
@@ -185,7 +191,10 @@ export async function requirePermission(permission: Permission): Promise<{ user:
 
 export const requireAdmin = cache(async (): Promise<HubUser> => {
   const user = await getAdminSession();
-  if (!user) redirect(`${HUB}/entrar`);
+  if (!user) {
+    await assertNotBlocked();
+    redirect(`${HUB}/entrar`);
+  }
   return user;
 });
 

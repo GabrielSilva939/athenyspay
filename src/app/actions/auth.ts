@@ -1,7 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { challengeToken, createHubSession, createSession, destroyHubSession, destroySession, entryContext, setChallenge, setOneTimeSecret } from '@/lib/auth';
+import { assertNotBlocked, challengeToken, createHubSession, createSession, destroyHubSession, destroySession, entryContext, setChallenge, setOneTimeSecret } from '@/lib/auth';
 import { finishHubLogin, HUB, startHubLogin } from '@/lib/domain/hub';
 import { acceptInvite } from '@/lib/domain/hub-invite';
 import { loginUser, registerMerchant } from '@/lib/domain/users';
@@ -22,6 +22,7 @@ export async function loginAction(formData: FormData) {
 
 /** Painel da Athenys, etapa 1: e-mail e senha. */
 export async function loginAdminAction(formData: FormData) {
+  await assertNotBlocked();
   let next: string;
   try {
     const ctx = await entryContext();
@@ -37,6 +38,7 @@ export async function loginAdminAction(formData: FormData) {
 
 /** Convite: a pessoa cria a própria conta e já entra. */
 export async function acceptInviteAction(formData: FormData) {
+  await assertNotBlocked();
   const token = str(formData, 't');
   try {
     const ctx = await entryContext();
@@ -50,6 +52,7 @@ export async function acceptInviteAction(formData: FormData) {
 
 /** Etapa 2: código do celular. Na primeira vez, liga o aplicativo e mostra os códigos reserva. */
 export async function hubCodeAction(formData: FormData) {
+  await assertNotBlocked();
   let firstTime = false;
   try {
     const ctx = await entryContext();

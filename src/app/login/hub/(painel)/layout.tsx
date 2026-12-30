@@ -2,11 +2,13 @@ import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth';
 import { submitAllComplete } from '@/lib/domain/profile';
 import { getQueues, latestNotices } from '@/lib/domain/admin-metrics';
+import { listVisits } from '@/lib/domain/hub-visits';
 import { HUB } from '@/lib/domain/hub';
 import { logoutAdminAction } from '@/app/actions/auth';
 import { AppShell } from '@/components/app-shell';
 import { ThemeToggle } from '@/components/client-ui';
 import { HubToasts, LiveRefresh } from '@/components/hub-ui';
+import { HubWatch } from '@/components/hub-visits';
 import { SideNav, type NavGroup } from '@/components/side-nav';
 
 export const dynamic = 'force-dynamic';
@@ -40,7 +42,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const user = await requireAdmin();
   // Cadastros completos que ainda estavam incompletos vão para "Cadastros para aprovar".
   await submitAllComplete().catch(() => 0);
-  const [queues, notices] = await Promise.all([getQueues(), latestNotices()]);
+  const [queues, notices, visits] = await Promise.all([getQueues(), latestNotices(), listVisits(10)]);
   return (
     <AppShell
       sidebar={
@@ -65,7 +67,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     >
       <header className="topbar">
         <span className="muted small">Painel da Athenys</span>
-        <span className="row"><LiveRefresh /><ThemeToggle /></span>
+        <span className="row"><HubWatch initial={visits} /><LiveRefresh /><ThemeToggle /></span>
       </header>
       <main className="content">{children}</main>
       <HubToasts notices={notices} />

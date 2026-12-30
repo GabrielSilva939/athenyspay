@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { ADMIN_PASSWORD_MIN, readInvite } from '@/lib/domain/hub-invite';
+import { assertNotBlocked } from '@/lib/auth';
 import { acceptInviteAction } from '@/app/actions/auth';
 import { SubmitButton } from '@/components/client-ui';
 import { Flash } from '@/components/ui';
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Criar acesso', robots: { index: false, follow: false }, referrer: 'no-referrer' as const };
 
 export default async function InvitePage({ searchParams }: { searchParams: Promise<{ t?: string; erro?: string }> }) {
+  await assertNotBlocked();
   const sp = await searchParams;
   const token = typeof sp.t === 'string' ? sp.t : '';
   if (!(await readInvite(token))) notFound();

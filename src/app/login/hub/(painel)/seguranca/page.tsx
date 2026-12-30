@@ -2,6 +2,7 @@ import { readOneTimeSecret, requireAdmin } from '@/lib/auth';
 import { isRootAdmin, listAdmins } from '@/lib/domain/admins';
 import { countUnprotected } from '@/lib/domain/encryption';
 import { backupCodesLeft, deviceName, IDLE_MINUTES, isPasswordOnly, listEntries, listHubSessions, SESSION_HOURS, type EntryResult } from '@/lib/domain/hub';
+import { listVisits } from '@/lib/domain/hub-visits';
 import { pushConfig } from '@/lib/domain/push';
 import { databaseTotals } from '@/lib/domain/admin-metrics';
 import { encryptionOn } from '@/lib/vault';
@@ -10,9 +11,10 @@ import { CopyButton, SubmitButton } from '@/components/client-ui';
 import { ConsumeSecret } from '@/components/consume-secret';
 import { HubConfirm } from '@/components/hub-confirm';
 import { HubPush } from '@/components/hub-ui';
+import { HubVisits } from '@/components/hub-visits';
 import { Empty, Flash, PageHead } from '@/components/ui';
 import { formatDateTime } from '@/lib/util';
-import { endSessionAction, newBackupCodesAction, resetAppAction } from '../../actions';
+import { endSessionAction, blockVisitAction, newBackupCodesAction, resetAppAction, unblockVisitAction } from '../../actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,8 +30,8 @@ const RESULT: Record<EntryResult, [string, string]> = {
 export default async function HubSecurity({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const me = await requireAdmin();
   const sp = await searchParams;
-  const [issued, left, sessions, entries, root, admins, base, unprotected] = await Promise.all([
-    readOneTimeSecret('backup_codes'), backupCodesLeft(me.id), listHubSessions(), listEntries(), isRootAdmin(me.id), listAdmins(), databaseTotals(), countUnprotected(),
+  const [visits, issued, left, sessions, entries, root, admins, base, unprotected] = await Promise.all([
+    listVisits(), readOneTimeSecret('backup_codes'), backupCodesLeft(me.id), listHubSessions(), listEntries(), isRootAdmin(me.id), listAdmins(), databaseTotals(), countUnprotected(),
   ]);
   const free = await Promise.all(admins.map(async (a) => ((await isPasswordOnly(a.id)) ? a.id : null)));
   const mine = free.includes(me.id);
@@ -50,6 +52,8 @@ export default async function HubSecurity({ searchParams }: { searchParams: Prom
           <CopyButton text={codes.join('\n')} label="Copiar todos" />
         </section>
       ) : null}
+
+      <HubVisits initial={visits} block={blockVisitAction} unblock={unblockVisitAction} />
 
       <div className="hub-cols">
         <section>

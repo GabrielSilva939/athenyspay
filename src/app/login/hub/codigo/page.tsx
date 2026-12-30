@@ -1,17 +1,20 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import QRCode from 'qrcode';
-import { challengeToken } from '@/lib/auth';
+import { assertNotBlocked, challengeToken } from '@/lib/auth';
 import { HUB, readChallenge, setupSecret } from '@/lib/domain/hub';
 import { totpUri } from '@/lib/totp';
 import { hubCodeAction } from '@/app/actions/auth';
 import { CopyButton, SubmitButton } from '@/components/client-ui';
+import { HubPresence } from '@/components/hub-presence';
+import { BEAT_SECONDS } from '@/lib/domain/hub-visits';
 import { Flash } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Código', robots: { index: false, follow: false } };
 
 export default async function HubCodePage({ searchParams }: { searchParams: Promise<{ erro?: string }> }) {
+  await assertNotBlocked();
   const sp = await searchParams;
   const c = await readChallenge(await challengeToken());
   if (!c) redirect(`${HUB}/entrar?erro=${encodeURIComponent(sp.erro ?? 'O tempo acabou. Entre com a senha de novo.')}`);
@@ -19,6 +22,7 @@ export default async function HubCodePage({ searchParams }: { searchParams: Prom
   const qr = secret ? await QRCode.toString(totpUri(secret, c.email), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' }) : null;
   return (
     <main className="hub-in">
+      <HubPresence seconds={BEAT_SECONDS} />
       <div className="hub-in-box">
         <div className="logo"><i className="mark" /> ATHENYS <span>PAY</span></div>
         <h1>{secret ? 'Ligue seu celular' : 'Código do celular'}</h1>
