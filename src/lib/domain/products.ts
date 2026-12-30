@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { seal } from '../vault';
 import { AppError, assertAmountCents, newId, nowIso, parseBRL } from '../util';
 import { UF_LIST } from '../uf';
 import { audit } from './audit';
@@ -259,7 +260,7 @@ export async function saveShipping(paymentId: string, product: ProductRow, input
   await db().run(
     `INSERT INTO order_shipping (payment_id, merchant_id, product_id, phone, zip, street, number, complement, district, city, state, status, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
-    [paymentId, product.merchant_id, product.id, input.phone, input.zip, input.street, input.number, input.complement,
+    [paymentId, product.merchant_id, product.id, seal(input.phone, 'phone'), input.zip, seal(input.street, 'street'), seal(input.number, 'number'), seal(input.complement, 'complement'),
       input.district, input.city, input.state, nowIso()],
   );
 }

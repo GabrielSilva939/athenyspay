@@ -1,5 +1,6 @@
 import { getPixProvider } from '../providers';
 import { db } from '../db';
+import { seal } from '../vault';
 import { AppError, assertAmountCents, newId, nowIso } from '../util';
 import { audit } from './audit';
 import { emitEvent } from './webhooks';
@@ -90,7 +91,7 @@ export async function requestWithdrawal(merchant: MerchantRow, amountCents: numb
   await db().run(
     `INSERT INTO withdrawals (id, merchant_id, amount_cents, pix_key, status, created_at, updated_at)
      VALUES (?, ?, ?, ?, 'requested', ?, ?)`,
-    [id, merchant.id, amountCents, key, now, now],
+    [id, merchant.id, amountCents, seal(key, 'pix_key'), now, now],
   );
   // O valor e a taxa ficam retidos até a análise. Rejeição devolve os dois.
   await addLedgerEntry(merchant.id, 'withdrawal_hold', id, -amountCents, 'Saque solicitado');

@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import { db } from '../db';
+import { seal } from '../vault';
 import { onProductPaymentPaid } from './products';
 import { buildPixCode } from '../pix';
 import { getPixProvider, pixProviderNamed } from '../providers';
@@ -166,8 +167,8 @@ export async function createPayment(
         input.description?.trim() || null,
         customerName,
         email,
-        customerDocument,
-        input.metadata ? JSON.stringify(input.metadata) : null,
+        seal(customerDocument, 'customer_document'),
+        seal(input.metadata ? JSON.stringify(input.metadata) : null, 'metadata'),
         txid,
         pixCode,
         input.idempotencyKey ?? null,

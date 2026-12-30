@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { unsealRow } from './vault';
 
 /**
  * Camada de banco única para o ChacalPay.
@@ -91,6 +92,15 @@ function createD1(accountId: string, databaseId: string, token: string): Db {
   };
 }
 
+/** Abre, em toda leitura, as colunas cifradas pela Athenys (src/lib/vault.ts). */
+function withVault(raw: Db): Db {
+  return {
+    ...raw,
+    all: async <T>(sql: string, params?: Params) => (await raw.all<T>(sql, params)).map(unsealRow),
+    first: async <T>(sql: string, params?: Params) => unsealRow(await raw.first<T>(sql, params)),
+  };
+}
+
 let instance: Db | null = null;
 
 export function db(): Db {
@@ -100,13 +110,13 @@ export function db(): Db {
   const token = process.env.CLOUDFLARE_API_TOKEN;
 
   if (accountId && databaseId && token) {
-    instance = createD1(accountId, databaseId, token);
+    instance = withVault(createD1(accountId, databaseId, token));
   } else if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_PATH) {
     throw new Error(
       'Banco não configurado: defina CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_D1_DATABASE_ID e CLOUDFLARE_API_TOKEN.',
     );
   } else {
-    instance = createSqlite(process.env.DATABASE_PATH || path.join(process.cwd(), 'data', 'chacalpay.db'));
+    instance = withVault(createSqlite(process.env.DATABASE_PATH || path.join(process.cwd(), 'data', 'chacalpay.db')));
   }
   return instance;
 }

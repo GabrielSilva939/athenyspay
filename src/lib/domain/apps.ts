@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { seal } from '../vault';
 import { AppError, newId, nowIso } from '../util';
 import { APPS, appById, appEvents, type AppDef } from '../apps-catalog';
 import { audit } from './audit';
@@ -117,7 +118,7 @@ export async function createApp(merchantId: string, input: AppInput, actorId: st
   const mode = app.url ? 'individual' : 'grouped';
   await db().run(
     'INSERT INTO webhook_endpoints (id, merchant_id, url, events, secret, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)',
-    [id, merchantId, url, JSON.stringify(events), secret, now],
+    [id, merchantId, url, JSON.stringify(events), seal(secret, 'secret'), now],
   );
   await db().run('INSERT INTO webhook_settings (endpoint_id, name, product_ids, mode, created_at) VALUES (?, ?, ?, ?, ?)', [
     id,
@@ -130,7 +131,7 @@ export async function createApp(merchantId: string, input: AppInput, actorId: st
     id,
     merchantId,
     app.id,
-    JSON.stringify(creds),
+    seal(JSON.stringify(creds), 'credentials'),
     now,
   ]);
   await audit({ merchantId, actorType: 'merchant', actorId, action: 'app.created', target: id, details: { app: app.id, events } });

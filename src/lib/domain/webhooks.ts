@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { seal } from '../vault';
 import { AppError, addMinutes, newId, nowIso, randomToken, signPayload } from '../util';
 import { runAfterResponse } from '../background';
 import { audit } from './audit';
@@ -71,7 +72,7 @@ export async function createEndpoint(merchantId: string, rawUrl: string, events:
   const secret = `whsec_${randomToken(24)}`;
   await db().run(
     'INSERT INTO webhook_endpoints (id, merchant_id, url, events, secret, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)',
-    [id, merchantId, url, JSON.stringify(chosen), secret, nowIso()],
+    [id, merchantId, url, JSON.stringify(chosen), seal(secret, 'secret'), nowIso()],
   );
   await audit({ merchantId, actorType: 'merchant', actorId, action: 'webhook.created', target: id, details: { url } });
   return { id, secret, url, events: chosen };
@@ -139,7 +140,7 @@ async function insertDelivery(endpointId: string, merchantId: string, paymentId:
   await db().run(
     `INSERT INTO webhook_deliveries (id, endpoint_id, merchant_id, payment_id, event, payload, status, attempts, next_attempt_at, created_at)
      VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`,
-    [id, endpointId, merchantId, paymentId, event, payload, addMinutes(LEASE_MINUTES), now],
+    [id, endpointId, merchantId, paymentId, event, seal(payload, 'payload'), addMinutes(LEASE_MINUTES), now],
   );
   return id;
 }
@@ -160,7 +161,7 @@ async function postbackEndpoint(merchantId: string): Promise<string> {
   const id = postbackId(merchantId);
   await db().run(
     `INSERT OR IGNORE INTO webhook_endpoints (id, merchant_id, url, events, secret, active, created_at) VALUES (?, ?, 'postback_url da cobrança', '[]', ?, 1, ?)`,
-    [id, merchantId, `whsec_${randomToken(24)}`, nowIso()],
+    [id, merchantId, seal(`whsec_${randomToken(24)}`, 'secret'), nowIso()],
   );
   return id;
 }
@@ -227,7 +228,7 @@ export async function createOrderWebhook(merchantId: string, input: WebhookInput
   const now = nowIso();
   await db().run(
     'INSERT INTO webhook_endpoints (id, merchant_id, url, events, secret, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)',
-    [id, merchantId, url, JSON.stringify(events), secret, now],
+    [id, merchantId, url, JSON.stringify(events), seal(secret, 'secret'), now],
   );
   await db().run('INSERT INTO webhook_settings (endpoint_id, name, product_ids, mode, created_at) VALUES (?, ?, ?, ?, ?)', [
     id,

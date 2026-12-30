@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { seal } from '../vault';
 import { AppError, newId, nowIso, parseBRL, sha256 } from '../util';
 import { audit } from './audit';
 
@@ -315,7 +316,7 @@ export async function saveCapiConfig(
     `INSERT INTO meta_capi (merchant_id, pixel_id, access_token, test_event_code, active, updated_at) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(merchant_id) DO UPDATE SET pixel_id = excluded.pixel_id, access_token = excluded.access_token,
        test_event_code = excluded.test_event_code, active = excluded.active, updated_at = excluded.updated_at`,
-    [merchantId, pixelId, token, test || null, input.active ? 1 : 0, nowIso()],
+    [merchantId, pixelId, seal(token, 'access_token'), test || null, input.active ? 1 : 0, nowIso()],
   );
   await audit({ merchantId, actorType: 'merchant', actorId, action: 'tracking.capi_saved', target: pixelId });
 }

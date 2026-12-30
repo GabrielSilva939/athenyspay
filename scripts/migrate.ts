@@ -1,7 +1,9 @@
 import { db, migrate } from '../src/lib/db';
+import { checkEncryptionKey } from '../src/lib/domain/encryption';
 
 async function main() {
   await migrate();
+  await checkEncryptionKey();
   console.log(`[migrate] Schema aplicado com sucesso (driver: ${db().driver}).`);
 }
 
