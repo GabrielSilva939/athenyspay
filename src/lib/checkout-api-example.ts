@@ -122,6 +122,7 @@ export async function gerarPixAthenys(pedido) {
         name: pedido.cliente.nome,
         email: pedido.cliente.email,
         document: pedido.cliente.cpf,
+        phone: pedido.cliente.celular,
       },
     }),
   });
@@ -148,6 +149,7 @@ function gerarPixAthenys(array $pedido): array {
       'name' => $pedido['cliente']['nome'],
       'email' => $pedido['cliente']['email'],
       'document' => $pedido['cliente']['cpf'],
+      'phone' => $pedido['cliente']['celular'],
     ],
   ];
   curl_setopt_array($curl, [

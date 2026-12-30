@@ -86,7 +86,7 @@ export default async function ApiCheckoutPage({ params }: { params: Promise<{ id
     guaranteeDays: 0,
     testimonials: [],
     salesCount: null,
-    requirePhone: false,
+    requirePhone: session.needsPhone,
     requireDocument: order.ask.document,
     pixMinutes: settings.paymentTtlMinutes,
     couponField: false,

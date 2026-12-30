@@ -60,8 +60,8 @@ test('quem não escolhe usa a padrão, e a escolha de uma conta não muda a da o
   await d.routes.choosePixRoute(a.id, '2', 'u');
   assert.equal((await pay(a)).pix_code, 'PIX-eleva');
   assert.equal((await pay(b)).pix_code, 'PIX-efi');
-  assert.equal(await d.routes.pixNeedsPayer(a.id), true);
-  assert.equal(await d.routes.pixNeedsPayer(b.id), false);
+  assert.equal((await d.routes.pixNeeds(a.id)).payer, true);
+  assert.equal((await d.routes.pixNeeds(b.id)).payer, false);
   const { routes, current } = await d.routes.listPixRoutes(a.id);
   assert.deepEqual(routes.map((r: any) => r.label), ['Adquirente 1', 'Adquirente 2']);
   assert.equal(current, '2');
@@ -143,7 +143,7 @@ test('desligar a padrão leva todos para a outra, e a última ligada não pode s
   await d.routes.choosePixRoute(b.id, '1', 'u');
   await d.routes.setPixRouteOn('1', false, 'adm');
   assert.equal((await pay(b)).pix_code, 'PIX-eleva');
-  assert.equal(await d.routes.pixNeedsPayer(b.id), true, 'o checkout passa a pedir CPF e e-mail');
+  assert.equal((await d.routes.pixNeeds(b.id)).payer, true, 'o checkout passa a pedir CPF e e-mail');
   assert.deepEqual(await d.routes.pausedAcquirer(b.id), { label: 'Adquirente 1', using: 'Adquirente 2' });
   await assert.rejects(pay(b, { keepSale: true, actor: { type: 'api' }, customerDocument: null }), /CPF ou CNPJ/, 'a desligada não recebe nem a venda da API');
   await assert.rejects(d.routes.setPixRouteOn('2', false, 'adm'), /única adquirente ligada/);

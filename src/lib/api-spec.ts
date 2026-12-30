@@ -190,7 +190,7 @@ export const API_ENDPOINTS: SpecEndpoint[] = [
       { name: 'Idempotency-Key', in: 'header', type: 'string', required: false, description: 'Até 255 caracteres. Repetições com a mesma chave devolvem a mesma cobrança.' },
       { name: 'amount', in: 'body', type: 'integer', required: true, description: 'Valor em centavos, entre 100 e 100000000. Ex.: 1050 = R$ 10,50.' },
       { name: 'description', in: 'body', type: 'string', required: false, description: 'Descrição exibida ao pagador.' },
-      { name: 'customer', in: 'body', type: 'object', required: true, description: 'Objeto com name (obrigatório), email e document (opcionais).' },
+      { name: 'customer', in: 'body', type: 'object', required: true, description: 'Objeto com name (obrigatório), email, document e phone. Envie os quatro: há adquirente que só gera o Pix com todos.' },
       { name: 'coupon_code', in: 'body', type: 'string', required: false, description: 'Código de cupom ativo da sua conta.' },
       { name: 'metadata', in: 'body', type: 'object', required: false, description: 'Pares chave/valor livres, devolvidos em todas as respostas.' },
       { name: 'postback_url', in: 'body', type: 'string', required: false, description: 'URL HTTPS que recebe payment.created, payment.paid, payment.expired e payment.refunded só desta cobrança. Para checkouts e plataformas: o lojista cola apenas a chave secreta. Ao receber o aviso, confirme o status em GET /api/v1/payments/{id}.' },

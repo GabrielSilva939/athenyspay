@@ -29,3 +29,9 @@ export function isValidDocument(raw: string | null | undefined): boolean {
   const d = (raw ?? '').replace(/\D/g, '');
   return isValidCpf(d) || isValidCnpj(d);
 }
+
+/** Telefone brasileiro com DDD, só dígitos e sem o 55. `null` quando falta número. */
+export function phoneWithArea(raw: unknown): string | null {
+  const d = String(raw ?? '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+  return /^[1-9]\d{9,10}$/.test(d) ? d : null;
+}

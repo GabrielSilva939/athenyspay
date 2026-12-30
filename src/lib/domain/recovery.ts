@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { phoneWithArea } from '../document';
 import { AppError, nowIso } from '../util';
 import { audit } from './audit';
 import { createPayment, getPaymentForMerchant } from './payments';
@@ -56,13 +57,14 @@ export async function recoverExpiredPayment(merchant: MerchantRow, originalId: s
   const already = await db().first<{ new_payment_id: string }>('SELECT new_payment_id FROM payment_recoveries WHERE original_payment_id = ?', [originalId]);
   if (already) throw new AppError('Esta cobrança já foi recuperada.', 409, 'already_recovered');
 
+  const phone = phoneWithArea(original.metadata && JSON.parse(original.metadata).phone);
   const { payment } = await createPayment(merchant, {
     amountCents: original.amount_cents,
     description: original.description,
     customerName: original.customer_name,
     customerEmail: original.customer_email,
     customerDocument: original.customer_document,
-    metadata: { recovered_from: original.id },
+    metadata: { recovered_from: original.id, ...(phone ? { phone } : {}) },
     paymentLinkId: original.payment_link_id,
     keepSale: true,
     actor: { type: 'merchant', id: actorId },

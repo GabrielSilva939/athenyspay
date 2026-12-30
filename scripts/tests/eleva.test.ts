@@ -208,12 +208,12 @@ test('checkout da API pede o e-mail e o CPF que a loja não enviou', async () =>
 test('ao trocar de parceiro, o Pix aberto no anterior ainda é conferido nele', async () => {
   d.partners.setPixProviderForTests(undefined);
   assert.equal(d.partners.getPixProvider(), null, 'sem PIX_PROVIDER, a Eleva continua desligada mesmo com as chaves');
-  assert.equal(await d.routes.pixNeedsPayer(merchant.id), false);
+  assert.equal((await d.routes.pixNeeds(merchant.id)).payer, false);
   assert.equal(d.partners.pixProviderNamed('eleva').name, 'eleva');
   assert.equal(d.partners.pixProviderNamed('desconhecido'), null);
   process.env.PIX_PROVIDER = 'eleva';
   assert.equal(d.partners.getPixProvider().name, 'eleva');
-  assert.equal(await d.routes.pixNeedsPayer(merchant.id), true);
+  assert.equal((await d.routes.pixNeeds(merchant.id)).payer, true);
   delete process.env.PIX_PROVIDER;
   d.partners.setPixProviderForTests(eleva);
 });
