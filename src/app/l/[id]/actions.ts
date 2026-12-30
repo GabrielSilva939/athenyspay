@@ -5,7 +5,7 @@ import QRCode from 'qrcode';
 import { headers } from 'next/headers';
 import { savePaymentTracking, trackingFromForm } from '@/lib/domain/tracking';
 import { db } from '@/lib/db';
-import { pixNeedsPayer } from '@/lib/providers';
+import { pixNeedsPayer } from '@/lib/domain/pix-route';
 import { getActivePaymentLink } from '@/lib/domain/links';
 import { createPayment, getPaymentChecked } from '@/lib/domain/payments';
 import { consumeCoupon, getOrderBump, previewCoupon, type OrderBumpRow } from '@/lib/domain/growth';
@@ -56,11 +56,12 @@ async function createOrder(linkId: string, formData: FormData): Promise<PaymentR
   let couponId: string | null = null;
   const link = await getActivePaymentLink(linkId);
   if (!link) throw new AppError('Este link de pagamento não está disponível.');
-  const [merchant, product, extras, bumps] = await Promise.all([
+  const [merchant, product, extras, bumps, needsPayer] = await Promise.all([
     getMerchantById(link.merchant_id),
     getProductByLink(link.id),
     getCheckoutExtras(link.id),
     loadBumps(link.id, formData.getAll('bump').map(String)),
+    pixNeedsPayer(link.merchant_id),
   ]);
   if (!merchant) throw new AppError('Loja não encontrada.');
   if (product && !product.active) throw new AppError('Este produto não está à venda no momento.');
@@ -77,7 +78,7 @@ async function createOrder(linkId: string, formData: FormData): Promise<PaymentR
   if ((extras.require_phone || needsAddress) && phone.length < 10) throw new AppError('Informe um celular com DDD.');
   const company = str(formData, 'company').slice(0, 120);
   if (company && document.length !== 14) throw new AppError('Informe o CNPJ da empresa.');
-  if ((extras.require_document || pixNeedsPayer()) && document.length !== 11 && document.length !== 14) throw new AppError('Informe um CPF ou CNPJ válido.');
+  if ((extras.require_document || needsPayer) && document.length !== 11 && document.length !== 14) throw new AppError('Informe um CPF ou CNPJ válido.');
 
   const shipping =
     needsAddress

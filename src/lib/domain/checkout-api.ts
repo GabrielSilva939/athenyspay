@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { pixNeedsPayer } from '../providers';
+import { pixNeedsPayer } from './pix-route';
 import { finalBuyer, itemsCents, methodLabel, orderDescription, readCheckout, type CheckoutOrder } from '../checkout-api';
 import { ASK_ALL, readBuyer, type Buyer } from '../handoff';
 import type { OrderRoute, ShippingMethod } from '../physical';
@@ -63,13 +63,13 @@ export async function getCheckout(id: string, merchantId?: string, storeId?: str
 }
 
 /** Se o parceiro de Pix exige e-mail e CPF ou CNPJ, o checkout pede o que a loja não enviou. */
-function askWhatPixNeeds(order: CheckoutOrder): CheckoutOrder {
-  if (!pixNeedsPayer()) return order;
+async function askWhatPixNeeds(merchantId: string, order: CheckoutOrder): Promise<CheckoutOrder> {
+  if (!(await pixNeedsPayer(merchantId))) return order;
   return { ...order, ask: { ...order.ask, customer: order.ask.customer || !order.buyer?.email, document: order.ask.document || !order.buyer?.document } };
 }
 
 async function openSession(merchantId: string, order: CheckoutOrder): Promise<CheckoutSession> {
-  const row: SessionRow = { id: newId('chk'), merchant_id: merchantId, data: JSON.stringify(askWhatPixNeeds(order)), expires_at: addMinutes(OPEN_MINUTES), created_at: nowIso() };
+  const row: SessionRow = { id: newId('chk'), merchant_id: merchantId, data: JSON.stringify(await askWhatPixNeeds(merchantId, order)), expires_at: addMinutes(OPEN_MINUTES), created_at: nowIso() };
   await db().run('INSERT INTO checkout_sessions (id, merchant_id, data, expires_at, created_at) VALUES (?, ?, ?, ?, ?)', [row.id, row.merchant_id, row.data, row.expires_at, row.created_at]);
   await runAfterResponse(() =>
     db().run('DELETE FROM checkout_sessions WHERE merchant_id = ? AND expires_at < ? AND id NOT IN (SELECT checkout_id FROM checkout_payments)', [merchantId, addMinutes(-KEEP_DAYS * 1440)]),

@@ -921,3 +921,10 @@ CREATE TABLE IF NOT EXISTS checkout_store_payments (
   store_id TEXT NOT NULL REFERENCES checkout_stores(id)
 );
 CREATE INDEX IF NOT EXISTS idx_checkout_store_payments_store ON checkout_store_payments(store_id);
+
+-- Rota do Pix escolhida por cada conta. Sem linha aqui, vale o parceiro padrão da plataforma.
+CREATE TABLE IF NOT EXISTS merchant_pix_routes (
+  merchant_id TEXT PRIMARY KEY REFERENCES merchants(id),
+  provider TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);

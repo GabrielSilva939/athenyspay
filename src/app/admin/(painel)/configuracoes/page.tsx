@@ -1,7 +1,8 @@
 import { requireAdmin } from '@/lib/auth';
 import { getSettings, simulationEnabled } from '@/lib/domain/settings';
+import { platformPixRoutes } from '@/lib/domain/pix-route';
 import { emailProviderStatus } from '@/lib/email';
-import { saveSettingsAction } from '../../actions';
+import { saveSettingsAction, setPixRouteAction } from '../../actions';
 import { Flash, PageHead } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -9,7 +10,7 @@ export const dynamic = 'force-dynamic';
 export default async function AdminSettings({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
   await requireAdmin();
   const sp = await searchParams;
-  const s = await getSettings();
+  const [s, routes] = await Promise.all([getSettings(), platformPixRoutes()]);
   const feeBps = s.defaultFeeBps;
   const email = emailProviderStatus();
 
@@ -66,10 +67,32 @@ export default async function AdminSettings({ searchParams }: { searchParams: Pr
               Com domínio próprio, use <code>RESEND_API_KEY</code> e <code>EMAIL_FROM</code>.
             </p>
           )}
-          <p className="small" style={{ marginTop: 14 }}>
-            Integrações com adquirentes e BaaS serão configuradas nesta área depois da fase de estrutura.
-          </p>
         </div>
+      </div>
+
+      <div className="card section" style={{ maxWidth: 560 }}>
+        <h2>Rotas do Pix</h2>
+        <p className="small">Cada vendedor escolhe a rota no painel dele. Quem não escolhe usa a padrão, e é para ela que todos voltam se você desligar uma rota.</p>
+        {routes.length ? (
+          <table>
+            <tbody>
+              {routes.map((r) => (
+                <tr key={r.id}>
+                  <th>{r.label}<br /><span className="small muted">{r.isDefault ? 'Padrão' : `${r.merchants} ${r.merchants === 1 ? 'conta escolheu' : 'contas escolheram'}`}</span></th>
+                  <td className="right">
+                    {r.isDefault ? <span className="badge badge-success">Ligada</span> : (
+                      <form action={setPixRouteAction} className="pd-switch-form">
+                        <input type="hidden" name="route" value={r.id} />
+                        <input type="hidden" name="on" value={r.on ? '0' : '1'} />
+                        <button type="submit" className={`pd-switch${r.on ? ' on' : ''}`} role="switch" aria-checked={r.on} aria-label={`Rota ${r.label}`}><i />{r.on ? 'Ligada' : 'Desligada'}</button>
+                      </form>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <p className="small">Nenhum parceiro de Pix configurado.</p>}
       </div>
     </>
   );
