@@ -37,7 +37,7 @@ async function assertPace(merchantId: string): Promise<void> {
 }
 
 const tellAdmins = (merchantName: string, ticketId: string, body: string) =>
-  notifyAdmins({ title: `Suporte · ${merchantName}`, body: body.slice(0, 120), url: `/login/hub/suporte?id=${ticketId}`, tag: `suporte:${ticketId}` });
+  notifyAdmins({ title: `Suporte: ${merchantName}`, body: body.slice(0, 120), url: `/login/hub/suporte?id=${ticketId}`, tag: `suporte:${ticketId}` });
 
 export async function openTicket(merchant: { id: string; brand_name: string }, userId: string, topic: string, raw: string): Promise<string> {
   const body = cleanBody(raw);

@@ -6,6 +6,7 @@ import { manualPayoutsOn } from '@/lib/domain/settings';
 import { WITHDRAWAL_FEE_CENTS } from '@/lib/pricing';
 import { CopyButton, SubmitButton } from '@/components/client-ui';
 import { Seg } from '@/components/seg';
+import { HubConfirm } from '@/components/hub-confirm';
 import { Empty, Flash, PageHead, WithdrawalBadge } from '@/components/ui';
 import { formatBRL, formatDateTime } from '@/lib/util';
 import type { WithdrawalRow } from '@/lib/types';
@@ -26,7 +27,7 @@ function Act({ id, op, children, className, pendingLabel }: { id: string; op: st
 }
 
 export default async function HubWithdrawals({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string; status?: string }> }) {
-  await requireAdmin();
+  const me = await requireAdmin();
   const sp = await searchParams;
   const status = FILTERS.find(([v]) => v === sp.status)?.[0] ?? '';
   const [rows, totals, manual] = await Promise.all([
@@ -52,7 +53,7 @@ export default async function HubWithdrawals({ searchParams }: { searchParams: P
         <span><b>Sellers podem pedir saque: {manual ? 'sim' : 'não'}</b><small>{manual ? 'Cada pedido espera você enviar o Pix e marcar como pago.' : 'As adquirentes ainda não enviam saque sozinhas. Ligue se vocês forem enviar o Pix à mão.'}</small></span>
         <form action={manualPayoutsAction} className="row">
           <input type="hidden" name="on" value={manual ? '0' : '1'} />
-          {manual ? null : <input name="code" required autoComplete="one-time-code" maxLength={14} placeholder="Código do celular" aria-label="Código do celular" className="hub-mini" />}
+          {manual ? null : <HubConfirm userId={me.id} mini />}
           <SubmitButton className={manual ? 'btn-sm' : 'btn-sm btn-primary'} pendingLabel="Salvando…">{manual ? 'Pausar pedidos' : 'Liberar pedidos'}</SubmitButton>
         </form>
       </div>

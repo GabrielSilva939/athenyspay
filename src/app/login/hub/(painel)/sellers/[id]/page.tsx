@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { HubConfirm } from '@/components/hub-confirm';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
@@ -30,7 +31,7 @@ function fullDoc(d: string | null): string {
 }
 
 export default async function HubSeller({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }> }) {
-  await requireAdmin();
+  const me = await requireAdmin();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const m = await db().first<MerchantRow & { email: string }>('SELECT m.*, u.email FROM merchants m JOIN users u ON u.id = m.user_id WHERE m.id = ?', [id]);
   if (!m) notFound();
@@ -180,7 +181,7 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
                 <p>O seller perde o acesso e as chaves de API, e os checkouts param. As vendas ficam guardadas e dá para restaurar. Só não é possível com saque em aberto.</p>
                 <input type="hidden" name="id" value={m.id} />
                 <label>Digite o nome da loja: {m.brand_name}<input name="confirm" required autoComplete="off" /></label>
-                <label>Código do seu celular<input name="code" required autoComplete="one-time-code" maxLength={14} /></label>
+                <HubConfirm userId={me.id} />
                 {balance > 0 ? <label className="hub-check"><input type="checkbox" name="with_balance" value="1" required />Sei que ele ainda tem {formatBRL(balance)} de saldo, e que a Athenys continua devendo esse valor.</label> : null}
                 <SubmitButton className="btn-danger" pendingLabel="Excluindo…">Excluir conta</SubmitButton>
               </form>

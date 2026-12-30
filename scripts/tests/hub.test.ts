@@ -7,7 +7,8 @@ import path from 'node:path';
 process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'athenys-hub-')), 'hub.db');
 
 import { migrate, db } from '../../src/lib/db';
-import { allowedAdminIds, bootstrapRootAdmin, createAdmin, setAdminRestricted } from '../../src/lib/domain/admins';
+import { allowedAdminIds, bootstrapRootAdmin, setAdminRestricted } from '../../src/lib/domain/admins';
+import { addAdmin } from '../admin-fixture';
 import * as hub from '../../src/lib/domain/hub';
 import { getHubTotals, getHubVolume, getQueues, latestNotices, listSellerFees, pendingWithdrawals } from '../../src/lib/domain/admin-metrics';
 import { addLedgerEntry, getBalanceCents, requestWithdrawal, reviewWithdrawal } from '../../src/lib/domain/ledger';
@@ -48,24 +49,24 @@ test('código segue o RFC 6238 e aceita só o intervalo vizinho', () => {
 
 test('primeira entrada liga o celular, dá códigos reserva e a senha sozinha não abre sessão', async () => {
   const { token } = await hub.startHubLogin('DONO@athenys.test ', PASS, ctx());
-  const c = await hub.readChallenge(token);
+  const c = await hub.readChallenge(token!);
   assert.equal(c?.ready, false);
   secret = await hub.setupSecret(rootId);
   assert.equal(await hub.setupSecret(rootId), secret, 'recarregar a tela não troca a chave');
   assert.equal(await count('SELECT COUNT(*) AS n FROM admin_sessions'), 0);
-  await assert.rejects(hub.finishHubLogin(token, '000000', ctx()), /Código incorreto/);
-  const done = await hub.finishHubLogin(token, totpCode(secret), ctx());
+  await assert.rejects(hub.finishHubLogin(token!, '000000', ctx()), /Código incorreto/);
+  const done = await hub.finishHubLogin(token!, totpCode(secret), ctx());
   assert.equal(done.backupCodes?.length, 8);
-  await assert.rejects(hub.finishHubLogin(token, totpCode(secret), ctx()), /tempo acabou/, 'a etapa vale uma vez');
+  await assert.rejects(hub.finishHubLogin(token!, totpCode(secret), ctx()), /tempo acabou/, 'a etapa vale uma vez');
   await assert.rejects(hub.setupSecret(rootId), /já está ligado/, 'a chave não aparece de novo');
 
   const again = await hub.startHubLogin('dono@athenys.test', PASS, ctx());
-  await assert.rejects(hub.finishHubLogin(again.token, totpCode(secret), ctx()), /já usado/, 'o mesmo código não vale duas vezes');
+  await assert.rejects(hub.finishHubLogin(again.token!, totpCode(secret), ctx()), /já usado/, 'o mesmo código não vale duas vezes');
   const backup = done.backupCodes![0].toLowerCase();
-  assert.equal((await hub.finishHubLogin(again.token, backup, ctx({ device: 'dev-2' }))).backupCodes, null);
+  assert.equal((await hub.finishHubLogin(again.token!, backup, ctx({ device: 'dev-2' }))).backupCodes, null);
   assert.equal(await hub.backupCodesLeft(rootId), 7);
   const third = await hub.startHubLogin('dono@athenys.test', PASS, ctx());
-  await assert.rejects(hub.finishHubLogin(third.token, backup, ctx()), /já usado/);
+  await assert.rejects(hub.finishHubLogin(third.token!, backup, ctx()), /já usado/);
   const oks = (await hub.listEntries()).filter((e) => e.result === 'ok');
   assert.deepEqual(oks.map((e) => e.new_device), [1, 1]);
   await db().run('DELETE FROM admin_entries');
@@ -81,16 +82,15 @@ test('senha errada, conta de lojista e e-mail desconhecido respondem igual e fic
   await db().run('DELETE FROM admin_entries');
 });
 
-test('cinco erros travam o lugar de onde vieram, sem trancar o dono fora', async () => {
-  for (let i = 0; i < 5; i++) await assert.rejects(hub.startHubLogin('dono@athenys.test', 'errada', ctx({ ip: '66.6.6.6' })), /incorretos/);
+test('três erros travam o lugar de onde vieram, sem trancar o dono fora', async () => {
+  for (let i = 0; i < 3; i++) await assert.rejects(hub.startHubLogin('dono@athenys.test', 'errada', ctx({ ip: '66.6.6.6' })), /incorretos/);
   await assert.rejects(hub.startHubLogin('dono@athenys.test', PASS, ctx({ ip: '66.6.6.6' })), /Muitas tentativas/);
   assert.ok((await hub.startHubLogin('dono@athenys.test', PASS, ctx())).token);
   await db().run('DELETE FROM admin_entries');
 });
 
 test('só duas contas entram', async () => {
-  const second = await createAdmin(rootId, { email: 'socio@athenys.test', name: 'Sócio' });
-  await assert.rejects(createAdmin(rootId, { email: 'terceiro@athenys.test', name: 'Terceiro' }), /Só 2 pessoas/);
+  const second = { id: await addAdmin('socio@athenys.test', 'Sócio') };
   await db().run(`INSERT INTO users (id, email, name, password_hash, role, created_at) SELECT 'usr_antigo', 'antigo@athenys.test', 'Antigo', password_hash, 'admin', '2099-01-01' FROM users WHERE id = ?`, [rootId]);
   assert.deepEqual(await allowedAdminIds(), [rootId, second.id]);
   await assert.rejects(hub.startHubLogin('antigo@athenys.test', PASS, ctx()), /E-mail ou senha incorretos/);

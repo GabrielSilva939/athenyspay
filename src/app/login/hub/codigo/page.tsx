@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import QRCode from 'qrcode';
-import { challengeToken } from '@/lib/auth';
+import { assertHubDoor, challengeToken } from '@/lib/auth';
 import { HUB, readChallenge, setupSecret } from '@/lib/domain/hub';
 import { totpUri } from '@/lib/totp';
 import { hubCodeAction } from '@/app/actions/auth';
@@ -12,6 +12,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Código', robots: { index: false, follow: false } };
 
 export default async function HubCodePage({ searchParams }: { searchParams: Promise<{ erro?: string }> }) {
+  await assertHubDoor();
   const sp = await searchParams;
   const c = await readChallenge(await challengeToken());
   if (!c) redirect(`${HUB}/entrar?erro=${encodeURIComponent(sp.erro ?? 'O tempo acabou. Entre com a senha de novo.')}`);
@@ -26,6 +27,7 @@ export default async function HubCodePage({ searchParams }: { searchParams: Prom
           <>
             <p>No celular, abra o Google Authenticator, toque em + e leia este código. Só precisa fazer isso uma vez.</p>
             <div className="hub-qr" role="img" aria-label="Código para ligar o aplicativo" dangerouslySetInnerHTML={{ __html: qr! }} />
+            <a className="btn btn-block hub-open" href={totpUri(secret, c.email)}>Estou neste celular: abrir no aplicativo</a>
             <details className="hub-key">
               <summary>Não consigo ler o código</summary>
               <p>No aplicativo, escolha digitar a chave e use:</p>

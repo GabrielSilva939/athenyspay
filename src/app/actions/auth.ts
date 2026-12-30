@@ -1,9 +1,9 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { challengeToken, createHubSession, createSession, destroyHubSession, destroySession, entryContext, setChallenge, setOneTimeSecret } from '@/lib/auth';
+import { assertHubDoor, challengeToken, createHubSession, createSession, destroyHubSession, destroySession, entryContext, setChallenge, setOneTimeSecret } from '@/lib/auth';
 import { finishHubLogin, HUB, startHubLogin } from '@/lib/domain/hub';
-import { activateOwner } from '@/lib/domain/owner-setup';
+import { acceptInvite, useDeviceLink } from '@/lib/domain/hub-door';
 import { loginUser, registerMerchant } from '@/lib/domain/users';
 import { errorMessage } from '@/lib/util';
 
@@ -22,28 +22,47 @@ export async function loginAction(formData: FormData) {
 
 /** Painel da Athenys, etapa 1: e-mail e senha. */
 export async function loginAdminAction(formData: FormData) {
+  await assertHubDoor();
+  let next: string;
   try {
-    const { token } = await startHubLogin(str(formData, 'email'), str(formData, 'password'), await entryContext());
-    await setChallenge(token);
+    const ctx = await entryContext();
+    const { token, userId } = await startHubLogin(str(formData, 'email'), str(formData, 'password'), ctx);
+    if (token) await setChallenge(token);
+    else await createHubSession(userId, ctx);
+    next = token ? `${HUB}/codigo` : HUB;
   } catch (err) {
     redirect(`${HUB}/entrar?erro=${encodeURIComponent(errorMessage(err))}`);
   }
-  redirect(`${HUB}/codigo`);
+  redirect(next);
 }
 
-/** Cria a conta principal pelo link de uso único. Depois a pessoa entra normalmente e liga o celular. */
-export async function activateOwnerAction(formData: FormData) {
+/** Convite: a pessoa cria a própria conta e já entra. */
+export async function acceptInviteAction(formData: FormData) {
   const token = str(formData, 't');
   try {
-    await activateOwner(token, { email: str(formData, 'email'), name: str(formData, 'name'), password: str(formData, 'password'), confirm: str(formData, 'confirm') });
+    const ctx = await entryContext();
+    const made = await acceptInvite(token, { email: str(formData, 'email'), name: str(formData, 'name'), password: str(formData, 'password'), confirm: str(formData, 'confirm') }, ctx);
+    await createHubSession(made.id, ctx);
   } catch (err) {
-    redirect(`${HUB}/ativar?t=${encodeURIComponent(token)}&erro=${encodeURIComponent(errorMessage(err))}`);
+    redirect(`${HUB}/convite?t=${encodeURIComponent(token)}&erro=${encodeURIComponent(errorMessage(err))}`);
   }
-  redirect(`${HUB}/entrar?ok=${encodeURIComponent('Acesso criado. Entre com o e-mail e a senha que você escolheu.')}`);
+  redirect(HUB);
+}
+
+/** Libera este navegador para ver a tela de entrada. A senha e o código continuam sendo pedidos. */
+export async function allowDeviceAction(formData: FormData) {
+  const token = str(formData, 't');
+  try {
+    await useDeviceLink(token, await entryContext());
+  } catch (err) {
+    redirect(`${HUB}/aparelho?t=${encodeURIComponent(token)}&erro=${encodeURIComponent(errorMessage(err))}`);
+  }
+  redirect(`${HUB}/entrar?ok=${encodeURIComponent('Aparelho liberado. Agora entre com o seu e-mail e senha.')}`);
 }
 
 /** Etapa 2: código do celular. Na primeira vez, liga o aplicativo e mostra os códigos reserva. */
 export async function hubCodeAction(formData: FormData) {
+  await assertHubDoor();
   let firstTime = false;
   try {
     const ctx = await entryContext();

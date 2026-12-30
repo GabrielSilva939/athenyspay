@@ -100,7 +100,7 @@ export async function requestWithdrawal(merchant: MerchantRow, amountCents: numb
   await audit({ merchantId: merchant.id, actorType: 'merchant', action: 'withdrawal.requested', target: id, details: { amountCents, feeCents: WITHDRAWAL_FEE_CENTS } });
   await emitEvent(merchant.id, 'withdrawal.updated', { id, status: 'requested', amount_cents: amountCents });
   await notifyMerchantUsers(merchant.id, pushMessages.withdrawalRequested(id, amountCents));
-  await notifyAdmins({ title: 'Pedido de saque', body: `${merchant.brand_name} · ${formatBRL(amountCents)}`, url: `/login/hub/saques#${id}`, tag: `saque:${id}` });
+  await notifyAdmins({ title: 'Pedido de saque', body: `${merchant.brand_name}: ${formatBRL(amountCents)}`, url: `/login/hub/saques#${id}`, tag: `saque:${id}` });
   return id;
 }
 

@@ -53,7 +53,7 @@ export function setPushSenderForTests(fn: Sender | null): void {
 export const pushMessages = {
   paymentPending: (p: { id: string; amount_cents: number; customer_name: string }): PushPayload => ({
     title: 'Venda pendente',
-    body: `Pix gerado · Valor: ${formatBRL(p.amount_cents)}`,
+    body: `Pix gerado valor: ${formatBRL(p.amount_cents)}`,
     url: '/dashboard/cobrancas',
     tag: `payment:${p.id}`,
     sound: 'sale',

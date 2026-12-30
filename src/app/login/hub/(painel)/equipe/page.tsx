@@ -1,10 +1,12 @@
 import { Fragment } from 'react';
 import { requireAdmin, readOneTimeSecret } from '@/lib/auth';
 import { allowedAdminIds, isRootAdmin, listAdmins, MAX_ADMINS } from '@/lib/domain/admins';
-import { ConsumeSecret } from '@/components/consume-secret';
+import { INVITE_HOURS } from '@/lib/domain/hub-door';
+import { SubmitButton } from '@/components/client-ui';
+import { HubLink } from '@/components/hub-link';
 import { Empty, Flash, PageHead } from '@/components/ui';
 import { formatDateTime } from '@/lib/util';
-import { createAdminAction, deleteAdminAction, setRestrictedAction } from './actions';
+import { createInviteAction, deleteAdminAction, setRestrictedAction } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,8 +16,8 @@ export default async function EquipePage({ searchParams }: { searchParams: Promi
   const root = await isRootAdmin(session.id);
   const admins = root ? await listAdmins() : [];
   const allowed = root ? await allowedAdminIds() : [];
-  const issued = root ? await readOneTimeSecret('admin_password') : null;
-  const [issuedEmail, issuedPassword] = issued ? issued.split('|') : [null, null];
+  const link = root ? await readOneTimeSecret('hub_invite') : null;
+  const second = admins.find((a) => !a.is_root && allowed.includes(a.id));
 
   return (
     <>
@@ -28,35 +30,24 @@ export default async function EquipePage({ searchParams }: { searchParams: Promi
         </div>
       ) : (
         <>
-          {issuedPassword ? (
-            <div className="card" style={{ marginBottom: 18 }}>
-              <ConsumeSecret />
-              <h2>Senha gerada para {issuedEmail}</h2>
-              <p className="small muted">Copie agora e envie por um canal seguro. Esta tela só mostra a senha uma vez.</p>
-              <code style={{ fontSize: 18, letterSpacing: 1, userSelect: 'all' }}>{issuedPassword}</code>
-            </div>
+          {link ? (
+            <HubLink link={link} title="Mande este link para a pessoa">
+              <p>Ela cria a própria senha e já entra. Depois entra só com e-mail e senha. Vale {INVITE_HOURS} horas, serve uma vez e só aparece agora.</p>
+            </HubLink>
           ) : null}
 
           <div className="grid grid-2">
             <div className="card">
-              <h2>Dar acesso a alguém</h2>
-              {allowed.length >= MAX_ADMINS ? <p>As {MAX_ADMINS} vagas estão ocupadas. Para trocar alguém, restrinja ou exclua a conta da pessoa primeiro.</p> : (
-              <form action={createAdminAction} className="stack">
-                <label>
-                  Nome
-                  <input name="name" required minLength={2} maxLength={80} />
-                </label>
-                <label>
-                  E-mail
-                  <input name="email" type="email" required autoComplete="off" />
-                </label>
+              <h2>Convidar a segunda pessoa</h2>
+              <p>Você gera um link e manda para ela. Ela mesma cria a senha e já entra.</p>
+              {second ? <p className="small muted">Hoje a vaga é de {second.name} ({second.email}). Quando o link for usado, essa conta perde o acesso, a não ser que a pessoa use o mesmo e-mail.</p> : null}
+              <form action={createInviteAction} className="stack">
                 <label>
                   Código do seu celular
                   <input name="code" required autoComplete="one-time-code" maxLength={14} />
                 </label>
-                <div><button type="submit" className="btn-primary">Criar conta e gerar senha</button></div>
+                <div><SubmitButton className="btn-primary" pendingLabel="Gerando…">Gerar link de cadastro</SubmitButton></div>
               </form>
-              )}
             </div>
 
             <div className="card">

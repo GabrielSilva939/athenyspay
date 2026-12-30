@@ -1,7 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { db } from './db';
 import { AppError, newId, nowIso, randomToken, sha256 } from './util';
 import { audit } from './domain/audit';
@@ -12,6 +12,8 @@ import { canOperate } from './domain/users';
 import { cleanScopes, type ApiScope } from './api-scopes';
 import { runAfterResponse } from './background';
 import { dropHubSession, readHubSession, registerHubSession, CHALLENGE_MINUTES, HUB, SESSION_HOURS, type EntryContext, type HubUser } from './domain/hub';
+import { deviceAllowed, recordIntruder } from './domain/hub-door';
+import { HUB_DEVICE_COOKIE } from './surface';
 
 export const SESSION_COOKIE = 'cp_session';
 const SESSION_DAYS = 7;
@@ -20,8 +22,6 @@ export const ONE_TIME_COOKIE = 'cp_once';
 export const ADMIN_COOKIE = 'cp_admin';
 /** Entre a senha e o código do celular. */
 const CHALLENGE_COOKIE = 'cp_admin_step';
-/** Identifica o navegador, para avisar quando a entrada vem de um aparelho novo. */
-const DEVICE_COOKIE = 'cp_hub_dev';
 
 export interface SessionUser {
   id: string;
@@ -75,18 +75,35 @@ export const getCurrentUser = cache((): Promise<SessionUser | null> => userFromC
 export const getAdminSession = cache(async (): Promise<HubUser | null> => {
   const [jar, head] = await Promise.all([cookies(), headers()]);
   const token = jar.get(ADMIN_COOKIE)?.value;
-  return token ? readHubSession(sha256(token), head.get('user-agent')) : null;
+  if (!token) return null;
+  // As duas coisas juntas: a sessão copiada para outro navegador não serve sem o passe dele.
+  const [allowed, session] = await Promise.all([hubDoorOpen(), readHubSession(sha256(token), head.get('user-agent'))]);
+  return allowed ? session : null;
 });
+
+/** Este navegador pode ver a tela de entrada do painel? */
+const hubDoorOpen = cache(async (): Promise<boolean> => {
+  const device = (await cookies()).get(HUB_DEVICE_COOKIE)?.value;
+  return device ? deviceAllowed(sha256(device)) : false;
+});
+
+/** Navegador não liberado recebe a mesma página de um endereço que não existe. A tentativa fica registrada. */
+export async function assertHubDoor(): Promise<void> {
+  if (await hubDoorOpen()) return;
+  await recordIntruder(await entryContext(false));
+  notFound();
+}
 
 const strict = (maxAge: number) => ({ httpOnly: true, sameSite: 'strict' as const, secure: process.env.NODE_ENV === 'production', path: '/', maxAge });
 
 /** Quem está pedindo para entrar: endereço, navegador e cidade aproximada (a Vercel informa a cidade). */
-export async function entryContext(): Promise<EntryContext> {
+export async function entryContext(mark = true): Promise<EntryContext> {
   const [jar, head] = await Promise.all([cookies(), headers()]);
-  let device = jar.get(DEVICE_COOKIE)?.value;
-  if (!device) {
+  let device = jar.get(HUB_DEVICE_COOKIE)?.value;
+  if (!device && mark) {
     device = randomToken();
-    jar.set(DEVICE_COOKIE, device, strict(400 * 86_400));
+    // `lax`: abrir o painel por um atalho ou por um aviso também leva o passe.
+    jar.set(HUB_DEVICE_COOKIE, device, { ...strict(400 * 86_400), sameSite: 'lax' });
   }
   let city = head.get('x-vercel-ip-city') ?? '';
   try { city = decodeURIComponent(city); } catch { /* nome fora do padrão: mostra como veio */ }
@@ -94,7 +111,7 @@ export async function entryContext(): Promise<EntryContext> {
     ip: head.get('x-real-ip') ?? head.get('x-forwarded-for')?.split(',')[0].trim() ?? null,
     userAgent: head.get('user-agent'),
     place: [city, head.get('x-vercel-ip-country-region'), head.get('x-vercel-ip-country')].filter(Boolean).join(', ') || null,
-    device: sha256(device),
+    device: device ? sha256(device) : null,
   };
 }
 
@@ -185,7 +202,10 @@ export async function requirePermission(permission: Permission): Promise<{ user:
 
 export const requireAdmin = cache(async (): Promise<HubUser> => {
   const user = await getAdminSession();
-  if (!user) redirect(`${HUB}/entrar`);
+  if (!user) {
+    await assertHubDoor();
+    redirect(`${HUB}/entrar`);
+  }
   return user;
 });
 

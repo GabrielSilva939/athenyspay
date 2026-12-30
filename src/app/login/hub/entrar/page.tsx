@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { getAdminSession } from '@/lib/auth';
+import { assertHubDoor, getAdminSession } from '@/lib/auth';
 import { HUB } from '@/lib/domain/hub';
 import { loginAdminAction } from '@/app/actions/auth';
 import { SubmitButton } from '@/components/client-ui';
@@ -10,6 +10,7 @@ export const metadata = { title: 'Entrar', robots: { index: false, follow: false
 
 export default async function HubLoginPage({ searchParams }: { searchParams: Promise<{ erro?: string; ok?: string }> }) {
   if (await getAdminSession()) redirect(HUB);
+  await assertHubDoor();
   const sp = await searchParams;
   return (
     <main className="hub-in">

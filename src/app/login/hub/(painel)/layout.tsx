@@ -15,7 +15,7 @@ export const metadata = { title: 'Painel', robots: { index: false, follow: false
 const groups = (q: { review: number; withdrawals: number; tickets: number }): NavGroup[] => [
   {
     items: [
-      { href: HUB, label: 'Visão geral', icon: 'home' },
+      { href: HUB, label: 'Visão geral', icon: 'home', exact: true },
       { href: `${HUB}/vendas`, label: 'Vendas', icon: 'receipt' },
       { href: `${HUB}/sellers`, label: 'Sellers', icon: 'users', count: q.review },
       { href: `${HUB}/taxas`, label: 'Taxas', icon: 'tag' },

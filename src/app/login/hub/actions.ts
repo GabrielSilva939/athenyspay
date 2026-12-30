@@ -6,6 +6,7 @@ import { requireAdmin, setOneTimeSecret } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { AppError, errorMessage, parseBRL } from '@/lib/util';
 import { confirmWithCode, endHubSession, HUB, issueBackupCodes, resetApp } from '@/lib/domain/hub';
+import { createHubLink, revokeDevice } from '@/lib/domain/hub-door';
 import { blockMerchant, closeMerchant, reopenMerchant, reviewMerchant, unblockMerchant, updateMerchantFees, type ReviewAction } from '@/lib/domain/merchants';
 import { adminReply, setTicketClosed } from '@/lib/domain/support-tickets';
 import { reviewWithdrawal, type WithdrawalAction } from '@/lib/domain/ledger';
@@ -181,6 +182,27 @@ export async function closeTicketAction(fd: FormData) {
     fail(`${HUB}/suporte`, err);
   }
   redirect(closed ? `${HUB}/suporte?ok=${encodeURIComponent('Conversa resolvida.')}` : `${HUB}/suporte?id=${encodeURIComponent(id)}`);
+}
+
+/** Link de uso único para abrir o painel em outro navegador ou celular. */
+export async function newDeviceLinkAction(fd: FormData) {
+  try {
+    const admin = await requireAdmin();
+    await confirmWithCode(admin.id, str(fd, 'code'));
+    await setOneTimeSecret('hub_device', await createHubLink(admin.id, 'aparelho'), HUB);
+  } catch (err) {
+    fail(`${HUB}/seguranca`, err);
+  }
+  redirect(`${HUB}/seguranca`);
+}
+
+export async function removeDeviceAction(fd: FormData) {
+  try {
+    await revokeDevice((await requireAdmin()).id, str(fd, 'id'));
+  } catch (err) {
+    fail(`${HUB}/seguranca`, err);
+  }
+  back(`${HUB}/seguranca`, 'Aparelho retirado. Ele não abre mais o painel.');
 }
 
 export async function endSessionAction(fd: FormData) {
