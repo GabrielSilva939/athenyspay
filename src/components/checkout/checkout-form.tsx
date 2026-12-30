@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { AddressFields } from '@/components/address-fields';
 import type { BarTimer } from '@/lib/checkout-layout';
 import type { CheckoutItem } from '@/lib/checkout-api';
+import { isValidDocument } from '@/lib/document';
 import { ASK_ALL, type Ask, type Handoff } from '@/lib/handoff';
 import { maskZip } from '@/lib/viacep';
 import type { CheckoutPerks, OrderChoice, PhysicalOffer, PixOrder } from '@/lib/physical';
@@ -88,6 +89,9 @@ function StandardCheckout(props: CheckoutProps) {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const errorRef = useRef<HTMLDivElement>(null);
+  const docRef = useRef<HTMLInputElement>(null);
+  // CPF com número errado é avisado no campo, antes de tentar gerar o Pix.
+  useEffect(() => { docRef.current?.setCustomValidity(props.requireDocument && doc && !isValidDocument(doc) ? 'Confira o CPF: tem número errado.' : ''); }, [doc, props.requireDocument]);
 
   const askAddress = !!props.needsAddress;
   const bumpTotal = props.bumps.filter((b) => selected.includes(b.id)).reduce((s, b) => s + b.amountCents, 0);
@@ -198,7 +202,7 @@ function StandardCheckout(props: CheckoutProps) {
             </label> : null}
             {ask.document ? <label>
               CPF{props.requireDocument ? '' : ' (opcional)'}
-              <input name="document" inputMode="numeric" required={props.requireDocument} value={doc} onChange={(e) => setDoc(maskDocument(e.target.value))} placeholder="000.000.000-00" />
+              <input ref={docRef} name="document" inputMode="numeric" required={props.requireDocument} value={doc} onChange={(e) => setDoc(maskDocument(e.target.value))} placeholder="000.000.000-00" />
             </label> : null}
           </div> : null}
         </section>
