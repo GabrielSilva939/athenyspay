@@ -43,6 +43,12 @@ export default async function NewChargePage({ searchParams }: { searchParams: Pr
               <input name="document" required={needsPayer} inputMode="numeric" placeholder="000.000.000-00" />
             </label>
           </div>
+          {needsPayer ? (
+            <label>
+              Celular com DDD (recomendado)
+              <input name="phone" type="tel" inputMode="tel" maxLength={20} placeholder="(11) 90000-0000" />
+            </label>
+          ) : null}
           <label>
             Descrição
             <input name="description" maxLength={200} placeholder="Pedido 1234" />

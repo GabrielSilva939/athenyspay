@@ -44,6 +44,7 @@ before(async () => {
       }
       if (req.method === 'POST' && req.url === '/payments/pix') {
         if (body.payer_cpf === '11144477735') return send(422, { success: false, errors: { payer_cpf: ['CPF inválido'] } });
+        if (body.amount === 4) return send(422, { success: false, error_code: 'provider_rejected', message: `Pagador ${body.payer_name}, CPF 529.982.247-25 (${body.payer_email}) sem telefone.` }, { 'x-request-id': 'req_abc123' });
         return send(201, { success: true, data: make(req.headers['idempotency-key'] as string, body) });
       }
       const c = charges.get(req.url!.split('/').pop()!);
@@ -106,6 +107,20 @@ test('sem e-mail ou com CPF errado, avisa antes de chamar a Eleva', async () => 
   await assert.rejects(pay({ customerDocument: '52998224724' }), /CPF ou CNPJ válido/);
   assert.equal(calls.length, n);
   await assert.rejects(pay({ customerDocument: '11144477735' }), /CPF ou CNPJ inválido/);
+});
+
+test('recusa da adquirente fica registrada com o motivo, sem os dados do comprador', async () => {
+  const lines: string[] = [];
+  const original = console.error;
+  console.error = (...a: unknown[]) => void lines.push(a.join(' '));
+  try {
+    await assert.rejects(pay({ amountCents: 400, metadata: { phone: '123' } }), /Não foi possível gerar o Pix/);
+  } finally {
+    console.error = original;
+  }
+  assert.equal('payer_phone' in calls.at(-1)!.body, false, 'telefone incompleto não é enviado');
+  assert.match(lines[0], /422 .*provider_rejected.*req_abc123.*sem telefone/);
+  assert.doesNotMatch(lines[0], /Rita|Lima|rita@|529|247/);
 });
 
 test('resposta perdida: repete com a mesma chave e não cria duas cobranças', async () => {

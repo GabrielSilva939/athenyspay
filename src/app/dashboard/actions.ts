@@ -27,12 +27,15 @@ export async function createChargeAction(fd: FormData) {
   let id: string;
   try {
     const { merchant } = await requirePermission('payments.create');
+    const phone = str(fd, 'phone').replace(/\D/g, '');
+    if (phone && !/^(55)?\d{10,11}$/.test(phone)) throw new AppError('Confira o celular do comprador, com DDD.', 400, 'invalid_customer');
     const { payment } = await createPayment(merchant, {
       amountCents: parseBRL(str(fd, 'amount')),
       customerName: str(fd, 'customer'),
       customerEmail: str(fd, 'email') || null,
       customerDocument: str(fd, 'document') || null,
       description: str(fd, 'description') || null,
+      ...(phone ? { metadata: { phone } } : {}),
       actor: { type: 'merchant', id: merchant.id },
     });
     id = payment.id;
