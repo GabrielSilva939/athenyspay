@@ -46,6 +46,7 @@ const GROUPS: NavGroup[] = [
       { href: '/dashboard/notificacoes', label: 'Notificações', icon: 'list' },
       { href: '/dashboard/cadastro', label: 'Minha conta', icon: 'id' },
       { href: '/dashboard/configuracoes', label: 'Marca e checkout', icon: 'palette' },
+      { href: '/dashboard/suporte', label: 'Suporte', icon: 'chat' },
     ],
   },
 ];

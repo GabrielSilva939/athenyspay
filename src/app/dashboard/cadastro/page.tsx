@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { autoSubmitIfComplete } from '@/lib/domain/profile';
 import type { ReactNode } from 'react';
@@ -76,7 +77,7 @@ export default async function CadastroPage({ searchParams }: { searchParams: Pro
     : merchant.status === 'under_review'
       ? { cls: 'badge-warn', text: 'Cadastro em análise. Dados e documentos ficam travados até a equipe concluir.' }
       : merchant.status === 'suspended'
-        ? { cls: 'badge-danger', text: 'Conta suspensa. Fale com o suporte.' }
+        ? { cls: 'badge-danger', text: 'Conta suspensa.' }
         : { cls: '', text: 'Acesso limitado até a aprovação: você pode navegar, mas não pode criar cobranças, links de pagamento nem chaves de API, nem fazer saques.' };
 
   return (
@@ -92,6 +93,7 @@ export default async function CadastroPage({ searchParams }: { searchParams: Pro
         <p className="small" style={{ margin: 0 }}>
           <span className={`badge ${banner.cls}`} style={{ marginRight: 8 }}>{approved ? 'Aprovada' : merchant.status === 'under_review' ? 'Em análise' : 'Limitada'}</span>
           {banner.text}
+          {approved ? null : <> <Link href="/dashboard/suporte?assunto=documentos">Falar com o suporte</Link></>}
         </p>
         {merchant.status === 'rejected' && merchant.status_reason ? (
           <p className="small" style={{ marginTop: 8 }}>Motivo da reprovação: {merchant.status_reason}</p>
@@ -132,7 +134,7 @@ export default async function CadastroPage({ searchParams }: { searchParams: Pro
           <h2>{isPJ ? 'Dados da empresa e endereço' : 'Dados pessoais e endereço'}</h2>
           <p className="small muted">Campos salvos conforme você preenche. O envio para análise é feito no final, na seção de documentos.</p>
           {!editable ? (
-            <p className="small">{approved ? 'Conta aprovada. Para alterar dados, fale com o suporte.' : 'Cadastro em análise: os dados ficam travados.'}</p>
+            <p className="small">{approved ? <>Conta aprovada. Para alterar dados, <Link href="/dashboard/suporte?assunto=documentos">fale com o suporte</Link>.</> : 'Cadastro em análise: os dados ficam travados.'}</p>
           ) : null}
           <form action={saveCadastroAction} className="stack" style={{ opacity: editable ? 1 : 0.6 }}>
             <fieldset disabled={!editable} style={{ border: 0, padding: 0, margin: 0, display: 'grid', gap: 12 }}>
