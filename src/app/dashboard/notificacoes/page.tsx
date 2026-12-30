@@ -6,7 +6,6 @@ import { formatDateTime } from '@/lib/util';
 import { saveNotificationsAction } from './actions';
 import { pushConfig } from '@/lib/domain/push';
 import { PushToggle } from '@/components/push-toggle';
-import { SaleSoundControls } from '@/components/sale-alerts';
 import { canOperate } from '@/lib/domain/users';
 
 export const dynamic = 'force-dynamic';
@@ -32,26 +31,10 @@ export default async function NotificationsPage({ searchParams }: { searchParams
 
   return (
     <>
-      <PageHead title="Notificações" description="Avisos no app e e-mails enviados ao comprador após eventos de cobrança." />
+      <PageHead title="Notificações" description="Avisos para você e e-mails para o comprador." />
       <Flash ok={sp.ok} erro={sp.erro} />
 
-      <div className="card" style={{ marginBottom: 16 }}>
-        <h2>Notificações no app</h2>
-        <p className="small">Receba um aviso no celular ou computador com o app Athenys Pay instalado:</p>
-        <ul className="small" style={{ margin: '6px 0 14px', paddingLeft: 18 }}>
-          <li><b>Venda aprovada!</b> · Valor: R$ 97,00</li>
-          <li><b>Venda pendente</b> · Pix gerado · Valor: R$ 97,00</li>
-          <li><b>Saque solicitado</b>, <b>Saque aprovado</b>, <b>Saque realizado</b> e <b>Saque recusado</b> · Valor do saque</li>
-        </ul>
-        <PushToggle publicKey={push.publicKey} configured={push.configured} />
-        <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-          <SaleSoundControls />
-          <p className="small muted" style={{ margin: '6px 0 0' }}>
-            Com o painel aberto, cada venda, Pix gerado e saque aparece no canto da tela. Todos os avisos tocam o mesmo som de venda. O navegador só libera o som depois de um clique na página: se aparecer o aviso “Ativar o som dos avisos”, clique nele uma vez. No celular, a notificação usa o som padrão do aparelho: o navegador
-            não deixa sites trocarem esse som.
-          </p>
-        </div>
-      </div>
+      <PushToggle publicKey={push.publicKey} configured={push.configured} />
 
       {!provider.configured ? (
         <div className="card" style={{ borderColor: 'var(--orange)', marginBottom: 16 }}>

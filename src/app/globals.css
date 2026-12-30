@@ -302,7 +302,7 @@ table.params td code { color: var(--orange); }
 }
 
 /* ---------- Tema claro/escuro ---------- */
-.theme-toggle { padding: 7px 12px; font-size: 13px; }
+.theme-toggle { padding: 5px 13px; font-size: 13px; border-radius: 999px; }
 
 /* ---------- Responsivo ---------- */
 /* clip no body: com hidden nos dois, position: sticky deixa de funcionar */
@@ -1852,3 +1852,56 @@ img, svg, video { max-width: 100%; }
 .hub-open { display: none; }
 @media (pointer: coarse) { .hub-open { display: flex; } }
 @media (max-width: 620px) { .hub-link { flex-direction: column-reverse; align-items: flex-start; } .hub-link .hub-qr { display: none; } }
+
+/* ---------- Vidro nos botões do painel ----------
+   Cápsula fina e transparente, como no iPhone: a borda pega luz em dois cantos, o topo reflete e um brilho passa quando o mouse chega.
+   Vale só dentro do painel. O checkout do comprador segue com a cor e o tamanho dele. */
+:root {
+  --gl-base: linear-gradient(180deg, rgba(255,250,238,.13), rgba(255,250,238,.035) 46%, rgba(255,250,238,.07));
+  --gl-gold: linear-gradient(180deg, rgba(246,232,202,.24), rgba(236,216,176,.085) 48%, rgba(246,232,202,.15));
+  --gl-shine: linear-gradient(105deg, transparent 42%, rgba(255,255,255,.30) 50%, transparent 58%);
+  --gl-rim: linear-gradient(135deg, rgba(255,255,255,.60), rgba(255,255,255,.15) 32%, rgba(255,255,255,.10) 66%, rgba(255,255,255,.44));
+  --gl-rim-gold: linear-gradient(135deg, rgba(255,250,238,.88), rgba(232,206,154,.30) 32%, rgba(232,206,154,.22) 66%, rgba(255,246,224,.70));
+  --gl-in: inset 0 1px .5px rgba(255,255,255,.26), inset 0 -5px 9px -7px rgba(255,255,255,.34), 0 5px 14px -9px rgba(0,0,0,.9);
+}
+[data-theme='light'] {
+  --gl-base: linear-gradient(180deg, rgba(255,255,255,.98), rgba(236,236,236,.55) 48%, rgba(255,255,255,.9));
+  --gl-gold: linear-gradient(180deg, rgba(255,252,243,.98), rgba(222,196,144,.42) 48%, rgba(250,240,216,.95));
+  --gl-shine: linear-gradient(105deg, transparent 42%, rgba(255,255,255,.95) 50%, transparent 58%);
+  --gl-rim: linear-gradient(135deg, #fff, rgba(0,0,0,.17) 32%, rgba(0,0,0,.20) 66%, #fff);
+  --gl-rim-gold: linear-gradient(135deg, #fff, rgba(150,112,40,.48) 32%, rgba(150,112,40,.50) 66%, #fff);
+  --gl-in: inset 0 1px .5px #fff, inset 0 -5px 9px -7px #fff, 0 4px 10px -7px rgba(60,50,30,.5);
+}
+:is(.content, .topbar, .sidebar) :is(.btn, .btn-sm, .btn-primary, .btn-danger, .api-btn-primary, .api-btn-outline, .api-btn-danger):not([style*='background']) {
+  --gl-fill: var(--gl-base); --gl-edge: var(--gl-rim);
+  position: relative; min-height: 32px; padding: 5px 14px; border: 1px solid transparent; border-radius: 999px; font-size: 13px; font-weight: 560; line-height: 1.4;
+  background: var(--gl-shine) 165% 0 / 260% 100% no-repeat border-box, var(--gl-fill) border-box;
+  box-shadow: var(--gl-in); -webkit-backdrop-filter: blur(14px) saturate(1.7); backdrop-filter: blur(14px) saturate(1.7);
+  transition: background-position .75s cubic-bezier(.2,.7,.2,1), transform .22s cubic-bezier(.3,1.4,.5,1), filter .2s, color .18s;
+}
+:is(.content, .topbar, .sidebar) :is(.btn, .btn-sm, .btn-primary, .btn-danger, .api-btn-primary, .api-btn-outline, .api-btn-danger):not([style*='background'])::before {
+  content: ''; position: absolute; inset: -1px; padding: 1px; border-radius: inherit; background: var(--gl-edge); pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+:is(.content, .topbar, .sidebar) :is(.btn-primary, .api-btn-primary):not([style*='background']) { --gl-fill: var(--gl-gold); --gl-edge: var(--gl-rim-gold); color: var(--glass-text); font-weight: 600; }
+:is(.content, .topbar, .sidebar) .btn-sm:not([style*='background']) { min-height: 28px; padding: 3px 11px; font-size: 12.5px; }
+:is(.content, .topbar, .sidebar) :is(.btn, .btn-sm, .btn-primary, .btn-danger, .api-btn-primary, .api-btn-outline, .api-btn-danger):not([style*='background']):hover:not(:disabled) { background-position: -65% 0, 0 0; filter: brightness(1.1); color: var(--btn-hover, var(--text)); }
+:is(.content, .topbar, .sidebar) :is(.btn-primary, .api-btn-primary):hover:not(:disabled) { --btn-hover: var(--glass-text); }
+:is(.content, .topbar, .sidebar) :is(.btn-danger, .api-btn-danger) { color: var(--danger); --btn-hover: var(--danger); }
+:is(.content, .topbar, .sidebar) :is(.btn, .btn-sm, .btn-primary, .btn-danger, .api-btn-primary):active:not(:disabled) { transform: scale(.965); }
+@media (pointer: coarse) { :is(.content, .topbar, .sidebar) :is(.btn, .btn-primary, .btn-danger, .api-btn-primary):not(.btn-sm):not([style*='background']) { min-height: 38px; } :is(.content, .topbar, .sidebar) .btn-sm:not([style*='background']) { min-height: 34px; } }
+@media (prefers-reduced-motion: reduce) { :is(.content, .topbar, .sidebar) :is(.btn, .btn-sm, .btn-primary, .btn-danger, .api-btn-primary) { transition: none !important; transform: none !important; } }
+.ath-view .btn-primary { height: 46px; } .hub-in-box .btn-block { min-height: 42px; border-radius: 999px; } .sup-talk .btn-primary.btn-primary { min-height: 42px; padding: 0 18px; }
+
+/* Notificações: uma chave só */
+.nt-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 16px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); margin-bottom: 26px; }
+.nt-row b { display: block; font-size: 15px; } .nt-row small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); max-width: 62ch; }
+.nt-row .pd-switch { flex: none; padding: 8px 0; } .nt-row .pd-switch i { width: 44px; height: 26px; } .nt-row .pd-switch i::after { top: 3px; left: 3px; width: 18px; height: 18px; } .nt-row .pd-switch.on i::after, .nt-row .pd-switch.on:active i::after { transform: translateX(18px); }
+
+/* Marca e checkout: prévia ao vivo */
+.bf-color { display: flex; margin-top: 6px; align-items: center; gap: 10px; } .bf-color input { flex: 1; min-width: 0; height: 42px; padding: 4px; cursor: pointer; } .bf-color code { color: var(--muted); }
+.bf-note { margin-left: 12px; font-size: 13px; color: var(--muted); }
+.bf-preview { padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel-2); } .bf-preview .amount-big { transition: color .2s; }
+.bf-pay { display: grid; place-items: center; min-height: 46px; margin-top: 10px; border-radius: 12px; font-weight: 600; transition: background-color .2s; }
+/* Logo inteiro dentro da área, sem cortar a parte de baixo. */
+.img-drop.whole { position: relative; } .img-drop.whole img { position: absolute; inset: 0; }

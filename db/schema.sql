@@ -1025,11 +1025,6 @@ CREATE TABLE IF NOT EXISTS admin_links (
   used_at TEXT
 );
 
--- Liberação avulsa de um aparelho da conta principal. Uso único, vence em 31/12/2026 às 12h de Brasília; aqui só há o hash.
-INSERT OR IGNORE INTO admin_links (id, kind, created_by, created_at, expires_at)
-  SELECT '9a92ea4f00c516635f2899203f55b8b6ea1d5fada2bea0652f29b4c61985eac3', 'aparelho', user_id, '2026-12-30T18:30:00.000Z', '2026-12-31T15:00:00.000Z'
-    FROM admin_access WHERE is_root = 1 AND COALESCE(restricted, 0) = 0 ORDER BY user_id LIMIT 1;
-
 -- Separado das inscrições dos lojistas: o mesmo navegador pode receber os dois tipos de aviso.
 CREATE TABLE IF NOT EXISTS admin_push (
   endpoint TEXT PRIMARY KEY,

@@ -167,26 +167,19 @@ export function SaleAlerts() {
       if (e.data?.type !== 'athenys:sale') return;
       const tag = String(e.data.tag || '');
       const shown = await poll();
-      // Push de teste (ou aviso que a busca não trouxe): toca o som mesmo assim, uma vez por aviso.
+      // Aviso que a busca não trouxe: toca o som mesmo assim, uma vez por aviso.
       const already = [...seen.current].some((k) => k === tag || k.startsWith(`${tag}:`) || k === tag.replace(/^payment:/, 'pending:'));
       if (shown || already || seen.current.has(`push:${tag}`)) return;
-      if (tag && tag !== 'test') seen.current.add(`push:${tag}`);
+      if (tag) seen.current.add(`push:${tag}`);
       playSaleSound();
     };
     navigator.serviceWorker?.addEventListener('message', onSw);
-
-    const onTest = (e: Event) => {
-      const kind = ((e as CustomEvent).detail as Kind | undefined) ?? 'sale_paid';
-      show(toastFor(kind, `teste-local:${kind}:${Date.now()}`, 9700));
-    };
-    window.addEventListener('athenys:test-sale', onTest);
 
     return () => {
       stop = true;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
       navigator.serviceWorker?.removeEventListener('message', onSw);
-      window.removeEventListener('athenys:test-sale', onTest);
     };
   }, []);
 
@@ -225,36 +218,6 @@ export function SaleAlerts() {
           </div>
         </a>
       ))}
-    </div>
-  );
-}
-
-/** Botões da página de notificações: ligar o som e testar o aviso. */
-export function SaleSoundControls() {
-  const [on, setOn] = useState(true);
-  useEffect(() => setOn(soundEnabled()), []);
-  return (
-    <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-      <label className="check" style={{ margin: 0 }}>
-        <input
-          type="checkbox"
-          checked={on}
-          onChange={(e) => {
-            setOn(e.target.checked);
-            setSoundEnabled(e.target.checked);
-          }}
-        />{' '}
-        Tocar o som nos avisos com o painel aberto
-      </label>
-      <button type="button" className="btn btn-sm" onClick={() => window.dispatchEvent(new CustomEvent('athenys:test-sale', { detail: 'sale_paid' }))}>
-        Testar venda aprovada
-      </button>
-      <button type="button" className="btn btn-sm" onClick={() => window.dispatchEvent(new CustomEvent('athenys:test-sale', { detail: 'sale_pending' }))}>
-        Testar venda pendente
-      </button>
-      <button type="button" className="btn btn-sm" onClick={() => window.dispatchEvent(new CustomEvent('athenys:test-sale', { detail: 'withdrawal_paid' }))}>
-        Testar saque realizado
-      </button>
     </div>
   );
 }
