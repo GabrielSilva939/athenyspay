@@ -240,15 +240,16 @@ export async function reviewWithdrawalAction(fd: FormData) {
 }
 
 export async function setPixRouteAction(fd: FormData) {
-  const path = '/login/hub/configuracoes';
+  const path = str(fd, 'from') === 'inicio' ? HUB : `${HUB}/configuracoes`;
   const on = str(fd, 'on') === '1';
+  let label = '';
   try {
     const admin = await requireAdmin();
-    await setPixRouteOn(str(fd, 'route'), on, admin.id);
+    label = await setPixRouteOn(str(fd, 'route'), on, admin.id);
   } catch (err) {
     fail(path, err);
   }
-  back(path, on ? 'Adquirente liberada para os vendedores.' : 'Adquirente desligada. Quem usava voltou para a padrão.');
+  back(path, on ? `${label} ligada. Quem usava volta para ela a partir de agora.` : `${label} desligada. Os sellers veem que ela está em manutenção.`);
 }
 
 /** Cifra os dados sensíveis gravados antes de a chave existir. Repetir não faz mal: só pega o que falta. */

@@ -160,7 +160,7 @@ test('saque manual: pedido, recusa devolve, e só libera com a opção ligada', 
   await assert.rejects(closeMerchant(merchantId, rootId), /saque em aberto/);
   await reviewWithdrawal(id, 'reject', rootId, 'Chave errada');
   assert.equal(await getBalanceCents(merchantId), 20_000);
-  assert.equal((await getHubTotals('tudo')).owedCents, 20_000);
+  assert.equal((await getHubTotals()).owedCents, 20_000);
 });
 
 test('suporte: seller escreve, equipe responde, e uma loja não lê a conversa de outra', async () => {
@@ -217,7 +217,6 @@ test('volume de transações: soma por situação, por hora e por dia, funil e a
   const week = await getHubVolume('7', now);
   assert.equal(week.buckets.length, 7);
   assert.deepEqual(week.buckets.slice(-2).map((b) => [b.label, b.cents]), [['09/02', 20_000], ['10/02', 18_000]]);
-  assert.equal(week.sellers[0].cents, 30_000);
   assert.equal((await getHubVolume('tudo', now)).buckets.at(-1)?.label, '02/2027');
 
   await addLedgerEntry(m.id, 'adjustment', 'aj3', 50_000, 'Teste');

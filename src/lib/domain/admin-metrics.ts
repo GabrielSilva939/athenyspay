@@ -92,49 +92,36 @@ export interface HubTotals {
   soldCount: number;
   todayCents: number;
   todayCount: number;
-  /** Pix pagos entre os que já encerraram, no período. `null` sem nenhum. */
-  conversion: number | null;
   /** Soma dos saldos: dinheiro dos sellers que ainda está com a Athenys. */
   owedCents: number;
   /** Conversas de suporte esperando resposta. */
   tickets: number;
   /** Vendido ontem até este mesmo horário, para comparar com hoje. */
   yesterdayCents: number;
-  acquirers: { provider: string; cents: number; paid: number; total: number }[];
 }
 
 /** Números da abertura do painel. O dia é o de Brasília. */
-export async function getHubTotals(period: AdminPeriod): Promise<HubTotals> {
-  const since = periodStart(period) ?? '';
+export async function getHubTotals(): Promise<HubTotals> {
   const today = periodStart('hoje')!;
   const dayAgo = (iso: string) => new Date(Date.parse(iso) - 86_400_000).toISOString();
-  const ended = `NOT (p.status = 'pending' AND p.expires_at > ?)`;
-  const [sold, conv, owed, tickets, acquirers] = await Promise.all([
+  const [sold, owed, tickets] = await Promise.all([
     db().first<{ cents: number; n: number; t_cents: number; t_n: number; y_cents: number }>(
       `SELECT COALESCE(SUM(amount_cents), 0) AS cents, COUNT(*) AS n, COALESCE(SUM(CASE WHEN paid_at >= ? THEN amount_cents END), 0) AS t_cents,
               COALESCE(SUM(paid_at >= ?), 0) AS t_n, COALESCE(SUM(CASE WHEN paid_at >= ? AND paid_at <= ? THEN amount_cents END), 0) AS y_cents
          FROM payments WHERE status = 'paid'`,
       [today, today, dayAgo(today), dayAgo(nowIso())],
     ),
-    db().first<{ paid: number | null; total: number }>(`SELECT SUM(p.paid_at IS NOT NULL) AS paid, COUNT(*) AS total FROM payments p WHERE p.created_at >= ? AND ${ended}`, [since, nowIso()]),
     db().first<{ cents: number }>('SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM ledger_entries'),
     db().first<{ n: number }>(`SELECT COUNT(*) AS n FROM support_tickets WHERE status = 'open'`),
-    db().all<{ provider: string; cents: number; paid: number; total: number }>(
-      `SELECT r.provider, COALESCE(SUM(CASE WHEN p.status = 'paid' THEN p.amount_cents END), 0) AS cents, SUM(p.paid_at IS NOT NULL) AS paid, COUNT(*) AS total
-         FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id WHERE p.created_at >= ? AND ${ended} GROUP BY r.provider`,
-      [since, nowIso()],
-    ),
   ]);
   return {
     soldCents: Number(sold?.cents ?? 0),
     soldCount: Number(sold?.n ?? 0),
     todayCents: Number(sold?.t_cents ?? 0),
     todayCount: Number(sold?.t_n ?? 0),
-    conversion: conv?.total ? Number(conv.paid) / Number(conv.total) : null,
     owedCents: Number(owed?.cents ?? 0),
     tickets: Number(tickets?.n ?? 0),
     yesterdayCents: Number(sold?.y_cents ?? 0),
-    acquirers,
   };
 }
 
@@ -188,7 +175,6 @@ export interface HubVolume {
   previousCents: number | null;
   /** Do clique ao pagamento, só nos checkouts por link: a cobrança feita pela API ou pelo painel não tem visita. */
   funnel: { visits: number; created: number; paid: number };
-  sellers: { id: string; name: string; cents: number; count: number }[];
 }
 
 const UNIT = { hoje: 'hour', tudo: 'month' } as const;
@@ -202,7 +188,7 @@ export async function getHubVolume(period: AdminPeriod, now = Date.now()): Promi
   const since = from === null ? '' : new Date(from).toISOString();
   const nowStr = new Date(now).toISOString();
   const format = { hour: '%Y-%m-%dT%H', day: '%Y-%m-%d', month: '%Y-%m' }[unit];
-  const [rows, previous, visits, link, sellers] = await Promise.all([
+  const [rows, previous, visits, link] = await Promise.all([
     db().all<{ key: string; status: string; n: number; cents: number }>(
       `SELECT strftime('${format}', created_at, '-3 hours') AS key, CASE WHEN status = 'pending' AND expires_at <= ? THEN 'expired' ELSE status END AS status,
               COUNT(*) AS n, SUM(amount_cents) AS cents FROM payments WHERE created_at >= ? GROUP BY 1, 2`,
@@ -214,11 +200,6 @@ export async function getHubVolume(period: AdminPeriod, now = Date.now()): Promi
     ),
     db().first<{ n: number }>('SELECT COUNT(*) AS n FROM tracking_visits WHERE created_at >= ?', [since]),
     db().first<{ n: number; paid: number | null }>('SELECT COUNT(*) AS n, SUM(paid_at IS NOT NULL) AS paid FROM payments WHERE payment_link_id IS NOT NULL AND created_at >= ?', [since]),
-    db().all<{ id: string; name: string; cents: number; count: number }>(
-      `SELECT m.id, m.brand_name AS name, SUM(p.amount_cents) AS cents, COUNT(*) AS count FROM payments p JOIN merchants m ON m.id = p.merchant_id
-        WHERE p.status = 'paid' AND p.created_at >= ? GROUP BY m.id ORDER BY cents DESC LIMIT 5`,
-      [since],
-    ),
   ]);
 
   const map = new Map<string, VolumeBucket>();
@@ -254,14 +235,13 @@ export async function getHubVolume(period: AdminPeriod, now = Date.now()): Promi
     ...out,
     previousCents: previous ? Number(previous.cents) : null,
     funnel: { visits: Number(visits?.n ?? 0), created: Number(link?.n ?? 0), paid: Number(link?.paid ?? 0) },
-    sellers: sellers.map((s) => ({ ...s, cents: Number(s.cents), count: Number(s.count) })),
   };
 }
 
 export interface PendingWithdrawal { id: string; brand_name: string; amount_cents: number; status: 'requested' | 'approved'; created_at: string }
 
 /** Saques que esperam a equipe, do mais antigo para o mais novo. */
-export async function pendingWithdrawals(limit = 4): Promise<PendingWithdrawal[]> {
+export async function pendingWithdrawals(limit = 3): Promise<PendingWithdrawal[]> {
   return db().all<PendingWithdrawal>(
     `SELECT w.id, m.brand_name, w.amount_cents, w.status, w.created_at FROM withdrawals w JOIN merchants m ON m.id = w.merchant_id
       WHERE w.status IN ('requested', 'approved') ORDER BY w.created_at LIMIT ?`,

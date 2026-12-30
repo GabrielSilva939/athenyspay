@@ -1,10 +1,11 @@
 import { requireAdmin } from '@/lib/auth';
 import { getSettings, simulationEnabled } from '@/lib/domain/settings';
-import { platformPixRoutes } from '@/lib/domain/pix-route';
+import { acquirerHealth } from '@/lib/domain/pix-route';
 import { emailProviderStatus } from '@/lib/email';
 import { encryptionOn } from '@/lib/vault';
 import { countUnprotected } from '@/lib/domain/encryption';
-import { protectDataAction, saveSettingsAction, setPixRouteAction } from '../../actions';
+import { protectDataAction, saveSettingsAction } from '../../actions';
+import { HubAcquirers } from '@/components/hub-acquirers';
 import { Flash, PageHead } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +13,7 @@ export const dynamic = 'force-dynamic';
 export default async function AdminSettings({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
   await requireAdmin();
   const sp = await searchParams;
-  const [s, routes, unprotected] = await Promise.all([getSettings(), platformPixRoutes(), countUnprotected()]);
+  const [s, routes, unprotected] = await Promise.all([getSettings(), acquirerHealth(), countUnprotected()]);
   const protectedOn = encryptionOn();
   const email = emailProviderStatus();
 
@@ -66,29 +67,10 @@ export default async function AdminSettings({ searchParams }: { searchParams: Pr
         </div>
       </div>
 
-      <div className="card section" style={{ maxWidth: 560 }}>
+      <div className="card section">
         <h2>Adquirentes do Pix</h2>
-        <p className="small">Cada vendedor escolhe a adquirente no painel dele e vê só o número. Quem não escolhe usa a padrão, e é para ela que todos voltam se você desligar uma.</p>
-        {routes.length ? (
-          <table>
-            <tbody>
-              {routes.map((r) => (
-                <tr key={r.id}>
-                  <th>{r.label}<br /><span className="small muted">{r.institution} · {r.isDefault ? 'padrão' : `${r.merchants} ${r.merchants === 1 ? 'conta escolheu' : 'contas escolheram'}`}</span></th>
-                  <td className="right">
-                    {r.isDefault ? <span className="badge badge-success">Ligada</span> : (
-                      <form action={setPixRouteAction} className="pd-switch-form">
-                        <input type="hidden" name="route" value={r.id} />
-                        <input type="hidden" name="on" value={r.on ? '0' : '1'} />
-                        <button type="submit" className={`pd-switch${r.on ? ' on' : ''}`} role="switch" aria-checked={r.on} aria-label={r.label}><i />{r.on ? 'Ligada' : 'Desligada'}</button>
-                      </form>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : <p className="small">Nenhum parceiro de Pix configurado.</p>}
+        <p className="small">Cada seller escolhe a adquirente no painel dele e vê só o número. Quem não escolhe usa a padrão.</p>
+        <HubAcquirers list={routes} from="config" />
       </div>
 
       <div className="card section" style={{ maxWidth: 560 }}>
