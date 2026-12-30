@@ -112,7 +112,7 @@ const PRODUCT_EXAMPLE = {
   image_url: null,
   stock: null,
   active: true,
-  checkout_url: 'https://athenyspay.vercel.app/l/lnk_90d4f9d09802e60b6c2f736a',
+  checkout_url: 'https://athenyspay.com.br/l/lnk_90d4f9d09802e60b6c2f736a',
   payment_link_id: 'lnk_90d4f9d09802e60b6c2f736a',
   created_at: '2026-12-20T15:00:00.000Z',
 };
@@ -123,7 +123,7 @@ const LINK_EXAMPLE = {
   description: null,
   amount_cents: 49700,
   active: true,
-  url: 'https://athenyspay.vercel.app/l/lnk_90d4f9d09802e60b6c2f736a',
+  url: 'https://athenyspay.com.br/l/lnk_90d4f9d09802e60b6c2f736a',
   created_at: '2026-12-20T15:00:00.000Z',
 };
 const ERR_SCOPE = { code: 'insufficient_scope', status: 403, meaning: 'A chave não tem o escopo necessário. Crie outra chave com o escopo.' };
