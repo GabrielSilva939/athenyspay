@@ -71,24 +71,24 @@ export default async function HubHome({ searchParams }: { searchParams: Promise<
             <div><dt>Saldo dos sellers</dt><dd>{formatBRL(t.owedCents)}</dd></div>
           </dl>
         </section>
-        <section className="hub-ask">
-          <h2>Esperando você</h2>
-          {/* <a> comum: a navegação do Next não aciona o :target que destaca o pedido. */}
-          {waiting.map((w) => (
-            <a key={w.id} href={`${HUB}/saques#${w.id}`}>
-              <span><b>Saque de {w.brand_name}</b><small>{w.status === 'requested' ? 'Pediu' : 'Aprovado, falta enviar o Pix · pediu'} {ago(w.created_at)}</small></span>
-              <strong>{formatBRL(w.amount_cents)}</strong>
-              <em>{w.status === 'requested' ? 'Aprovar' : 'Pagar'}</em>
-            </a>
-          ))}
-          {queues.map((q) => <Link key={q.href} href={q.href}><span><b>{q.label}</b></span><strong /><em>{q.go}</em></Link>)}
-          {waiting.length || queues.length ? null : <p>Nada agora. Saque, cadastro ou mensagem nova aparece aqui e em um aviso na tela.</p>}
+        <section>
+          <h2>Adquirentes</h2>
+          <HubAcquirers list={acquirers} from="inicio" />
         </section>
       </div>
 
-      <section className="hub-block">
-        <h2>Adquirentes</h2>
-        <HubAcquirers list={acquirers} from="inicio" />
+      <section className="hub-block hub-ask">
+        <h2>Esperando você</h2>
+        {/* <a> comum: a navegação do Next não aciona o :target que destaca o pedido. */}
+        {waiting.map((w) => (
+          <a key={w.id} href={`${HUB}/saques#${w.id}`}>
+            <span><b>Saque de {w.brand_name}</b><small>{w.status === 'requested' ? 'Pediu' : 'Aprovado, falta enviar o Pix · pediu'} {ago(w.created_at)}</small></span>
+            <strong>{formatBRL(w.amount_cents)}</strong>
+            <em>{w.status === 'requested' ? 'Aprovar' : 'Pagar'}</em>
+          </a>
+        ))}
+        {queues.map((q) => <Link key={q.href} href={q.href}><span><b>{q.label}</b></span><strong /><em>{q.go}</em></Link>)}
+        {waiting.length || queues.length ? null : <p>Nada agora. Saque, cadastro ou mensagem nova aparece aqui e em um aviso na tela.</p>}
       </section>
 
       <section className="hub-block">

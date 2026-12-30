@@ -216,5 +216,5 @@ export async function setPixRouteOn(id: string, on: boolean, adminId: string): P
   if (!on && !routes.some((r) => r.on && r.id !== id)) throw new AppError('Esta é a única adquirente ligada. Ligue outra antes de desligar.', 400, 'last_route');
   await setSetting(OFF_KEY, routes.filter((r) => (r.id === id ? !on : !r.on)).map((r) => r.provider).join(','));
   await audit({ merchantId: null, actorType: 'admin', actorId: adminId, action: on ? 'pix_route.enabled' : 'pix_route.disabled', target: target.provider });
-  return target.label;
+  return target.institution;
 }

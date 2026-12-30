@@ -67,7 +67,7 @@ export default async function AdminSettings({ searchParams }: { searchParams: Pr
         </div>
       </div>
 
-      <div className="card section">
+      <div className="card section" style={{ maxWidth: 560 }}>
         <h2>Adquirentes do Pix</h2>
         <p className="small">Cada seller escolhe a adquirente no painel dele e vê só o número. Quem não escolhe usa a padrão.</p>
         <HubAcquirers list={routes} from="config" />
