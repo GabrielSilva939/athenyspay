@@ -46,3 +46,23 @@ export function HubAcquirers({ list, from }: { list: AcquirerHealth[]; from: 'in
     </div>
   );
 }
+
+/** Conversão das adquirentes em um botão pequeno, no canto. O resto abre por cima, no clique. */
+export function HubAcquirersPill({ list }: { list: AcquirerHealth[] }) {
+  if (!list.length) return null;
+  const on = list.filter((r) => r.on);
+  const low = on.some((r) => r.low && !r.few);
+  return (
+    <div className="hb-aq">
+      <button type="button" popoverTarget="hb-aq" className={low ? 'low' : ''}>
+        {on.map((r) => <span key={r.id} className={r.low && !r.few ? 'low' : ''}>{r.institution}<b>{r.rate === null ? 'sem dados' : `${Math.round(r.rate * 100)}%`}</b></span>)}
+        {list.length > on.length ? <span>{list.length - on.length === 1 ? '1 desligada' : `${list.length - on.length} desligadas`}</span> : null}
+      </button>
+      <div id="hb-aq" popover="auto">
+        <h2>Adquirentes</h2>
+        <p className="small">Quantos Pix de cada uma foram pagos nos últimos 30 dias.</p>
+        <HubAcquirers list={list} from="inicio" />
+      </div>
+    </div>
+  );
+}
