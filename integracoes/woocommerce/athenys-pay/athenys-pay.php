@@ -17,7 +17,7 @@ define( 'ATHENYS_PAY_VERSION', '0.1.0' );
 define( 'ATHENYS_PAY_FILE', __FILE__ );
 define( 'ATHENYS_PAY_DIR', plugin_dir_path( __FILE__ ) );
 // Endereço da Athenys. Pode ser trocado no wp-config.php para testes.
-defined( 'ATHENYS_PAY_URL' ) || define( 'ATHENYS_PAY_URL', 'https://athenyspay.vercel.app' );
+defined( 'ATHENYS_PAY_URL' ) || define( 'ATHENYS_PAY_URL', 'https://athenyspay.com.br' );
 
 add_action(
 	'before_woocommerce_init',
