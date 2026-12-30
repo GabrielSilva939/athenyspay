@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { requireMerchant } from '@/lib/auth';
+import { canOperate } from '@/lib/domain/users';
 import { MerchantBadge, PageHead } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -35,10 +36,10 @@ export default async function EmAnalisePage() {
           <>
             <h2>Recebemos seu cadastro</h2>
             <p>
-              Seus dados e documentos estão com a equipe Athenys Pay para análise. Você será avisado quando for aprovado e, a partir daí, terá acesso total à plataforma.
+              Seus dados e documentos estão com a equipe Athenys Pay para análise. Quando a análise terminar, o resultado aparece aqui e na Visão geral.
             </p>
             <p className="small muted">
-              Até a aprovação você pode navegar pelo painel, mas não pode criar cobranças, links de pagamento nem chaves de API, nem fazer saques.
+              {canOperate(merchant) ? 'Enquanto isso, cobranças, links e produtos continuam funcionando. Só o saque espera a aprovação.' : 'Até a aprovação você pode navegar pelo painel, mas não pode criar cobranças, links de pagamento nem chaves de API, nem fazer saques.'}
             </p>
           </>
         )}

@@ -62,7 +62,7 @@ export interface KycItem {
   hint: string;
   required: boolean;
   state: KycState;
-  file: { id: string; filename: string; status: string; reviewNote: string | null; createdAt: string; sizeBytes: number } | null;
+  file: { id: string; filename: string; status: string; reviewNote: string | null; createdAt: string; sizeBytes: number; mime: string } | null;
 }
 
 interface FileRow {
@@ -73,6 +73,7 @@ interface FileRow {
   review_note: string | null;
   created_at: string;
   size_bytes: number;
+  mime: string;
 }
 
 /** Último arquivo de cada tipo define o estado daquele item. Mostra os pedidos e, se existirem, os antigos já enviados. */
@@ -80,7 +81,7 @@ export async function getKycItems(merchant: Pick<MerchantRow, 'id' | 'document'>
   const profile = await db().first<{ person_type: 'pf' | 'pj' }>('SELECT person_type FROM merchant_profiles WHERE merchant_id = ?', [merchant.id]);
   const required = requiredKinds(merchant, profile?.person_type ?? null);
   const rows = await db().all<FileRow>(
-    `SELECT id, kind, filename, status, review_note, created_at, size_bytes FROM kyc_files
+    `SELECT id, kind, filename, status, review_note, created_at, size_bytes, mime FROM kyc_files
      WHERE merchant_id = ? ORDER BY created_at DESC, rowid DESC`,
     [merchant.id],
   );
@@ -93,7 +94,7 @@ export async function getKycItems(merchant: Pick<MerchantRow, 'id' | 'document'>
       required: required.includes(kind),
       state: latest ? (latest.status as KycState) : 'missing',
       file: latest
-        ? { id: latest.id, filename: latest.filename, status: latest.status, reviewNote: latest.review_note, createdAt: latest.created_at, sizeBytes: latest.size_bytes }
+        ? { id: latest.id, filename: latest.filename, status: latest.status, reviewNote: latest.review_note, createdAt: latest.created_at, sizeBytes: latest.size_bytes, mime: latest.mime }
         : null,
     };
   });
@@ -151,6 +152,7 @@ export async function uploadKycFile(
   filenameInput: string,
   bytes: Buffer,
   actorId: string,
+  via: 'painel' | 'celular' = 'painel',
 ): Promise<string> {
   if (!(KYC_KIND_IDS as string[]).includes(kindInput)) throw new AppError('Tipo de documento inválido.', 400, 'invalid_kind');
   const kind = kindInput as KycKind;
@@ -176,8 +178,14 @@ export async function uploadKycFile(
     [id, merchant.id, kind, safeFilename(filenameInput), mime, bytes.length, sha, chunks.length, actorId, now],
   );
   try {
-    for (let seq = 0; seq < chunks.length; seq++) {
-      await db().run('INSERT INTO kyc_chunks (file_id, seq, data) VALUES (?, ?, ?)', [id, seq, seal(chunks[seq], 'data')]);
+    // Seis partes por vez: uma foto grava em poucos segundos. Espera o grupo inteiro antes de seguir,
+    // para nenhuma parte ser gravada depois da limpeza abaixo.
+    for (let from = 0; from < chunks.length; from += 6) {
+      const group = await Promise.allSettled(
+        chunks.slice(from, from + 6).map((data, i) => db().run('INSERT INTO kyc_chunks (file_id, seq, data) VALUES (?, ?, ?)', [id, from + i, seal(data, 'data')])),
+      );
+      const failed = group.find((r) => r.status === 'rejected');
+      if (failed) throw (failed as PromiseRejectedResult).reason;
     }
   } catch (err) {
     // Não deixa arquivo pela metade: remove o que foi gravado.
@@ -191,9 +199,34 @@ export async function uploadKycFile(
     actorId,
     action: 'kyc.uploaded',
     target: id,
-    details: { kind, mime, sizeBytes: bytes.length },
+    details: { kind, mime, sizeBytes: bytes.length, via },
   });
   return id;
+}
+
+/** Envios por loja em 24 horas: sobra para refazer fotos e impede encher o banco. */
+export const KYC_UPLOADS_PER_DAY = 40;
+
+/** Envio feito pelo seller, no painel ou pelo QR Code: só com o cadastro aberto, e sem trocar documento já aprovado. */
+export async function submitKycFile(
+  merchant: Pick<MerchantRow, 'id' | 'document' | 'status'>,
+  kind: string,
+  filename: string,
+  bytes: Buffer,
+  actorId: string,
+  via: 'painel' | 'celular' = 'painel',
+): Promise<KycItem[]> {
+  if (!['incomplete', 'rejected'].includes(merchant.status)) {
+    throw new AppError('Os documentos estão travados enquanto a equipe analisa o cadastro.', 409, 'locked');
+  }
+  const [items, sent] = await Promise.all([
+    getKycItems(merchant),
+    db().first<{ n: number }>('SELECT COUNT(*) AS n FROM kyc_files WHERE merchant_id = ? AND created_at > ?', [merchant.id, new Date(Date.now() - 86_400_000).toISOString()]),
+  ]);
+  if (items.some((i) => i.kind === kind && i.state === 'approved')) throw new AppError('Este documento já foi aprovado.', 409, 'already_approved');
+  if (Number(sent?.n ?? 0) >= KYC_UPLOADS_PER_DAY) throw new AppError('Você enviou muitos arquivos hoje. Tente amanhã ou fale com o suporte.', 429, 'too_many_files');
+  await uploadKycFile(merchant, kind, filename, bytes, actorId, via);
+  return getKycItems(merchant);
 }
 
 export async function readKycFile(fileId: string): Promise<{ filename: string; mime: string; sha256: string; bytes: Buffer; merchantId: string } | null> {

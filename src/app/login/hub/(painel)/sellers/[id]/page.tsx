@@ -10,6 +10,7 @@ import { getKycItems } from '@/lib/domain/kyc';
 import { getProfile, missingProfileFields } from '@/lib/domain/profile';
 import { resolveTerms } from '@/lib/domain/terms';
 import { FeeForm } from '@/components/hub-ui';
+import { KycReview } from '@/components/kyc-review';
 import { CopyButton, SubmitButton } from '@/components/client-ui';
 import { Empty, Flash, MerchantBadge, PageHead, PaymentBadge, WithdrawalBadge } from '@/components/ui';
 import { supportUrl } from '@/lib/support';
@@ -110,7 +111,19 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
       {m.status === 'under_review' ? (
         <section className="hub-sec">
           <h2>Cadastro para aprovar</h2>
-          <p>{blocking.length ? `Ainda falta: ${blocking.map((i) => i.label).join(', ')}.` : 'Confira os documentos abaixo. Ao aprovar, os que estão em análise são aprovados juntos.'}{missing.length ? ` Dados em branco: ${missing.join(', ')}.` : ''}</p>
+          <p>{blocking.length ? `Ainda falta: ${blocking.map((i) => i.label).join(', ')}.` : 'Compare as fotos com os dados. Ao aprovar o cadastro, as fotos em análise são aprovadas juntas.'}{missing.length ? ` Dados em branco: ${missing.join(', ')}.` : ''}</p>
+          <KycReview
+            merchantId={m.id}
+            review={reviewKycAction}
+            docs={kyc.flatMap((i) => (i.file ? [{ id: i.file.id, label: i.label, state: i.state, pdf: i.file.mime === 'application/pdf', sentAt: formatDateTime(i.file.createdAt), note: i.file.reviewNote }] : []))}
+            data={([
+              [profile?.person_type === 'pj' ? 'Responsável' : 'Nome', profile?.responsible_name || m.legal_name],
+              ...(profile?.person_type === 'pj' ? [['Razão social', m.legal_name]] : []),
+              [profile?.person_type === 'pj' ? 'CNPJ' : 'CPF', fullDoc(m.document)],
+              ['Nascimento', profile?.birth_date?.split('-').reverse().join('/')],
+              ...(profile?.person_type === 'pj' ? [] : [['Nome da mãe', profile?.mother_name]]),
+            ] as [string, string | null | undefined][]).map(([label, value]) => [label, value || 'Não informado'])}
+          />
           <div className="row">
             <form action={reviewMerchantAction.bind(null, 'approve')}><input type="hidden" name="id" value={m.id} /><SubmitButton className="btn-primary" pendingLabel="Aprovando…" disabled={blocking.length > 0}>Aprovar cadastro</SubmitButton></form>
             <form action={reviewMerchantAction.bind(null, 'reject')} className="row"><input type="hidden" name="id" value={m.id} /><input name="reason" required minLength={3} maxLength={300} placeholder="Motivo da recusa" aria-label="Motivo da recusa" /><SubmitButton className="btn-danger" pendingLabel="Recusando…">Recusar</SubmitButton></form>
@@ -130,12 +143,6 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
               <span>
                 <b>{item.label}</b>
                 <small>{item.file ? <a href={`/api/internal/kyc/${item.file.id}`} target="_blank" rel="noopener">Abrir {item.file.filename}</a> : item.required ? 'Obrigatório' : 'Opcional'}{item.file?.reviewNote ? ` · ${item.file.reviewNote}` : ''}</small>
-                {item.file && item.state === 'pending' ? (
-                  <span className="row hub-kyc">
-                    <form action={reviewKycAction}><input type="hidden" name="merchant_id" value={m.id} /><input type="hidden" name="file_id" value={item.file.id} /><input type="hidden" name="op" value="approve" /><button className="btn-sm" type="submit">Aprovar</button></form>
-                    <form action={reviewKycAction} className="row"><input type="hidden" name="merchant_id" value={m.id} /><input type="hidden" name="file_id" value={item.file.id} /><input type="hidden" name="op" value="reject" /><input name="note" required maxLength={300} placeholder="Motivo" aria-label={`Motivo para recusar ${item.label}`} /><button className="btn-sm btn-danger" type="submit">Recusar</button></form>
-                  </span>
-                ) : null}
               </span>
               <span className={`badge ${KYC[item.state][0]}`}>{KYC[item.state][1]}</span>
             </div>

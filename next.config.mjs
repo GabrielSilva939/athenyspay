@@ -4,7 +4,7 @@ const nextConfig = {
   poweredByHeader: false,
   serverExternalPackages: ['better-sqlite3'],
   experimental: {
-    // Três documentos de até 1 MB cada num só envio (o limite da Vercel é 4,5 MB).
+    // Margem para formulários com imagens (o limite da Vercel é 4,5 MB).
     serverActions: { bodySizeLimit: '4mb' },
   },
   async rewrites() {
@@ -19,7 +19,8 @@ const nextConfig = {
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          // Câmera só para as páginas da própria Athenys (fotos dos documentos). O navegador ainda pede a permissão da pessoa.
+          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=()' },
         ],
       },
     ];
