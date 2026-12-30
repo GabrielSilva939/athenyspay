@@ -1,7 +1,7 @@
 import { db } from '../db';
 import { seal } from '../vault';
-import { isValidDocument } from '../document';
-import { checkoutNeedsPayer, pixNeedsPayer } from './pix-route';
+import { isValidDocument, phoneWithArea } from '../document';
+import { checkoutNeeds, pixNeeds, type PixNeeds } from './pix-route';
 import { finalBuyer, itemsCents, methodLabel, orderDescription, readCheckout, type CheckoutOrder } from '../checkout-api';
 import { ASK_ALL, readBuyer, type Buyer } from '../handoff';
 import type { OrderRoute, ShippingMethod } from '../physical';
@@ -35,6 +35,8 @@ export type CheckoutSession = {
   payment: PaidRow | null;
   /** Cobranças que já venceram: cada uma libera um Pix novo. */
   closed: number;
+  /** A adquirente em uso só gera o Pix com o celular do comprador. */
+  needsPhone: boolean;
 };
 
 const isPaid = (p: PaymentRow | null) => p?.status === 'paid' || p?.status === 'refunded';
@@ -48,31 +50,35 @@ function readSession(row: SessionRow, payments: PaidRow[]): CheckoutSession {
     createdAt: row.created_at,
     payment: payments.find(isPaid) ?? payments[0] ?? null,
     closed: payments.filter((p) => p.status !== 'pending').length,
+    needsPhone: false,
   };
 }
 
 export async function getCheckout(id: string, merchantId?: string, storeId?: string | null): Promise<CheckoutSession | null> {
-  const [row, payments, needsPayer] = await Promise.all([
+  const [row, payments, needs] = await Promise.all([
     db().first<SessionRow>('SELECT * FROM checkout_sessions WHERE id = ?', [id]),
     db().all<PaidRow>(
       'SELECT p.*, c.buyer, c.shipping FROM checkout_payments c JOIN payments p ON p.id = c.payment_id WHERE c.checkout_id = ? ORDER BY p.created_at DESC',
       [id],
     ),
-    checkoutNeedsPayer(id),
+    checkoutNeeds(id),
   ]);
   if (!row || (merchantId && row.merchant_id !== merchantId)) return null;
   const session = readSession(row, payments);
-  if (needsPayer) session.order = askPayer(session.order);
+  session.order = askNeeded(session.order, needs);
+  session.needsPhone = needs.phone;
   return storeId && session.order.storeId !== storeId ? null : session;
 }
 
-/** A adquirente exige e-mail e CPF ou CNPJ: o checkout pede o que a loja não enviou. */
-function askPayer(order: CheckoutOrder): CheckoutOrder {
-  return { ...order, ask: { ...order.ask, customer: order.ask.customer || !order.buyer?.email, document: order.ask.document || !isValidDocument(order.buyer?.document) } };
+/** O checkout pede o que a adquirente exige e a loja não enviou. */
+function askNeeded(order: CheckoutOrder, needs: PixNeeds): CheckoutOrder {
+  const { ask, buyer } = order;
+  const customer = (needs.payer && !buyer?.email) || (needs.phone && !phoneWithArea(buyer?.phone));
+  return { ...order, ask: { ...ask, customer: ask.customer || customer, document: ask.document || (needs.payer && !isValidDocument(buyer?.document)) } };
 }
 
 async function openSession(merchantId: string, order: CheckoutOrder): Promise<CheckoutSession> {
-  const row: SessionRow = { id: newId('chk'), merchant_id: merchantId, data: JSON.stringify((await pixNeedsPayer(merchantId)) ? askPayer(order) : order), expires_at: addMinutes(OPEN_MINUTES), created_at: nowIso() };
+  const row: SessionRow = { id: newId('chk'), merchant_id: merchantId, data: JSON.stringify(askNeeded(order, await pixNeeds(merchantId))), expires_at: addMinutes(OPEN_MINUTES), created_at: nowIso() };
   await db().run('INSERT INTO checkout_sessions (id, merchant_id, data, expires_at, created_at) VALUES (?, ?, ?, ?, ?)', [row.id, row.merchant_id, seal(row.data, 'data'), row.expires_at, row.created_at]);
   await runAfterResponse(() =>
     db().run('DELETE FROM checkout_sessions WHERE merchant_id = ? AND expires_at < ? AND id NOT IN (SELECT checkout_id FROM checkout_payments)', [merchantId, addMinutes(-KEEP_DAYS * 1440)]),
@@ -155,7 +161,7 @@ export async function payCheckout(id: string, form: FormData, tracking: SaleTrac
   const buyer = finalBuyer(o, readBuyer(form.entries()));
   if (buyer.name.length < 3) throw new AppError('Informe o seu nome completo.', 400, 'invalid_customer');
   if (o.ask.customer && !buyer.email) throw new AppError('Informe o seu e-mail.', 400, 'invalid_customer');
-  if (o.ask.customer && o.shipping.length && buyer.phone.length < 10) throw new AppError('Informe um celular com DDD.', 400, 'invalid_customer');
+  if (o.ask.customer && (o.shipping.length || s.needsPhone) && buyer.phone.length < 10) throw new AppError('Informe um celular com DDD.', 400, 'invalid_customer');
   if (o.ask.document && !buyer.document) throw new AppError('Informe um CPF ou CNPJ válido.', 400, 'invalid_customer');
   if (o.shipping.length) cleanShippingInput(buyer);
   const method = o.shipping.find((m) => m.id === form.get('shippingMethod')) ?? o.shipping[0] ?? null;

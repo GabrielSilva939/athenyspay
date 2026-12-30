@@ -47,6 +47,8 @@ export interface PixProvider {
   readonly capabilities: ProviderCapabilities;
   /** O parceiro só gera o Pix com e-mail e CPF ou CNPJ do comprador: o checkout passa a pedir os dois. */
   readonly needsPayer?: boolean;
+  /** Também exige o celular do comprador, com DDD. */
+  readonly needsPhone?: boolean;
   createSubaccount(input: { merchantId: string; name: string; document: string }): Promise<{ ref: string }>;
   createCharge(input: ChargeRequest): Promise<ChargeResult>;
   /** `fresh`: ignora uma resposta guardada há pouco (usado quando o parceiro avisa que algo mudou). */

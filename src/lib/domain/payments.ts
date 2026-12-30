@@ -6,7 +6,7 @@ import { buildPixCode } from '../pix';
 import { getPixProvider, pixProviderNamed } from '../providers';
 import { pixRouteFor } from './pix-route';
 import { assertProviderReady, newTxid } from './provider';
-import { isValidDocument } from '../document';
+import { isValidDocument, phoneWithArea } from '../document';
 import { AppError, addMinutes, assertAmountCents, isValidEmail, newId, nowIso } from '../util';
 import { allDone, runAfterResponse } from '../background';
 import { audit } from './audit';
@@ -79,7 +79,7 @@ export interface CreatePaymentInput {
   /** Loja conectada dona da cobrança. */
   storeId?: string | null;
   /**
-   * Quando não há a quem pedir o e-mail e o CPF que a rota escolhida exige (site da loja pela API, cobrança refeita),
+   * Quando não há a quem pedir o e-mail, o CPF ou o celular que a rota escolhida exige (site da loja pela API, cobrança refeita),
    * a cobrança sai pela rota padrão. No checkout e no painel, quem preenche é avisado e a escolha da conta vale sempre.
    */
   keepSale?: boolean;
@@ -111,13 +111,15 @@ export async function createPayment(
   const postbackUrl = input.postbackUrl ? assertSafeWebhookUrl(input.postbackUrl) : null;
   const customerDocument = input.customerDocument?.replace(/\D/g, '') || null;
   const payerKnown = !!email && isValidDocument(customerDocument);
+  const phone = phoneWithArea(input.metadata?.phone);
   // Em produção cada consulta ao banco é uma chamada HTTP: o que não depende um do outro vai junto.
   // Sem parceiro: chave Pix estática da plataforma. Com parceiro: cobrança criada na rota que a conta escolheu.
-  const [settings, terms, provider] = await Promise.all([getSettings(), resolveTerms(merchant.id, 'pix'), pixRouteFor(merchant.id, input.keepSale && !payerKnown)]);
+  const [settings, terms, provider] = await Promise.all([getSettings(), resolveTerms(merchant.id, 'pix'), pixRouteFor(merchant.id, input.keepSale ? { payer: !payerKnown, phone: !phone } : undefined)]);
   if (provider?.needsPayer) {
     if (!email) throw new AppError('Informe o e-mail do comprador.', 400, 'invalid_customer');
     if (!isValidDocument(customerDocument)) throw new AppError('Informe um CPF ou CNPJ válido do comprador.', 400, 'invalid_customer');
   }
+  if (provider?.needsPhone && !phone) throw new AppError('Informe o celular do comprador, com DDD.', 400, 'invalid_customer');
 
   const subaccountRef = provider ? await assertProviderReady(merchant.id, provider) : null;
   const id = newId('pay');
@@ -133,7 +135,7 @@ export async function createPayment(
       description: input.description?.trim() || `Cobrança ${id}`,
       expiresInSeconds: settings.paymentTtlMinutes * 60,
       subaccountRef,
-      payer: { name: customerName, email, document: customerDocument, phone: input.metadata?.phone?.replace(/\D/g, '') || null },
+      payer: { name: customerName, email, document: customerDocument, phone },
     });
     pixCode = charge.copyPaste;
     if (charge.expiresAt) expiresAt = charge.expiresAt;

@@ -6,6 +6,7 @@ type Route = {
   id: string;
   label: string;
   needsPayer: boolean;
+  needsPhone: boolean;
   isDefault: boolean;
   on: boolean;
   stats: { rate: number | null; few: boolean; own: { paid: number; total: number }; seconds: number | null };
@@ -93,7 +94,7 @@ export function AcquirerPicker({ routes, current, paused, fee, canEdit, choose }
                 <div><dt>Na sua conta</dt><dd>{own.total ? `${pct(own.paid / own.total)}%` : 'Sem vendas'}</dd></div>
                 <div><dt>Tempo médio até pagar</dt><dd>{seconds === null ? 'Sem vendas' : duration(seconds)}</dd></div>
                 <div><dt>Sua taxa</dt><dd>{fee}</dd></div>
-                <div><dt>CPF e e-mail</dt><dd>{r.needsPayer ? 'Obrigatórios' : 'Opcionais'}</dd></div>
+                <div><dt>{r.needsPhone ? 'CPF, e-mail e celular' : 'CPF e e-mail'}</dt><dd>{r.needsPayer ? 'Obrigatórios' : 'Opcionais'}</dd></div>
               </dl>
               {!r.on ? (
                 <p className="aq-fix">Estamos arrumando esta adquirente. {paused === r.id ? `Enquanto isso, seu Pix sai pela ${routes.find((x) => x.id === active)?.label}, e volta para ela quando ficar pronta.` : 'Ela volta a aparecer para escolha quando ficar pronta.'}</p>
@@ -109,7 +110,7 @@ export function AcquirerPicker({ routes, current, paused, fee, canEdit, choose }
       </p>
       <p className="aq-note small muted">
         Conversão é quantos Pix gerados foram pagos nos últimos 30 dias, somando todas as contas da Athenys.
-        {main && !main.needsPayer && routes.some((r) => r.on && r.needsPayer) ? ` Só na API: se o seu site não enviar o CPF e o e-mail do comprador, a cobrança sai pela ${main.label}, para você não perder a venda.` : ''}
+        {main && !main.needsPayer && routes.some((r) => r.on && r.needsPayer) ? ` Só na API: se o seu site não enviar os dados que a adquirente exige do comprador, a cobrança sai pela ${main.label}, para você não perder a venda.` : ''}
       </p>
     </>
   );

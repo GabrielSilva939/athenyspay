@@ -1,6 +1,7 @@
 import { AppError } from '../util';
 import { efiConfigFromEnv, EfiProvider } from './efi';
 import { elevaConfigFromEnv, ElevaProvider } from './eleva';
+import { medusaConfigFromEnv, MedusaProvider } from './medusa';
 import type { PixProvider } from './types';
 
 export * from './types';
@@ -18,6 +19,10 @@ const BUILD: Record<string, () => PixProvider | null> = {
   eleva: () => {
     const cfg = elevaConfigFromEnv();
     return cfg && new ElevaProvider(cfg);
+  },
+  medusa: () => {
+    const cfg = medusaConfigFromEnv();
+    return cfg && new MedusaProvider(cfg);
   },
 };
 
@@ -42,7 +47,7 @@ export function pixProviderNamed(name: string): PixProvider | null {
 
 /**
  * Provedor de Pix padrão. `null` = modo atual (chave Pix estática da plataforma, confirmação manual/simulada).
- * Com PIX_PROVIDER=efi ou eleva, as cobranças novas passam por ele, a não ser que a conta tenha escolhido
+ * Com PIX_PROVIDER=efi, eleva ou medusa, as cobranças novas passam por ele, a não ser que a conta tenha escolhido
  * outra rota (veja domain/pix-route.ts).
  */
 export function getPixProvider(): PixProvider | null {

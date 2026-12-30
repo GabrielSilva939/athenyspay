@@ -11,6 +11,7 @@ export default async function NewChargePage({ searchParams }: { searchParams: Pr
   const { merchant } = await requireMerchant();
   const [sp, acquirer] = await Promise.all([searchParams, activeAcquirer(merchant.id)]);
   const needsPayer = !!acquirer?.needsPayer;
+  const needsPhone = !!acquirer?.needsPhone;
   const approved = canOperate(merchant);
 
   return (
@@ -45,8 +46,8 @@ export default async function NewChargePage({ searchParams }: { searchParams: Pr
           </div>
           {needsPayer ? (
             <label>
-              Celular com DDD (recomendado)
-              <input name="phone" type="tel" inputMode="tel" maxLength={20} placeholder="(11) 90000-0000" />
+              Celular com DDD{needsPhone ? '' : ' (recomendado)'}
+              <input name="phone" type="tel" required={needsPhone} inputMode="tel" maxLength={20} placeholder="(11) 90000-0000" />
             </label>
           ) : null}
           <label>
@@ -55,7 +56,7 @@ export default async function NewChargePage({ searchParams }: { searchParams: Pr
           </label>
           {acquirer?.label ? (
             <p className="small">
-              Sai pela <b>{acquirer.label}</b>{needsPayer ? ', que exige o e-mail e o CPF ou CNPJ de quem paga' : ''}. <Link href="/dashboard/adquirentes">Trocar</Link>
+              Sai pela <b>{acquirer.label}</b>{needsPayer ? `, que exige ${needsPhone ? 'o e-mail, o celular' : 'o e-mail'} e o CPF ou CNPJ de quem paga` : ''}. <Link href="/dashboard/adquirentes">Trocar</Link>
             </p>
           ) : null}
           <div className="row">

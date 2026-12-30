@@ -35,7 +35,7 @@ export function HubAcquirers({ list, from }: { list: AcquirerHealth[]; from: 'in
             ) : other ? (
               <details>
                 <summary className={r.low ? 'strong' : ''}>Desligar para arrumar</summary>
-                <p>Quem usa a {r.institution} passa na hora para a {other.institution} e vê a {r.label} em manutenção.{other.needsPayer && !r.needsPayer ? ` Na ${other.institution}, o comprador precisa informar CPF e e-mail.` : ''}</p>
+                <p>Quem usa a {r.institution} passa na hora para a {other.institution} e vê a {r.label} em manutenção.{(other.needsPayer && !r.needsPayer) || (other.needsPhone && !r.needsPhone) ? ` Na ${other.institution}, o comprador precisa informar CPF${other.needsPhone ? ', e-mail e celular' : ' e e-mail'}.` : ''}</p>
                 <form action={setPixRouteAction}>{hidden}<button type="submit" className="btn-sm btn-danger">Desligar agora</button></form>
               </details>
             ) : <p className="only">É a única ligada. Ligue outra para poder desligar esta.</p>}

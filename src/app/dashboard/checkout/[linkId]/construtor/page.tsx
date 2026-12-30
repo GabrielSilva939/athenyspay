@@ -1,4 +1,4 @@
-import { pixNeedsPayer } from '@/lib/domain/pix-route';
+import { pixNeeds } from '@/lib/domain/pix-route';
 import { notFound } from 'next/navigation';
 import { requireMerchant } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -32,11 +32,11 @@ export default async function CheckoutBuilderPage({ params }: { params: Promise<
     getCheckoutLayout(link.id),
     getSettings(),
   ]);
-  const [ps, physical, perks, needsPayer] = await Promise.all([
+  const [ps, physical, perks, needs] = await Promise.all([
     product ? getProductSettings(product.id, product.kind) : null,
     product?.kind === 'physical' ? loadPhysicalOffer(product, extras.image_url) : null,
     product?.kind === 'physical' ? getPerks(link.id) : NO_PERKS,
-    pixNeedsPayer(merchant.id),
+    pixNeeds(merchant.id),
   ]);
   const backHref = product ? `/dashboard/produtos/${product.id}/checkout` : `/dashboard/checkout/${link.id}`;
   // Sem página montada, produto físico começa do visual claro que o comprador já vê.
@@ -70,8 +70,8 @@ export default async function CheckoutBuilderPage({ params }: { params: Promise<
         guaranteeDays: extras.guarantee_days || ps?.guarantee_days || 0,
         testimonials: extras.testimonials,
         salesCount: null,
-        requirePhone: extras.require_phone,
-        requireDocument: extras.require_document || needsPayer,
+        requirePhone: extras.require_phone || needs.phone,
+        requireDocument: extras.require_document || needs.payer,
         pixMinutes: settings.paymentTtlMinutes,
         needsAddress: !!ps?.request_address,
         confirmEmail: !!ps?.confirm_email,

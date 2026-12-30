@@ -70,6 +70,7 @@ class Athenys_Pay_Orders {
 					'name'     => mb_substr( $name ? $name : $order->get_billing_company(), 0, 120 ),
 					'email'    => $order->get_billing_email(),
 					'document' => self::document( $order ),
+					'phone'    => $order->get_billing_phone(),
 				)
 			),
 			'metadata'           => array( 'store' => 'woocommerce', 'order_id' => (string) $order->get_id() ),

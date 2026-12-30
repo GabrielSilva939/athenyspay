@@ -1,4 +1,5 @@
 import { withApiAuth, readJson, ok } from '@/lib/api';
+import { phoneWithArea } from '@/lib/document';
 import { AppError, parseDateParam } from '@/lib/util';
 import { createPayment, listPayments, serializePayment, serializePaymentWithQr } from '@/lib/domain/payments';
 import { chargeWithCoupon } from '@/lib/domain/growth';
@@ -29,6 +30,7 @@ async function charge(req: Request, merchant: MerchantRow, storeId: string | nul
     throw new AppError('O campo "amount" deve ser um inteiro em centavos (ex.: 1050 = R$ 10,50).', 400, 'invalid_amount');
   }
   const customer = body.customer ?? {};
+  const phone = phoneWithArea(customer.phone);
   const metadata = body.metadata && typeof body.metadata === 'object' ? (body.metadata as Record<string, string>) : null;
   const sentKey = req.headers.get('idempotency-key');
   if (sentKey && sentKey.length > 255) throw new AppError('Idempotency-Key muito longa.');
@@ -47,7 +49,7 @@ async function charge(req: Request, merchant: MerchantRow, storeId: string | nul
       customerName: String(customer.name ?? ''),
       customerEmail: customer.email ? String(customer.email) : null,
       customerDocument: customer.document ? String(customer.document) : null,
-      metadata: { ...(metadata ?? {}), ...(externalReference ? { external_reference: externalReference } : {}), ...couponMeta },
+      metadata: { ...(metadata ?? {}), ...(phone ? { phone } : {}), ...(externalReference ? { external_reference: externalReference } : {}), ...couponMeta },
       postbackUrl,
       idempotencyKey,
       storeId,
