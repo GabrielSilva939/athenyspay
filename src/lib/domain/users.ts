@@ -22,7 +22,9 @@ export async function loginUser(rawEmail: string, password: string): Promise<Use
   }
 
   const user = await db().first<UserRow>('SELECT * FROM users WHERE email = ?', [email]);
-  if (!user || !verifyPassword(password, user.password_hash)) {
+  // Conta da equipe (entra só pelo painel próprio) e conta excluída respondem igual a uma senha errada.
+  const right = !!user && verifyPassword(password, user.password_hash);
+  if (!user || !right || user.role !== 'merchant' || user.email.startsWith('excluida:')) {
     await db().run('INSERT INTO login_attempts (email, created_at) VALUES (?, ?)', [email, nowIso()]);
     throw new AppError('E-mail ou senha incorretos.', 401, 'invalid_credentials');
   }

@@ -13,7 +13,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!user) return new Response('Não autenticado', { status: 401 });
   const file = await readKycFile(id);
   if (!file) return new Response('Não encontrado', { status: 404 });
-  if (user.role !== 'admin') {
+  if (!admin) {
     // Documentos pessoais: só dono ou quem gerencia o cadastro (settings.manage) da loja dona do arquivo.
     const access = await getActiveAccess(user.id);
     if (!access || access.merchantId !== file.merchantId || !hasPermission(access.role, 'settings.manage')) {

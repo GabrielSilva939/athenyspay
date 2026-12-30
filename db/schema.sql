@@ -928,3 +928,97 @@ CREATE TABLE IF NOT EXISTS merchant_pix_routes (
   provider TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Painel da Athenys (/login/hub): segundo fator, sessões, quem entrou e avisos.
+CREATE TABLE IF NOT EXISTS admin_totp (
+  user_id TEXT PRIMARY KEY REFERENCES users(id),
+  totp_secret TEXT NOT NULL,
+  confirmed_at TEXT,
+  last_step INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS admin_backup_codes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_backup_user ON admin_backup_codes(user_id);
+
+-- Senha conferida, esperando o código do celular. O id é o hash do token do cookie.
+CREATE TABLE IF NOT EXISTS admin_challenges (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  session_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  ip TEXT,
+  user_agent TEXT,
+  place TEXT,
+  created_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_sessions_user ON admin_sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS admin_entries (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  email TEXT NOT NULL,
+  result TEXT NOT NULL,
+  ip TEXT,
+  user_agent TEXT,
+  place TEXT,
+  device TEXT,
+  new_device INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_entries_created ON admin_entries(created_at);
+CREATE INDEX IF NOT EXISTS idx_admin_entries_email ON admin_entries(email, created_at);
+
+-- Separado das inscrições dos lojistas: o mesmo navegador pode receber os dois tipos de aviso.
+CREATE TABLE IF NOT EXISTS admin_push (
+  endpoint TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  user_agent TEXT,
+  created_at TEXT NOT NULL
+);
+
+-- Conta bloqueada ou excluída pela Athenys. Vendas e lançamentos continuam guardados.
+CREATE TABLE IF NOT EXISTS merchant_controls (
+  merchant_id TEXT PRIMARY KEY REFERENCES merchants(id),
+  previous_status TEXT,
+  closed_at TEXT,
+  closed_email TEXT,
+  closed_by TEXT,
+  updated_at TEXT NOT NULL
+);
+
+-- Chamados de suporte abertos pelo painel do lojista.
+CREATE TABLE IF NOT EXISTS support_tickets (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  topic TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_support_status ON support_tickets(status, updated_at);
+CREATE INDEX IF NOT EXISTS idx_support_merchant ON support_tickets(merchant_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS support_messages (
+  id TEXT PRIMARY KEY,
+  ticket_id TEXT NOT NULL REFERENCES support_tickets(id),
+  author TEXT NOT NULL,
+  author_id TEXT,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_support_messages ON support_messages(ticket_id, created_at);

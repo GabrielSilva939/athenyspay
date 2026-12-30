@@ -58,6 +58,9 @@ test('restringir marca a conta e derruba as sessões; liberar desfaz', async () 
 });
 
 test('excluir remove a conta administrativa', async () => {
+  // Só duas pessoas têm acesso: a vaga abre quando a outra conta é restringida.
+  await assert.rejects(createAdmin(rootId, { email: 'temp@example.com', name: 'Temporária' }), /Só 2 pessoas/);
+  await setAdminRestricted(rootId, (await listAdmins()).find((a) => a.email === 'novo@example.com')!.id, true);
   const created = await createAdmin(rootId, { email: 'temp@example.com', name: 'Temporária' });
   await deleteAdmin(rootId, created.id);
   const gone = await db().first('SELECT id FROM users WHERE id = ?', [created.id]);

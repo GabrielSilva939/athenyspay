@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function RegisterPage({ searchParams }: { searchParams: Promise<{ erro?: string }> }) {
   const user = await getCurrentUser();
-  if (user) redirect(user.role === 'admin' ? '/admin' : '/dashboard');
+  if (user?.role === 'merchant') redirect('/dashboard');
   const sp = await searchParams;
   return (
     <AuthStage mode="cadastro">

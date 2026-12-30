@@ -1,7 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { createSession, destroySession, deleteUserSessions, getAdminSession, getCurrentUser, ADMIN_COOKIE, SESSION_COOKIE } from '@/lib/auth';
+import { createHubSession, createSession, destroySession, deleteUserSessions, entryContext, getAdminSession, getCurrentUser, SESSION_COOKIE } from '@/lib/auth';
 import { changePassword, updateDisplayName } from '@/lib/domain/account';
 import { errorMessage } from '@/lib/util';
 
@@ -13,13 +13,14 @@ const str = (fd: FormData, key: string) => String(fd.get(key) ?? '');
  */
 export async function changePasswordAction(fd: FormData) {
   const area = str(fd, 'area') === 'admin' ? 'admin' : 'merchant';
-  const back = area === 'admin' ? '/admin/conta' : '/dashboard/cadastro';
+  const back = area === 'admin' ? '/login/hub/conta' : '/dashboard/cadastro';
   try {
     const user = area === 'admin' ? await getAdminSession() : await getCurrentUser();
-    if (!user) redirect(area === 'admin' ? '/admin/entrar' : '/login');
+    if (!user) redirect(area === 'admin' ? '/login/hub/entrar' : '/login');
     await changePassword(user.id, str(fd, 'current_password'), str(fd, 'new_password'), str(fd, 'confirm_password'));
     await deleteUserSessions(user.id);
-    await createSession(user.id, area === 'admin' ? ADMIN_COOKIE : SESSION_COOKIE);
+    if (area === 'admin') await createHubSession(user.id, await entryContext());
+    else await createSession(user.id, SESSION_COOKIE);
   } catch (err) {
     redirect(`${back}?erro=${encodeURIComponent(errorMessage(err))}`);
   }
@@ -29,12 +30,12 @@ export async function changePasswordAction(fd: FormData) {
 export async function updateDisplayNameAction(fd: FormData) {
   try {
     const admin = await getAdminSession();
-    if (!admin) redirect('/admin/entrar');
+    if (!admin) redirect('/login/hub/entrar');
     await updateDisplayName(admin.id, str(fd, 'name'));
   } catch (err) {
-    redirect(`/admin/conta?erro=${encodeURIComponent(errorMessage(err))}`);
+    redirect(`/login/hub/conta?erro=${encodeURIComponent(errorMessage(err))}`);
   }
-  redirect(`/admin/conta?ok=${encodeURIComponent('Nome atualizado.')}`);
+  redirect(`/login/hub/conta?ok=${encodeURIComponent('Nome atualizado.')}`);
 }
 
 export async function signOutEverywhereAction() {

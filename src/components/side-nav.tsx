@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
-export type NavItem = { href: string; label: string; icon: IconName };
+export type NavItem = { href: string; label: string; icon: IconName; /** Quantos itens esperam uma ação. */ count?: number };
 export type NavGroup = { title?: string; items: NavItem[] };
 
 export type IconName =
@@ -70,11 +70,12 @@ export function SideNav({ groups }: { groups: NavGroup[] }) {
         <div key={gi} className="nav-group">
           {group.title ? <div className="group">{group.title}</div> : null}
           {group.items.map((item) => {
-            const active = item.href === '/dashboard' || item.href === '/admin' ? pathname === item.href : pathname.startsWith(item.href);
+            const active = item.href === '/dashboard' || item.href === '/login/hub' ? pathname === item.href : pathname.startsWith(item.href);
             return (
               <Link key={item.href} href={item.href} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}>
                 <Icon name={item.icon} />
                 <span>{item.label}</span>
+                {item.count ? <b className="nav-n" aria-label={`${item.count} esperando`}>{item.count > 99 ? '99+' : item.count}</b> : null}
               </Link>
             );
           })}

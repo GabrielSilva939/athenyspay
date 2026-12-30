@@ -24,6 +24,7 @@ export const SEALED_FIELDS = [
   { table: 'app_integrations', pk: ['endpoint_id'], columns: ['credentials'] },
   { table: 'meta_capi', pk: ['merchant_id'], columns: ['access_token'] },
   { table: 'meta_ads_conn', pk: ['merchant_id'], columns: ['access_token'] },
+  { table: 'admin_totp', pk: ['user_id'], columns: ['totp_secret'] },
 ] as const;
 
 export type SealedColumn = (typeof SEALED_FIELDS)[number]['columns'][number];
