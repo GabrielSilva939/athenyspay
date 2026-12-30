@@ -6,6 +6,7 @@ import { setSetting } from './settings';
 
 /**
  * Rota do Pix: por qual parceiro saem as cobranças de cada conta. Quem não escolhe usa a padrão (PIX_PROVIDER).
+ * A equipe pode desligar qualquer uma, até a padrão: quem estava nela passa na hora para a próxima ligada e volta quando ela for religada.
  * A cobrança já criada continua no parceiro em que nasceu, mesmo se a conta trocar de rota depois.
  */
 const OFF_KEY = 'pix_routes_off';
@@ -30,16 +31,31 @@ function readRoute(id: string, owner = '?'): Promise<RouteRow | undefined> {
   );
 }
 
-/** A escolha da conta. Uma rota desligada pela plataforma, ou sem chaves, volta para a padrão. */
-function resolveRoute(row: RouteRow | undefined, main: PixProvider): PixProvider {
-  if (!row?.chosen || row.chosen === main.name || parseOff(row.off).includes(row.chosen)) return main;
-  return pixProviderNamed(row.chosen) ?? main;
+/** Para onde vai quem não escolheu, ou escolheu uma desligada: a padrão ou, com ela desligada, a primeira que estiver ligada. */
+function fallbackRoute(main: PixProvider, off: string[]): PixProvider {
+  if (!off.includes(main.name)) return main;
+  return configuredProviders().find((p) => !off.includes(p.name)) ?? main;
 }
 
-/** Parceiro das cobranças novas desta conta, lido na hora: a troca vale também para links e produtos que já estavam ativos. */
-export async function pixRouteFor(merchantId: string): Promise<PixProvider | null> {
+/** A escolha da conta. Uma rota desligada pela plataforma, ou sem chaves, não vale. */
+function resolveRoute(row: RouteRow | undefined, main: PixProvider): PixProvider {
+  const off = parseOff(row?.off);
+  const chosen = row?.chosen && !off.includes(row.chosen) ? pixProviderNamed(row.chosen) : null;
+  return chosen ?? fallbackRoute(main, off);
+}
+
+/**
+ * Parceiro das cobranças novas desta conta, lido na hora: a troca vale também para links e produtos que já estavam ativos.
+ * `payerMissing`: venda pela API sem CPF ou e-mail. Se a rota exige os dois, usa outra ligada que não exija, quando houver.
+ */
+export async function pixRouteFor(merchantId: string, payerMissing = false): Promise<PixProvider | null> {
   const main = getPixProvider();
-  return main && resolveRoute(await readRoute(merchantId), main);
+  if (!main) return null;
+  const row = await readRoute(merchantId);
+  const route = resolveRoute(row, main);
+  if (!payerMissing || !route.needsPayer) return route;
+  const off = parseOff(row?.off);
+  return configuredProviders().find((p) => !p.needsPayer && !off.includes(p.name)) ?? route;
 }
 
 /** A rota desta conta exige e-mail e CPF ou CNPJ do comprador? O checkout e o painel usam para pedir os dois. */
@@ -64,23 +80,36 @@ export interface PixRoute {
   id: string;
   label: string;
   needsPayer: boolean;
+  /** Para onde vai quem não escolheu. Com a padrão desligada, passa a ser a próxima ligada. */
   isDefault: boolean;
+  /** Desligada pela equipe: o vendedor vê "Em manutenção" e não consegue escolher. */
+  on: boolean;
 }
 
 /** Rotas com chaves configuradas, na ordem dos números. */
-function allRoutes(): (PixRoute & { provider: string })[] {
+function allRoutes(off: string[]): (PixRoute & { provider: string })[] {
+  const main = getPixProvider();
+  if (!main) return [];
+  const fallback = fallbackRoute(main, off).name;
   return configuredProviders()
-    .map((p, i) => ({ id: String(providerNumber(p.name)), label: routeLabel(p.name), needsPayer: !!p.needsPayer, isDefault: i === 0, provider: p.name }))
+    .map((p) => ({ id: String(providerNumber(p.name)), label: routeLabel(p.name), needsPayer: !!p.needsPayer, isDefault: p.name === fallback, on: p.name === fallback || !off.includes(p.name), provider: p.name }))
     .sort((a, b) => Number(a.id) - Number(b.id));
 }
 
 async function routesFor(merchantId: string) {
-  const all = allRoutes();
-  if (!all.length) return { routes: [], current: null };
+  const main = getPixProvider();
+  if (!main) return { routes: [], current: null, paused: null };
   const row = await readRoute(merchantId);
-  const off = parseOff(row?.off);
-  const routes = all.filter((r) => r.isDefault || !off.includes(r.provider));
-  return { routes, current: routes.find((r) => r.provider === row?.chosen) ?? routes.find((r) => r.isDefault)! };
+  const routes = allRoutes(parseOff(row?.off));
+  const current = routes.find((r) => r.on && r.provider === row?.chosen) ?? routes.find((r) => r.isDefault)!;
+  const wanted = routes.find((r) => r.provider === row?.chosen) ?? routes.find((r) => r.provider === main.name)!;
+  return { routes, current, paused: wanted.on ? null : wanted };
+}
+
+/** A adquirente desta conta está em manutenção? Diz qual é e por onde o Pix está saindo enquanto isso. */
+export async function pausedAcquirer(merchantId: string): Promise<{ label: string; using: string } | null> {
+  const { current, paused } = await routesFor(merchantId);
+  return paused && current && { label: paused.label, using: current.label };
 }
 
 /** Abaixo disso a porcentagem ainda muda muito a cada venda. */
@@ -97,31 +126,40 @@ export interface PixRouteStats {
   seconds: number | null;
 }
 
+/** Conversão abaixo disso é sinal de problema: a equipe desliga a adquirente até arrumar. */
+export const LOW_RATE = 0.4;
+
 /** Conversão dos últimos 30 dias por parceiro. O Pix que ainda está no prazo para pagar não entra na conta. */
-async function routeStats(merchantId: string): Promise<Map<string, PixRouteStats>> {
-  const rows = await db().all<{ provider: string; total: number; paid: number; own_total: number; own_paid: number; seconds: number | null }>(
+async function routeStats(merchantId: string): Promise<Map<string, PixRouteStats & { total: number; paid: number; cents: number; day: { paid: number; total: number } }>> {
+  const rows = await db().all<{ provider: string; total: number; paid: number; cents: number; d_total: number; d_paid: number; own_total: number; own_paid: number; seconds: number | null }>(
     `SELECT r.provider, COUNT(*) AS total, SUM(p.paid_at IS NOT NULL) AS paid,
             SUM(p.merchant_id = ?) AS own_total, SUM(p.merchant_id = ? AND p.paid_at IS NOT NULL) AS own_paid,
+            SUM(CASE WHEN p.status = 'paid' THEN p.amount_cents ELSE 0 END) AS cents, SUM(p.created_at >= ?) AS d_total, SUM(p.created_at >= ? AND p.paid_at IS NOT NULL) AS d_paid,
             AVG(CASE WHEN p.paid_at IS NOT NULL THEN (julianday(p.paid_at) - julianday(p.created_at)) * 86400 END) AS seconds
        FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id
       WHERE r.created_at >= ? AND NOT (p.status = 'pending' AND p.expires_at > ?)
       GROUP BY r.provider`,
-    [merchantId, merchantId, addMinutes(-DAYS * 1440), nowIso()],
+    [merchantId, merchantId, addMinutes(-1440), addMinutes(-1440), addMinutes(-DAYS * 1440), nowIso()],
   );
-  return new Map(rows.map((r) => [r.provider, { rate: r.paid / r.total, few: r.total < FEW, own: { paid: r.own_paid, total: r.own_total }, seconds: r.seconds }]));
+  return new Map(rows.map((r) => [r.provider, { rate: r.paid / r.total, few: r.total < FEW, own: { paid: r.own_paid, total: r.own_total }, seconds: r.seconds, total: r.total, paid: r.paid, cents: r.cents, day: { paid: r.d_paid, total: r.d_total } }]));
 }
 
 const NO_STATS: PixRouteStats = { rate: null, few: true, own: { paid: 0, total: 0 }, seconds: null };
 
-/** Adquirentes que esta conta pode escolher, com a conversão de cada uma, e a que está valendo. */
-export async function listPixRoutes(merchantId: string): Promise<{ routes: (PixRoute & { stats: PixRouteStats })[]; current: string | null }> {
-  const [{ routes, current }, stats] = await Promise.all([routesFor(merchantId), routeStats(merchantId)]);
-  return { routes: routes.map(({ provider, ...r }) => ({ ...r, stats: stats.get(provider) ?? NO_STATS })), current: current?.id ?? null };
+/** Adquirentes da plataforma, com a conversão de cada uma, a que está valendo e a que a conta usava antes de entrar em manutenção. */
+export async function listPixRoutes(merchantId: string): Promise<{ routes: (PixRoute & { stats: PixRouteStats })[]; current: string | null; paused: string | null }> {
+  const [{ routes, current, paused }, stats] = await Promise.all([routesFor(merchantId), routeStats(merchantId)]);
+  // Só os campos que o vendedor pode ver: o nome da instituição e os totais da plataforma ficam no servidor.
+  const pick = (provider: string): PixRouteStats => {
+    const { rate, few, own, seconds } = stats.get(provider) ?? NO_STATS;
+    return { rate, few, own, seconds };
+  };
+  return { routes: routes.map(({ provider, ...r }) => ({ ...r, stats: pick(provider) })), current: current?.id ?? null, paused: paused?.id ?? null };
 }
 
 export async function choosePixRoute(merchantId: string, id: string, actorId: string): Promise<void> {
   const { routes, current } = await routesFor(merchantId);
-  const target = routes.find((r) => r.id === id);
+  const target = routes.find((r) => r.id === id && r.on);
   if (!target) throw new AppError('Esta adquirente não está disponível no momento.', 400, 'invalid_route');
   await db().run(
     `INSERT INTO merchant_pix_routes (merchant_id, provider, updated_at) VALUES (?, ?, ?)
@@ -137,29 +175,46 @@ export async function routeOfPayment(paymentId: string): Promise<string | null> 
   return r ? routeLabel(r.provider) : null;
 }
 
-/** Visão da plataforma: cada adquirente, a instituição por trás, se está liberada e quantas contas a escolheram. */
-export async function platformPixRoutes(): Promise<(PixRoute & { provider: string; institution: string; on: boolean; merchants: number })[]> {
-  const all = allRoutes();
-  if (!all.length) return [];
+export type PlatformRoute = PixRoute & { provider: string; institution: string; merchants: number };
+
+/** Visão da plataforma: cada adquirente, a instituição por trás, se está ligada e quantas contas a escolheram. */
+export async function platformPixRoutes(): Promise<PlatformRoute[]> {
+  if (!getPixProvider()) return [];
   const [setting, counts] = await Promise.all([
     db().first<{ value: string }>('SELECT value FROM settings WHERE key = ?', [OFF_KEY]),
     db().all<{ provider: string; n: number }>('SELECT provider, COUNT(*) AS n FROM merchant_pix_routes GROUP BY provider'),
   ]);
-  const off = parseOff(setting?.value);
-  return all.map((r) => ({
+  return allRoutes(parseOff(setting?.value)).map((r) => ({
     ...r,
     institution: INSTITUTIONS[r.provider] ?? r.provider,
-    on: r.isDefault || !off.includes(r.provider),
     merchants: counts.find((c) => c.provider === r.provider)?.n ?? 0,
   }));
 }
 
-/** Libera ou desliga uma adquirente para todas as contas. A padrão nunca é desligada: é para ela que as outras voltam. */
-export async function setPixRouteOn(id: string, on: boolean, adminId: string): Promise<void> {
+export type AcquirerHealth = PlatformRoute & {
+  /** Últimos 30 dias, a mesma conta que o vendedor vê. */
+  rate: number | null; paid: number; total: number; cents: number; few: boolean; low: boolean;
+  /** Últimas 24 horas. */
+  day: { paid: number; total: number };
+};
+
+/** A conversão de cada adquirente, para a equipe decidir se desliga alguma. */
+export async function acquirerHealth(): Promise<AcquirerHealth[]> {
+  const [routes, stats] = await Promise.all([platformPixRoutes(), routeStats('')]);
+  return routes.map((r) => {
+    const s = stats.get(r.provider);
+    const rate = s?.rate ?? null;
+    return { ...r, rate, paid: s?.paid ?? 0, total: s?.total ?? 0, cents: s?.cents ?? 0, few: s?.few ?? true, low: rate !== null && rate < LOW_RATE, day: s?.day ?? { paid: 0, total: 0 } };
+  });
+}
+
+/** Liga ou desliga uma adquirente para todas as contas. Uma sempre fica ligada, para nenhuma loja parar de vender. */
+export async function setPixRouteOn(id: string, on: boolean, adminId: string): Promise<string> {
   const routes = await platformPixRoutes();
   const target = routes.find((r) => r.id === id);
   if (!target) throw new AppError('Adquirente não encontrada.', 404, 'not_found');
-  if (target.isDefault) throw new AppError('A adquirente padrão não pode ser desligada.', 400, 'default_route');
+  if (!on && !routes.some((r) => r.on && r.id !== id)) throw new AppError('Esta é a única adquirente ligada. Ligue outra antes de desligar.', 400, 'last_route');
   await setSetting(OFF_KEY, routes.filter((r) => (r.id === id ? !on : !r.on)).map((r) => r.provider).join(','));
   await audit({ merchantId: null, actorType: 'admin', actorId: adminId, action: on ? 'pix_route.enabled' : 'pix_route.disabled', target: target.provider });
+  return target.institution;
 }

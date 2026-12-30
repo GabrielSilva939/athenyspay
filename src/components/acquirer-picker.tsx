@@ -7,6 +7,7 @@ type Route = {
   label: string;
   needsPayer: boolean;
   isDefault: boolean;
+  on: boolean;
   stats: { rate: number | null; few: boolean; own: { paid: number; total: number }; seconds: number | null };
 };
 
@@ -48,9 +49,11 @@ function Dial({ rate, name }: { rate: number | null; name: string }) {
 }
 
 /** Uma coluna por adquirente, com a conversão em destaque. O clique em "Usar esta" já vale para as próximas cobranças. */
-export function AcquirerPicker({ routes, current, fee, canEdit, choose }: {
+export function AcquirerPicker({ routes, current, paused, fee, canEdit, choose }: {
   routes: Route[];
   current: string;
+  /** A adquirente desta conta, quando a equipe a desligou para arrumar. */
+  paused: string | null;
   fee: string;
   canEdit: boolean;
   choose: (id: string) => Promise<{ error: string | null }>;
@@ -59,7 +62,7 @@ export function AcquirerPicker({ routes, current, fee, canEdit, choose }: {
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
   const main = routes.find((r) => r.isDefault);
-  const ready = routes.filter((r) => r.stats.rate !== null && !r.stats.few);
+  const ready = routes.filter((r) => r.on && r.stats.rate !== null && !r.stats.few);
   const best = ready.length > 1 ? ready.reduce((a, b) => (b.stats.rate! > a.stats.rate! ? b : a)) : null;
 
   function use(r: Route) {
@@ -80,10 +83,10 @@ export function AcquirerPicker({ routes, current, fee, canEdit, choose }: {
           const on = r.id === active;
           const { own, few, rate, seconds } = r.stats;
           return (
-            <section key={r.id} className={`aq-one${on ? ' on' : ''}`} aria-label={r.label}>
+            <section key={r.id} className={`aq-one${on ? ' on' : r.on ? '' : ' off'}`} aria-label={r.label}>
               <header>
                 <h2>{r.label}</h2>
-                {best?.id === r.id ? <em>Maior conversão</em> : rate !== null && few ? <em className="soft">Poucas vendas ainda</em> : null}
+                {!r.on ? <em className="soft">Em manutenção</em> : best?.id === r.id ? <em>Maior conversão</em> : rate !== null && few ? <em className="soft">Poucas vendas ainda</em> : null}
               </header>
               <Dial rate={rate} name={r.label} />
               <dl>
@@ -92,7 +95,9 @@ export function AcquirerPicker({ routes, current, fee, canEdit, choose }: {
                 <div><dt>Sua taxa</dt><dd>{fee}</dd></div>
                 <div><dt>CPF e e-mail</dt><dd>{r.needsPayer ? 'Obrigatórios' : 'Opcionais'}</dd></div>
               </dl>
-              {on ? <p className="aq-on"><i />Em uso</p> : (
+              {!r.on ? (
+                <p className="aq-fix">Estamos arrumando esta adquirente. {paused === r.id ? `Enquanto isso, seu Pix sai pela ${routes.find((x) => x.id === active)?.label}, e volta para ela quando ficar pronta.` : 'Ela volta a aparecer para escolha quando ficar pronta.'}</p>
+              ) : on ? <p className="aq-on"><i />Em uso</p> : (
                 <button type="button" className="btn-primary" disabled={!canEdit || pending} onClick={() => use(r)}>Usar esta</button>
               )}
             </section>
@@ -104,7 +109,7 @@ export function AcquirerPicker({ routes, current, fee, canEdit, choose }: {
       </p>
       <p className="aq-note small muted">
         Conversão é quantos Pix gerados foram pagos nos últimos 30 dias, somando todas as contas da Athenys.
-        {main && routes.some((r) => r.needsPayer && r.id !== main.id) ? ` Só na API: se o seu site não enviar o CPF e o e-mail do comprador, a cobrança sai pela ${main.label}, para você não perder a venda.` : ''}
+        {main && !main.needsPayer && routes.some((r) => r.on && r.needsPayer) ? ` Só na API: se o seu site não enviar o CPF e o e-mail do comprador, a cobrança sai pela ${main.label}, para você não perder a venda.` : ''}
       </p>
     </>
   );

@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ erro?: string; ok?: string }> }) {
   const user = await getCurrentUser();
-  if (user) redirect(user.role === 'admin' ? '/admin' : '/dashboard');
+  if (user?.role === 'merchant') redirect('/dashboard');
   const sp = await searchParams;
   return (
     <AuthStage mode="login">

@@ -11,6 +11,9 @@ export function generatePassword(length = 16): string {
   return out;
 }
 
+/** Quantas pessoas entram no painel da Athenys. */
+export const MAX_ADMINS = 2;
+
 export interface AdminRow {
   id: string;
   email: string;
@@ -40,6 +43,17 @@ export async function listAdmins(): Promise<AdminRow[]> {
   );
 }
 
+/** Contas que podem entrar: a principal e, por ordem de criação, as demais até o limite. */
+export async function allowedAdminIds(): Promise<string[]> {
+  return (await listAdmins()).filter((a) => !a.restricted).sort((a, b) => b.is_root - a.is_root).slice(0, MAX_ADMINS).map((a) => a.id);
+}
+
+async function assertFreeSeat(): Promise<void> {
+  if ((await listAdmins()).filter((a) => !a.restricted).length >= MAX_ADMINS) {
+    throw new AppError(`Só ${MAX_ADMINS} pessoas podem ter acesso. Exclua ou restrinja uma conta para liberar a vaga.`, 409, 'admin_limit');
+  }
+}
+
 /** Cria um administrador com senha gerada. Retorna a senha uma única vez: não é guardada em texto. */
 export async function createAdmin(actorId: string, input: { email: string; name: string }): Promise<{ id: string; email: string; password: string }> {
   await requireRoot(actorId);
@@ -49,6 +63,8 @@ export async function createAdmin(actorId: string, input: { email: string; name:
   if (name.length < 2 || name.length > 80) throw new AppError('Informe o nome (2 a 80 caracteres).');
   const exists = await db().first('SELECT id FROM users WHERE email = ?', [email]);
   if (exists) throw new AppError('Já existe uma conta com este e-mail.', 409, 'email_taken');
+
+  await assertFreeSeat();
 
   const id = newId('usr');
   const password = generatePassword();
@@ -70,8 +86,13 @@ export async function setAdminRestricted(actorId: string, targetId: string, rest
   if (targetId === actorId) throw new AppError('Você não pode restringir a própria conta.', 400, 'self_action');
   await targetAdmin(targetId);
   if (await isRootAdmin(targetId)) throw new AppError('A conta do administrador principal não pode ser restringida.', 400, 'root_protected');
+  if (!restricted) await assertFreeSeat();
   const now = nowIso();
-  await db().run('UPDATE admin_access SET restricted = ?, restricted_at = ? WHERE user_id = ?', [restricted ? 1 : 0, restricted ? now : null, targetId]);
+  await db().run(
+    `INSERT INTO admin_access (user_id, is_root, restricted, created_by, created_at, restricted_at) VALUES (?, 0, ?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET restricted = excluded.restricted, restricted_at = excluded.restricted_at`,
+    [targetId, restricted ? 1 : 0, actorId, now, restricted ? now : null],
+  );
   if (restricted) await db().run('DELETE FROM sessions WHERE user_id = ?', [targetId]); // derruba o acesso na hora
   await audit({ actorType: 'admin', actorId, action: restricted ? 'admin.restricted' : 'admin.unrestricted', target: targetId });
 }
@@ -81,8 +102,9 @@ export async function deleteAdmin(actorId: string, targetId: string): Promise<vo
   if (targetId === actorId) throw new AppError('Você não pode excluir a própria conta.', 400, 'self_action');
   await targetAdmin(targetId);
   if (await isRootAdmin(targetId)) throw new AppError('A conta do administrador principal não pode ser excluída.', 400, 'root_protected');
-  await db().run('DELETE FROM sessions WHERE user_id = ?', [targetId]);
-  await db().run('DELETE FROM admin_access WHERE user_id = ?', [targetId]);
+  for (const table of ['sessions', 'admin_sessions', 'admin_challenges', 'admin_backup_codes', 'admin_totp', 'admin_push', 'password_resets', 'admin_access']) {
+    await db().run(`DELETE FROM ${table} WHERE user_id = ?`, [targetId]);
+  }
   await db().run("DELETE FROM users WHERE id = ? AND role = 'admin'", [targetId]);
   await audit({ actorType: 'admin', actorId, action: 'admin.deleted', target: targetId });
 }

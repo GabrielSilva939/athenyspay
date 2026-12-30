@@ -193,6 +193,55 @@ export async function notifyMerchantUsers(merchantId: string, payload: PushPaylo
   }
 }
 
+/* ---------------- Avisos para quem cuida da plataforma ---------------- */
+
+type AdminSub = { endpoint: string; user_id: string; p256dh: string; auth: string };
+
+/** Avisa os aparelhos das contas administrativas (entradas no painel, saques, chamados, cadastros). Nunca lança erro. */
+export async function notifyAdmins(payload: PushPayload, onlyUserId?: string): Promise<number> {
+  try {
+    if (!pushConfig().configured) return 0;
+    const subs = await db().all<AdminSub>(
+      `SELECT s.* FROM admin_push s JOIN users u ON u.id = s.user_id AND u.role = 'admin'
+         LEFT JOIN admin_access a ON a.user_id = u.id
+        WHERE COALESCE(a.restricted, 0) = 0${onlyUserId ? ' AND s.user_id = ?' : ''}`,
+      onlyUserId ? [onlyUserId] : [],
+    );
+    const sent = await Promise.all(subs.map(async (s) => {
+      try {
+        await sender({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);
+        return true;
+      } catch (err) {
+        const status = (err as { statusCode?: number })?.statusCode;
+        if (status === 404 || status === 410) await db().run('DELETE FROM admin_push WHERE endpoint = ?', [s.endpoint]);
+        else console.error('[push] falha ao avisar a equipe', status ?? '', (err as Error)?.message);
+        return false;
+      }
+    }));
+    return sent.filter(Boolean).length;
+  } catch (err) {
+    console.error('[push] falha ao avisar a equipe', err);
+    return 0;
+  }
+}
+
+export async function saveAdminPush(userId: string, sub: PushSubscriptionInput, userAgent: string | null): Promise<void> {
+  if (!validSubscription(sub)) throw new AppError('Inscrição de notificações inválida.', 400, 'invalid_subscription');
+  await db().run(
+    `INSERT INTO admin_push (endpoint, user_id, p256dh, auth, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, user_agent = excluded.user_agent`,
+    [sub.endpoint, userId, sub.keys.p256dh, sub.keys.auth, userAgent?.slice(0, 300) ?? null, nowIso()],
+  );
+}
+
+export async function removeAdminPush(userId: string, endpoint: string): Promise<void> {
+  await db().run('DELETE FROM admin_push WHERE user_id = ? AND endpoint = ?', [userId, endpoint]);
+}
+
+export async function hasAdminPush(userId: string, endpoint: string): Promise<boolean> {
+  return !!(await db().first('SELECT endpoint FROM admin_push WHERE user_id = ? AND endpoint = ?', [userId, endpoint]));
+}
+
 /** Envia uma notificação de teste aos aparelhos do próprio usuário. */
 export async function sendTestToUser(userId: string, step = 1): Promise<{ sent: number; removed: number; failed: number }> {
   if (!pushConfig().configured) throw new AppError('As notificações ainda não estão configuradas neste ambiente.', 503, 'push_unavailable');

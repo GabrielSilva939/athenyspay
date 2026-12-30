@@ -54,7 +54,7 @@ export const ADMIN_STATUS_LABELS: Record<MerchantStatus, string> = {
   under_review: 'Para aprovar',
   approved: 'Seller ativo',
   rejected: 'Rejeitado',
-  suspended: 'Suspenso',
+  suspended: 'Bloqueado',
 };
 
 export function MerchantBadge({ status, seller = false }: { status: MerchantStatus; seller?: boolean }) {

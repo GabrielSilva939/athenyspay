@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function AcquirersPage() {
   const { merchant, role } = await requireMerchant();
-  const [{ routes, current }, terms] = await Promise.all([listPixRoutes(merchant.id), resolveTerms(merchant.id, 'pix')]);
+  const [{ routes, current, paused }, terms] = await Promise.all([listPixRoutes(merchant.id), resolveTerms(merchant.id, 'pix')]);
 
   return (
     <>
@@ -21,6 +21,7 @@ export default async function AcquirersPage() {
         <AcquirerPicker
           routes={routes}
           current={current}
+          paused={paused}
           fee={`${(terms.feeBps / 100).toFixed(2).replace('.', ',')}% + ${formatBRL(terms.fixedFeeCents)}`}
           canEdit={hasPermission(role, 'settings.manage')}
           choose={chooseAcquirerAction}

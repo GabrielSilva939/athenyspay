@@ -40,6 +40,14 @@ export async function setSetting(key: string, value: string): Promise<void> {
   );
 }
 
+/**
+ * Saque manual: o seller pede pelo painel e a equipe envia o Pix pela conta da adquirente e marca como pago.
+ * Fica desligado até a plataforma decidir, porque nenhuma adquirente integrada envia o saque sozinha.
+ */
+export async function manualPayoutsOn(): Promise<boolean> {
+  return (await db().first<{ value: string }>(`SELECT value FROM settings WHERE key = 'manual_payouts'`))?.value === '1';
+}
+
 /** Simulação de Pix só existe fora de produção, salvo se ativada explicitamente. */
 export function simulationEnabled(): boolean {
   const flag = process.env.CHACALPAY_SIMULATION;

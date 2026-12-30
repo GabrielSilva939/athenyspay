@@ -1,6 +1,6 @@
 import 'server-only';
 import { cache } from 'react';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { db } from './db';
 import { AppError, newId, nowIso, randomToken, sha256 } from './util';
@@ -11,12 +11,17 @@ import { listMerchantAccess, type MerchantAccess } from './domain/team';
 import { canOperate } from './domain/users';
 import { cleanScopes, type ApiScope } from './api-scopes';
 import { runAfterResponse } from './background';
+import { dropHubSession, readHubSession, registerHubSession, CHALLENGE_MINUTES, HUB, SESSION_HOURS, type EntryContext, type HubUser } from './domain/hub';
 
 export const SESSION_COOKIE = 'cp_session';
 const SESSION_DAYS = 7;
 export const ONE_TIME_COOKIE = 'cp_once';
 /** Sessão do painel administrativo: cookie separado, para que o login de lojista e o do admin não se misturem. */
 export const ADMIN_COOKIE = 'cp_admin';
+/** Entre a senha e o código do celular. */
+const CHALLENGE_COOKIE = 'cp_admin_step';
+/** Identifica o navegador, para avisar quando a entrada vem de um aparelho novo. */
+const DEVICE_COOKIE = 'cp_hub_dev';
 
 export interface SessionUser {
   id: string;
@@ -51,13 +56,14 @@ export async function destroySession(cookieName: string = SESSION_COOKIE): Promi
   jar.delete(cookieName);
 }
 
+/** Só contas de lojista: a equipe entra pelo painel próprio, que exige o código do celular. */
 async function userFromCookie(cookieName: string): Promise<SessionUser | null> {
   const jar = await cookies();
   const token = jar.get(cookieName)?.value;
   if (!token) return null;
   const row = await db().first<SessionUser>(
     `SELECT u.id, u.email, u.name, u.role FROM sessions s
-     JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ?`,
+     JOIN users u ON u.id = s.user_id AND u.role = 'merchant' WHERE s.id = ? AND s.expires_at > ?`,
     [sha256(token), nowIso()],
   );
   return row ?? null;
@@ -65,13 +71,54 @@ async function userFromCookie(cookieName: string): Promise<SessionUser | null> {
 
 export const getCurrentUser = cache((): Promise<SessionUser | null> => userFromCookie(SESSION_COOKIE));
 
-/** Usuário administrador da sessão do painel (cookie próprio). */
-export const getAdminSession = cache(async (): Promise<SessionUser | null> => {
-  const user = await userFromCookie(ADMIN_COOKIE);
-  if (user?.role !== 'admin') return null;
-  const access = await db().first<{ restricted: number }>('SELECT restricted FROM admin_access WHERE user_id = ?', [user.id]);
-  return access?.restricted ? null : user;
+/** Usuário da sessão do painel da Athenys (cookie próprio, com segundo fator). */
+export const getAdminSession = cache(async (): Promise<HubUser | null> => {
+  const [jar, head] = await Promise.all([cookies(), headers()]);
+  const token = jar.get(ADMIN_COOKIE)?.value;
+  return token ? readHubSession(sha256(token), head.get('user-agent')) : null;
 });
+
+const strict = (maxAge: number) => ({ httpOnly: true, sameSite: 'strict' as const, secure: process.env.NODE_ENV === 'production', path: '/', maxAge });
+
+/** Quem está pedindo para entrar: endereço, navegador e cidade aproximada (a Vercel informa a cidade). */
+export async function entryContext(): Promise<EntryContext> {
+  const [jar, head] = await Promise.all([cookies(), headers()]);
+  let device = jar.get(DEVICE_COOKIE)?.value;
+  if (!device) {
+    device = randomToken();
+    jar.set(DEVICE_COOKIE, device, strict(400 * 86_400));
+  }
+  let city = head.get('x-vercel-ip-city') ?? '';
+  try { city = decodeURIComponent(city); } catch { /* nome fora do padrão: mostra como veio */ }
+  return {
+    ip: head.get('x-real-ip') ?? head.get('x-forwarded-for')?.split(',')[0].trim() ?? null,
+    userAgent: head.get('user-agent'),
+    place: [city, head.get('x-vercel-ip-country-region'), head.get('x-vercel-ip-country')].filter(Boolean).join(', ') || null,
+    device: sha256(device),
+  };
+}
+
+export async function setChallenge(token: string | null): Promise<void> {
+  const jar = await cookies();
+  if (token) jar.set(CHALLENGE_COOKIE, token, strict(CHALLENGE_MINUTES * 60));
+  else jar.delete(CHALLENGE_COOKIE);
+}
+
+export const challengeToken = async (): Promise<string | undefined> => (await cookies()).get(CHALLENGE_COOKIE)?.value;
+
+export async function createHubSession(userId: string, ctx: EntryContext): Promise<void> {
+  const token = randomToken();
+  await db().run('INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)', [sha256(token), userId, nowIso(), new Date(Date.now() + SESSION_HOURS * 3_600_000).toISOString()]);
+  await registerHubSession(sha256(token), userId, ctx);
+  (await cookies()).set(ADMIN_COOKIE, token, strict(SESSION_HOURS * 3600));
+}
+
+export async function destroyHubSession(): Promise<void> {
+  const jar = await cookies();
+  const token = jar.get(ADMIN_COOKIE)?.value;
+  if (token) await dropHubSession(sha256(token));
+  jar.delete(ADMIN_COOKIE);
+}
 
 export const ACTIVE_MERCHANT_COOKIE = 'cp_merchant';
 
@@ -113,11 +160,10 @@ export const requireMerchant = cache(async (): Promise<{ user: SessionUser; merc
     // Sem loja (ou sem sessão): caminho completo, com os mesmos redirecionamentos de antes.
     const user = await getCurrentUser();
     if (!user) redirect('/login');
-    if (user.role === 'admin') redirect('/admin');
     redirect('/login');
   }
   const user: SessionUser = { id: rows[0].me_id, email: rows[0].me_email, name: rows[0].me_name, role: rows[0].me_role };
-  if (user.role === 'admin') redirect('/admin');
+  if (user.role !== 'merchant') redirect('/login');
   const merchants: MerchantAccess[] = rows
     .filter((r) => r.member_role === 'owner' || isMemberRole(r.member_role))
     .map((r) => {
@@ -137,9 +183,9 @@ export async function requirePermission(permission: Permission): Promise<{ user:
   return ctx;
 }
 
-export const requireAdmin = cache(async (): Promise<SessionUser> => {
+export const requireAdmin = cache(async (): Promise<HubUser> => {
   const user = await getAdminSession();
-  if (!user) redirect('/admin/entrar');
+  if (!user) redirect(`${HUB}/entrar`);
   return user;
 });
 
@@ -147,7 +193,7 @@ export const requireAdmin = cache(async (): Promise<SessionUser> => {
  * Guarda um segredo exibido uma única vez (chave de API, segredo de webhook) em cookie de 60s, httpOnly.
  * A página que o exibe lê e o cookie expira logo em seguida.
  */
-export async function setOneTimeSecret(name: string, value: string, path: '/dashboard' | '/admin' = '/dashboard'): Promise<void> {
+export async function setOneTimeSecret(name: string, value: string, path: '/dashboard' | typeof HUB = '/dashboard'): Promise<void> {
   const jar = await cookies();
   jar.set(ONE_TIME_COOKIE, `${name}:${value}`, {
     httpOnly: true,

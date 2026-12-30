@@ -113,8 +113,7 @@ export async function createPayment(
   const payerKnown = !!email && isValidDocument(customerDocument);
   // Em produção cada consulta ao banco é uma chamada HTTP: o que não depende um do outro vai junto.
   // Sem parceiro: chave Pix estática da plataforma. Com parceiro: cobrança criada na rota que a conta escolheu.
-  const [settings, terms, chosen] = await Promise.all([getSettings(), resolveTerms(merchant.id, 'pix'), pixRouteFor(merchant.id)]);
-  const provider = input.keepSale && chosen?.needsPayer && !payerKnown ? getPixProvider() : chosen;
+  const [settings, terms, provider] = await Promise.all([getSettings(), resolveTerms(merchant.id, 'pix'), pixRouteFor(merchant.id, input.keepSale && !payerKnown)]);
   if (provider?.needsPayer) {
     if (!email) throw new AppError('Informe o e-mail do comprador.', 400, 'invalid_customer');
     if (!isValidDocument(customerDocument)) throw new AppError('Informe um CPF ou CNPJ válido do comprador.', 400, 'invalid_customer');

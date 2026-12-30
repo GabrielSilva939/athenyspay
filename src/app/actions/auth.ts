@@ -1,47 +1,56 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { ADMIN_COOKIE, createSession, destroySession } from '@/lib/auth';
+import { challengeToken, createHubSession, createSession, destroyHubSession, destroySession, entryContext, setChallenge, setOneTimeSecret } from '@/lib/auth';
+import { finishHubLogin, HUB, startHubLogin } from '@/lib/domain/hub';
 import { loginUser, registerMerchant } from '@/lib/domain/users';
 import { errorMessage } from '@/lib/util';
-import { db } from '@/lib/db';
 
 const str = (fd: FormData, key: string) => String(fd.get(key) ?? '');
 
 export async function loginAction(formData: FormData) {
   let userId: string;
-  let role: string;
   try {
-    const user = await loginUser(str(formData, 'email'), str(formData, 'password'));
-    userId = user.id;
-    role = user.role;
+    userId = (await loginUser(str(formData, 'email'), str(formData, 'password'))).id;
   } catch (err) {
     redirect(`/login?erro=${encodeURIComponent(errorMessage(err))}`);
   }
-  // Contas administrativas só entram pelo painel próprio.
-  if (role === 'admin') redirect('/login?erro=' + encodeURIComponent('Esta conta usa o acesso administrativo.'));
   await createSession(userId);
   redirect('/dashboard');
 }
 
+/** Painel da Athenys, etapa 1: e-mail e senha. */
 export async function loginAdminAction(formData: FormData) {
-  let userId: string;
   try {
-    const user = await loginUser(str(formData, 'email'), str(formData, 'password'));
-    if (user.role !== 'admin') throw new Error('Acesso restrito à equipe Athenys Pay.');
-    const access = await db().first<{ restricted: number }>('SELECT restricted FROM admin_access WHERE user_id = ?', [user.id]);
-    if (access?.restricted) throw new Error('Esta conta está restrita. Fale com o administrador principal.');
-    userId = user.id;
+    const { token } = await startHubLogin(str(formData, 'email'), str(formData, 'password'), await entryContext());
+    await setChallenge(token);
   } catch (err) {
-    redirect(`/admin/entrar?erro=${encodeURIComponent(errorMessage(err))}`);
+    redirect(`${HUB}/entrar?erro=${encodeURIComponent(errorMessage(err))}`);
   }
-  await createSession(userId, ADMIN_COOKIE);
-  redirect('/admin');
+  redirect(`${HUB}/codigo`);
+}
+
+/** Etapa 2: código do celular. Na primeira vez, liga o aplicativo e mostra os códigos reserva. */
+export async function hubCodeAction(formData: FormData) {
+  let firstTime = false;
+  try {
+    const ctx = await entryContext();
+    const { userId, backupCodes } = await finishHubLogin((await challengeToken()) ?? '', str(formData, 'code'), ctx);
+    await setChallenge(null);
+    await createHubSession(userId, ctx);
+    if (backupCodes) {
+      firstTime = true;
+      await setOneTimeSecret('backup_codes', backupCodes.join(' '), HUB);
+    }
+  } catch (err) {
+    redirect(`${HUB}/codigo?erro=${encodeURIComponent(errorMessage(err))}`);
+  }
+  redirect(firstTime ? `${HUB}/seguranca` : HUB);
 }
 
 export async function logoutAdminAction() {
-  await destroySession(ADMIN_COOKIE);
-  redirect('/admin/entrar');
+  await destroyHubSession();
+  redirect(`${HUB}/entrar`);
 }
 
 export async function registerAction(formData: FormData) {
@@ -99,5 +108,5 @@ export async function resetPasswordAction(formData: FormData) {
   } catch (err) {
     redirect(`/redefinir-senha?t=${encodeURIComponent(token)}&erro=${encodeURIComponent(errorMessage(err))}`);
   }
-  redirect((role === 'admin' ? '/admin/entrar' : '/login') + '?ok=' + encodeURIComponent('Senha nova criada. Entre com ela.'));
+  redirect((role === 'admin' ? '/login/hub/entrar' : '/login') + '?ok=' + encodeURIComponent('Senha nova criada. Entre com ela.'));
 }

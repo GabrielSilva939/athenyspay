@@ -4,7 +4,8 @@ import { seal } from '../vault';
 import { AppError, assertAmountCents, newId, nowIso } from '../util';
 import { audit } from './audit';
 import { emitEvent } from './webhooks';
-import { notifyMerchantUsers, pushMessages } from './push';
+import { notifyAdmins, notifyMerchantUsers, pushMessages } from './push';
+import { manualPayoutsOn } from './settings';
 import type { MerchantRow, WithdrawalRow } from '../types';
 import { assertFullyApproved } from './users';
 import { WITHDRAWAL_FEE_CENTS, WITHDRAWAL_MIN_CENTS } from '../pricing';
@@ -67,7 +68,7 @@ export async function listLedger(merchantId: string, limit = 50) {
 export async function requestWithdrawal(merchant: MerchantRow, amountCents: number, pixKey: string) {
   assertFullyApproved(merchant);
   const provider = getPixProvider();
-  if (provider && !provider.capabilities.payout) {
+  if (provider && !provider.capabilities.payout && !(await manualPayoutsOn())) {
     throw new AppError('Saques ainda indisponíveis: aguardando a integração de saque com o parceiro.', 503, 'provider_unavailable');
   }
   assertAmountCents(amountCents);
@@ -99,6 +100,7 @@ export async function requestWithdrawal(merchant: MerchantRow, amountCents: numb
   await audit({ merchantId: merchant.id, actorType: 'merchant', action: 'withdrawal.requested', target: id, details: { amountCents, feeCents: WITHDRAWAL_FEE_CENTS } });
   await emitEvent(merchant.id, 'withdrawal.updated', { id, status: 'requested', amount_cents: amountCents });
   await notifyMerchantUsers(merchant.id, pushMessages.withdrawalRequested(id, amountCents));
+  await notifyAdmins({ title: 'Pedido de saque', body: `${merchant.brand_name} · ${formatBRL(amountCents)}`, url: `/login/hub/saques#${id}`, tag: `saque:${id}` });
   return id;
 }
 

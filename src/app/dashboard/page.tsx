@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { requireMerchant } from '@/lib/auth';
 import { getMerchantStats, listPayments } from '@/lib/domain/payments';
 import { getAvailableBalanceCents, pendingIncomingCents } from '@/lib/domain/ledger';
+import { pausedAcquirer } from '@/lib/domain/pix-route';
 import { isDemoEmail } from '@/lib/demo';
 import { Bars, Empty, Kpi, Money, PageHead, PaymentBadge } from '@/components/ui';
 import { formatDateTime, formatBRL } from '@/lib/util';
@@ -16,11 +17,12 @@ export const dynamic = 'force-dynamic';
 export default async function DashboardHome() {
   const { user, merchant } = await requireMerchant();
   const demo = isDemoEmail(user.email);
-  const [stats, balance, recent, demoPending] = await Promise.all([
+  const [stats, balance, recent, demoPending, paused] = await Promise.all([
     getMerchantStats(merchant.id),
     getAvailableBalanceCents(merchant.id),
     listPayments({ merchantId: merchant.id, limit: 6 }),
     demo ? pendingIncomingCents(merchant.id) : Promise.resolve(0),
+    pausedAcquirer(merchant.id),
   ]);
 
   const steps =
@@ -36,6 +38,9 @@ export default async function DashboardHome() {
         </div>
       ) : null}
       {steps ? <AccountTrack status={merchant.status} reason={merchant.status_reason} steps={steps} /> : null}
+      {paused ? (
+        <div className="notice"><strong>{paused.label} em manutenção.</strong> Estamos arrumando. Enquanto isso, seu Pix sai pela {paused.using}. <Link href="/dashboard/adquirentes">Ver adquirentes</Link></div>
+      ) : null}
       <PageHead
         title="Visão geral"
         description="Acompanhe seu faturamento, saldo e cobranças recentes."
