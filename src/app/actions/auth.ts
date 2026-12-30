@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation';
 import { challengeToken, createHubSession, createSession, destroyHubSession, destroySession, entryContext, setChallenge, setOneTimeSecret } from '@/lib/auth';
 import { finishHubLogin, HUB, startHubLogin } from '@/lib/domain/hub';
+import { activateOwner } from '@/lib/domain/owner-setup';
 import { loginUser, registerMerchant } from '@/lib/domain/users';
 import { errorMessage } from '@/lib/util';
 
@@ -28,6 +29,17 @@ export async function loginAdminAction(formData: FormData) {
     redirect(`${HUB}/entrar?erro=${encodeURIComponent(errorMessage(err))}`);
   }
   redirect(`${HUB}/codigo`);
+}
+
+/** Cria a conta principal pelo link de uso único. Depois a pessoa entra normalmente e liga o celular. */
+export async function activateOwnerAction(formData: FormData) {
+  const token = str(formData, 't');
+  try {
+    await activateOwner(token, { email: str(formData, 'email'), name: str(formData, 'name'), password: str(formData, 'password'), confirm: str(formData, 'confirm') });
+  } catch (err) {
+    redirect(`${HUB}/ativar?t=${encodeURIComponent(token)}&erro=${encodeURIComponent(errorMessage(err))}`);
+  }
+  redirect(`${HUB}/entrar?ok=${encodeURIComponent('Acesso criado. Entre com o e-mail e a senha que você escolheu.')}`);
 }
 
 /** Etapa 2: código do celular. Na primeira vez, liga o aplicativo e mostra os códigos reserva. */
