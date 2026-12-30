@@ -1,12 +1,12 @@
 import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth';
 import { submitAllComplete } from '@/lib/domain/profile';
-import { getQueues } from '@/lib/domain/admin-metrics';
+import { getQueues, latestNotices } from '@/lib/domain/admin-metrics';
 import { HUB } from '@/lib/domain/hub';
 import { logoutAdminAction } from '@/app/actions/auth';
 import { AppShell } from '@/components/app-shell';
 import { ThemeToggle } from '@/components/client-ui';
-import { LiveRefresh } from '@/components/hub-ui';
+import { HubToasts, LiveRefresh } from '@/components/hub-ui';
 import { SideNav, type NavGroup } from '@/components/side-nav';
 
 export const dynamic = 'force-dynamic';
@@ -40,7 +40,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const user = await requireAdmin();
   // Cadastros completos que ainda estavam incompletos vão para "Cadastros para aprovar".
   await submitAllComplete().catch(() => 0);
-  const queues = await getQueues();
+  const [queues, notices] = await Promise.all([getQueues(), latestNotices()]);
   return (
     <AppShell
       sidebar={
@@ -68,6 +68,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <span className="row"><LiveRefresh /><ThemeToggle /></span>
       </header>
       <main className="content">{children}</main>
+      <HubToasts notices={notices} />
     </AppShell>
   );
 }

@@ -9,7 +9,7 @@ process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ath
 import { migrate, db } from '../../src/lib/db';
 import { allowedAdminIds, bootstrapRootAdmin, createAdmin, setAdminRestricted } from '../../src/lib/domain/admins';
 import * as hub from '../../src/lib/domain/hub';
-import { getHubTotals, getQueues, listSellerFees } from '../../src/lib/domain/admin-metrics';
+import { getHubTotals, getHubVolume, getQueues, latestNotices, listSellerFees, pendingWithdrawals } from '../../src/lib/domain/admin-metrics';
 import { addLedgerEntry, getBalanceCents, requestWithdrawal, reviewWithdrawal } from '../../src/lib/domain/ledger';
 import { blockMerchant, closeMerchant, reopenMerchant, unblockMerchant, updateMerchantFees } from '../../src/lib/domain/merchants';
 import { setSetting } from '../../src/lib/domain/settings';
@@ -193,4 +193,35 @@ test('excluir a conta corta o acesso, guarda as vendas e dá para restaurar', as
   await reopenMerchant(merchantId, rootId);
   assert.equal((await merchant()).status, 'approved');
   assert.equal((await loginUser('loja@um.test', 'senha12345')).id, m.user_id);
+});
+
+test('volume de transações: soma por situação, por hora e por dia, funil e avisos de saque', async () => {
+  const m = await merchant();
+  const now = Date.parse('2027-02-10T15:30:00.000Z'); // 12h30 em Brasília
+  await db().run(`INSERT INTO payment_links (id, merchant_id, name, amount_cents, created_at) VALUES ('lk1', ?, 'Produto', 10000, '2027-02-01')`, [m.id]);
+  const pay = (id: string, status: string, cents: number, at: string, link: string | null, expires = '2027-02-28') => db().run(
+    `INSERT INTO payments (id, merchant_id, payment_link_id, status, amount_cents, customer_name, pix_txid, pix_code, expires_at, paid_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'Ana', ?, 'x', ?, ?, ?, ?)`,
+    [id, m.id, link, status, cents, id, expires, status === 'paid' ? at : null, at, at],
+  );
+  await pay('v1', 'paid', 10_000, '2027-02-10T13:05:00.000Z', 'lk1');
+  await pay('v2', 'pending', 5_000, '2027-02-10T13:40:00.000Z', 'lk1');
+  await pay('v3', 'pending', 3_000, '2027-02-10T04:00:00.000Z', null, '2027-02-10T04:30:00.000Z');
+  await pay('v4', 'paid', 20_000, '2027-02-10T02:59:00.000Z', null); // 23h59 do dia 9 em Brasília
+  await db().run(`INSERT INTO tracking_visits (id, merchant_id, link_id, visitor_id, created_at) VALUES ('vi1', ?, 'lk1', 'visitante1', '2027-02-10T13:00:00.000Z'), ('vi2', ?, 'lk1', 'visitante2', '2027-02-10T13:00:00.000Z'), ('vi3', ?, 'lk1', 'visitante3', '2027-02-10T13:00:00.000Z')`, [m.id, m.id, m.id]);
+  const day = await getHubVolume('hoje', now);
+  assert.equal(day.buckets.length, 24);
+  assert.deepEqual([day.created.count, day.paid.cents, day.waiting.cents, day.expired.cents], [3, 10_000, 5_000, 3_000]);
+  assert.deepEqual(day.buckets.find((b) => b.label === '10h'), { key: '2027-02-10T10', label: '10h', count: 2, cents: 15_000, paidCount: 1, paidCents: 10_000 });
+  assert.equal(day.previousCents, 20_000);
+  assert.deepEqual(day.funnel, { visits: 3, created: 2, paid: 1 });
+  const week = await getHubVolume('7', now);
+  assert.equal(week.buckets.length, 7);
+  assert.deepEqual(week.buckets.slice(-2).map((b) => [b.label, b.cents]), [['09/02', 20_000], ['10/02', 18_000]]);
+  assert.equal(week.sellers[0].cents, 30_000);
+  assert.equal((await getHubVolume('tudo', now)).buckets.at(-1)?.label, '02/2027');
+
+  await addLedgerEntry(m.id, 'adjustment', 'aj3', 50_000, 'Teste');
+  const id = await requestWithdrawal(await merchant(), 10_000, 'chave@pix');
+  assert.equal((await pendingWithdrawals())[0].id, id);
+  assert.equal((await latestNotices()).find((n) => n.key === `saque:${id}`)?.href, `/login/hub/saques#${id}`);
 });

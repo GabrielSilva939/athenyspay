@@ -63,7 +63,7 @@ export default async function HubWithdrawals({ searchParams }: { searchParams: P
       </dl>
       <div className="hub-tools"><Seg as="nav" aria-label="Situação">{FILTERS.map(([v, label]) => <Link key={v} href={`${HUB}/saques${v ? `?status=${v}` : ''}`} className={v === status ? 'on' : ''}>{label}</Link>)}</Seg></div>
       {rows.length ? rows.map((w) => (
-        <article className="hub-wd" key={w.id}>
+        <article className="hub-wd" key={w.id} id={w.id}>
           <div><b>{formatBRL(w.amount_cents)}</b><small>taxa {formatBRL(WITHDRAWAL_FEE_CENTS)} já descontada do saldo</small></div>
           <div><Link href={`${HUB}/sellers/${w.merchant_id}`}>{w.brand_name}</Link><small>{formatDateTime(w.created_at)} · saldo depois do saque {formatBRL(Number(w.balance))}</small></div>
           <div><span className="mono">{w.pix_key}</span> <CopyButton text={w.pix_key} label="Copiar chave" /></div>

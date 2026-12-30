@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { nowIso } from '../util';
+import { formatBRL, nowIso } from '../util';
 
 export const ADMIN_PERIODS = [
   { id: 'hoje', label: 'Hoje' },
@@ -98,7 +98,8 @@ export interface HubTotals {
   owedCents: number;
   /** Conversas de suporte esperando resposta. */
   tickets: number;
-  days: { day: string; cents: number; count: number }[];
+  /** Vendido ontem até este mesmo horário, para comparar com hoje. */
+  yesterdayCents: number;
   acquirers: { provider: string; cents: number; paid: number; total: number }[];
 }
 
@@ -106,28 +107,24 @@ export interface HubTotals {
 export async function getHubTotals(period: AdminPeriod): Promise<HubTotals> {
   const since = periodStart(period) ?? '';
   const today = periodStart('hoje')!;
-  const first = new Date(Date.parse(today) - 29 * 86_400_000).toISOString();
+  const dayAgo = (iso: string) => new Date(Date.parse(iso) - 86_400_000).toISOString();
   const ended = `NOT (p.status = 'pending' AND p.expires_at > ?)`;
-  const [sold, conv, owed, tickets, days, acquirers] = await Promise.all([
-    db().first<{ cents: number; n: number; t_cents: number; t_n: number }>(
+  const [sold, conv, owed, tickets, acquirers] = await Promise.all([
+    db().first<{ cents: number; n: number; t_cents: number; t_n: number; y_cents: number }>(
       `SELECT COALESCE(SUM(amount_cents), 0) AS cents, COUNT(*) AS n, COALESCE(SUM(CASE WHEN paid_at >= ? THEN amount_cents END), 0) AS t_cents,
-              COALESCE(SUM(paid_at >= ?), 0) AS t_n FROM payments WHERE status = 'paid'`,
-      [today, today],
+              COALESCE(SUM(paid_at >= ?), 0) AS t_n, COALESCE(SUM(CASE WHEN paid_at >= ? AND paid_at <= ? THEN amount_cents END), 0) AS y_cents
+         FROM payments WHERE status = 'paid'`,
+      [today, today, dayAgo(today), dayAgo(nowIso())],
     ),
     db().first<{ paid: number | null; total: number }>(`SELECT SUM(p.paid_at IS NOT NULL) AS paid, COUNT(*) AS total FROM payments p WHERE p.created_at >= ? AND ${ended}`, [since, nowIso()]),
     db().first<{ cents: number }>('SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM ledger_entries'),
     db().first<{ n: number }>(`SELECT COUNT(*) AS n FROM support_tickets WHERE status = 'open'`),
-    db().all<{ day: string; cents: number; n: number }>(
-      `SELECT date(paid_at, '-3 hours') AS day, SUM(amount_cents) AS cents, COUNT(*) AS n FROM payments WHERE status = 'paid' AND paid_at >= ? GROUP BY day`,
-      [first],
-    ),
     db().all<{ provider: string; cents: number; paid: number; total: number }>(
       `SELECT r.provider, COALESCE(SUM(CASE WHEN p.status = 'paid' THEN p.amount_cents END), 0) AS cents, SUM(p.paid_at IS NOT NULL) AS paid, COUNT(*) AS total
          FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id WHERE p.created_at >= ? AND ${ended} GROUP BY r.provider`,
       [since, nowIso()],
     ),
   ]);
-  const byDay = new Map(days.map((d) => [d.day, d]));
   return {
     soldCents: Number(sold?.cents ?? 0),
     soldCount: Number(sold?.n ?? 0),
@@ -136,10 +133,7 @@ export async function getHubTotals(period: AdminPeriod): Promise<HubTotals> {
     conversion: conv?.total ? Number(conv.paid) / Number(conv.total) : null,
     owedCents: Number(owed?.cents ?? 0),
     tickets: Number(tickets?.n ?? 0),
-    days: Array.from({ length: 30 }, (_, i) => {
-      const day = new Date(Date.parse(first) + i * 86_400_000 - 3 * 3600_000).toISOString().slice(0, 10);
-      return { day, cents: Number(byDay.get(day)?.cents ?? 0), count: Number(byDay.get(day)?.n ?? 0) };
-    }),
+    yesterdayCents: Number(sold?.y_cents ?? 0),
     acquirers,
   };
 }
@@ -178,4 +172,116 @@ export async function databaseTotals(): Promise<{ engine: string; sellers: numbe
     'SELECT (SELECT COUNT(*) FROM merchants) AS sellers, (SELECT COUNT(*) FROM payments) AS payments, (SELECT COUNT(*) FROM ledger_entries) AS entries',
   );
   return { engine: process.env.CLOUDFLARE_D1_DATABASE_ID ? 'Cloudflare D1' : 'SQLite (local)', sellers: Number(r?.sellers ?? 0), payments: Number(r?.payments ?? 0), entries: Number(r?.entries ?? 0) };
+}
+
+/** Uma barra do gráfico: Pix gerados naquela hora, dia ou mês, e quantos deles foram pagos. */
+export interface VolumeBucket { key: string; label: string; count: number; cents: number; paidCount: number; paidCents: number }
+
+export interface HubVolume {
+  buckets: VolumeBucket[];
+  created: { count: number; cents: number };
+  paid: { count: number; cents: number };
+  waiting: { count: number; cents: number };
+  expired: { count: number; cents: number };
+  refunded: { count: number; cents: number };
+  /** Pix gerados no período anterior, do mesmo tamanho. `null` em "Tudo". */
+  previousCents: number | null;
+  /** Do clique ao pagamento, só nos checkouts por link: a cobrança feita pela API ou pelo painel não tem visita. */
+  funnel: { visits: number; created: number; paid: number };
+  sellers: { id: string; name: string; cents: number; count: number }[];
+}
+
+const UNIT = { hoje: 'hour', tudo: 'month' } as const;
+
+/** Volume de transações do período, contado pela hora em que o Pix foi gerado (horário de Brasília). */
+export async function getHubVolume(period: AdminPeriod, now = Date.now()): Promise<HubVolume> {
+  const unit = period === 'hoje' || period === 'tudo' ? UNIT[period] : 'day';
+  // Em 7, 30 e 90 dias o gráfico começa à meia-noite do primeiro dia, para a primeira barra ser um dia inteiro.
+  const midnight = Date.parse(periodStart('hoje', now)!);
+  const from = unit === 'month' ? null : unit === 'hour' ? midnight : midnight - (Number(period) - 1) * 86_400_000;
+  const since = from === null ? '' : new Date(from).toISOString();
+  const nowStr = new Date(now).toISOString();
+  const format = { hour: '%Y-%m-%dT%H', day: '%Y-%m-%d', month: '%Y-%m' }[unit];
+  const [rows, previous, visits, link, sellers] = await Promise.all([
+    db().all<{ key: string; status: string; n: number; cents: number }>(
+      `SELECT strftime('${format}', created_at, '-3 hours') AS key, CASE WHEN status = 'pending' AND expires_at <= ? THEN 'expired' ELSE status END AS status,
+              COUNT(*) AS n, SUM(amount_cents) AS cents FROM payments WHERE created_at >= ? GROUP BY 1, 2`,
+      [nowStr, since],
+    ),
+    from === null ? null : db().first<{ cents: number }>(
+      'SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM payments WHERE created_at >= ? AND created_at < ?',
+      [new Date(from - (now - from)).toISOString(), since],
+    ),
+    db().first<{ n: number }>('SELECT COUNT(*) AS n FROM tracking_visits WHERE created_at >= ?', [since]),
+    db().first<{ n: number; paid: number | null }>('SELECT COUNT(*) AS n, SUM(paid_at IS NOT NULL) AS paid FROM payments WHERE payment_link_id IS NOT NULL AND created_at >= ?', [since]),
+    db().all<{ id: string; name: string; cents: number; count: number }>(
+      `SELECT m.id, m.brand_name AS name, SUM(p.amount_cents) AS cents, COUNT(*) AS count FROM payments p JOIN merchants m ON m.id = p.merchant_id
+        WHERE p.status = 'paid' AND p.created_at >= ? GROUP BY m.id ORDER BY cents DESC LIMIT 5`,
+      [since],
+    ),
+  ]);
+
+  const map = new Map<string, VolumeBucket>();
+  const add = (key: string, label: string) => map.set(key, { key, label, count: 0, cents: 0, paidCount: 0, paidCents: 0 });
+  const brt = (t: number) => new Date(t - 3 * 3600_000).toISOString();
+  if (unit === 'hour') for (let h = 0; h < 24; h++) add(`${brt(midnight).slice(0, 10)}T${String(h).padStart(2, '0')}`, `${h}h`);
+  else if (unit === 'day') for (let t = from!; t <= midnight; t += 86_400_000) add(brt(t).slice(0, 10), brt(t).slice(5, 10).split('-').reverse().join('/'));
+  else {
+    const last = brt(now).slice(0, 7);
+    let key = rows.map((r) => r.key).sort()[0] ?? last;
+    for (let i = 0; i < 120 && key <= last; i++) {
+      add(key, key.split('-').reverse().join('/'));
+      const [y, m] = key.split('-').map(Number);
+      key = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+    }
+  }
+
+  const zero = () => ({ count: 0, cents: 0 });
+  const out = { created: zero(), paid: zero(), waiting: zero(), expired: zero(), refunded: zero() };
+  const NAME: Record<string, 'paid' | 'waiting' | 'expired' | 'refunded'> = { paid: 'paid', pending: 'waiting', expired: 'expired', refunded: 'refunded' };
+  for (const r of rows) {
+    const n = Number(r.n);
+    const cents = Number(r.cents);
+    for (const t of [out.created, out[NAME[r.status]]]) { t.count += n; t.cents += cents; }
+    const b = map.get(r.key);
+    if (!b) continue;
+    b.count += n;
+    b.cents += cents;
+    if (r.status === 'paid') { b.paidCount += n; b.paidCents += cents; }
+  }
+  return {
+    buckets: [...map.values()],
+    ...out,
+    previousCents: previous ? Number(previous.cents) : null,
+    funnel: { visits: Number(visits?.n ?? 0), created: Number(link?.n ?? 0), paid: Number(link?.paid ?? 0) },
+    sellers: sellers.map((s) => ({ ...s, cents: Number(s.cents), count: Number(s.count) })),
+  };
+}
+
+export interface PendingWithdrawal { id: string; brand_name: string; amount_cents: number; status: 'requested' | 'approved'; created_at: string }
+
+/** Saques que esperam a equipe, do mais antigo para o mais novo. */
+export async function pendingWithdrawals(limit = 4): Promise<PendingWithdrawal[]> {
+  return db().all<PendingWithdrawal>(
+    `SELECT w.id, m.brand_name, w.amount_cents, w.status, w.created_at FROM withdrawals w JOIN merchants m ON m.id = w.merchant_id
+      WHERE w.status IN ('requested', 'approved') ORDER BY w.created_at LIMIT ?`,
+    [limit],
+  );
+}
+
+export interface HubNotice { key: string; title: string; body: string; href: string }
+
+/** O que chegou por último e ainda espera a equipe. A tela aberta mostra um aviso clicável para cada item novo. */
+export async function latestNotices(): Promise<HubNotice[]> {
+  const rows = await db().all<{ kind: string; id: string; name: string; cents: number | null; at: string }>(
+    `SELECT * FROM (SELECT 'saque' AS kind, w.id, m.brand_name AS name, w.amount_cents AS cents, w.created_at AS at FROM withdrawals w JOIN merchants m ON m.id = w.merchant_id WHERE w.status = 'requested' ORDER BY w.created_at DESC LIMIT 5)
+     UNION ALL SELECT * FROM (SELECT 'suporte', t.id, m.brand_name, NULL, t.updated_at FROM support_tickets t JOIN merchants m ON m.id = t.merchant_id WHERE t.status = 'open' ORDER BY t.updated_at DESC LIMIT 5)
+     UNION ALL SELECT * FROM (SELECT 'cadastro', m.id, m.brand_name, NULL, m.updated_at FROM merchants m WHERE m.status = 'under_review' ORDER BY m.updated_at DESC LIMIT 5)`,
+  );
+  return rows.map((r) => ({
+    key: `${r.kind}:${r.id}${r.kind === 'suporte' ? `:${r.at}` : ''}`,
+    title: r.kind === 'saque' ? 'Pedido de saque' : r.kind === 'suporte' ? 'Mensagem no suporte' : 'Cadastro para aprovar',
+    body: r.cents ? `${r.name} · ${formatBRL(Number(r.cents))}` : r.name,
+    href: r.kind === 'saque' ? `/login/hub/saques#${r.id}` : r.kind === 'suporte' ? `/login/hub/suporte?id=${r.id}` : `/login/hub/sellers/${r.id}`,
+  }));
 }

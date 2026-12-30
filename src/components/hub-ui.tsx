@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 type Result = { ok?: string; erro?: string };
@@ -46,6 +46,33 @@ export function LiveRefresh() {
     return () => { clearInterval(timer); events.forEach((e) => removeEventListener(e, touch)); };
   }, [router]);
   return <span className={`hub-live${live ? ' on' : ''}`}>{live ? 'Ao vivo' : 'Pausado'}</span>;
+}
+
+/** Avisos na tela aberta. O <a> comum aciona o :target que destaca o pedido de saque. O que já esperava quando a pessoa entrou aparece nas filas; aqui só o que chega depois. */
+export function HubToasts({ notices }: { notices: { key: string; title: string; body: string; href: string }[] }) {
+  const seen = useRef<Set<string> | null>(null);
+  const [shown, setShown] = useState<typeof notices>([]);
+  useEffect(() => {
+    const first = !seen.current;
+    const known = (seen.current ??= new Set());
+    const fresh = notices.filter((n) => !known.has(n.key));
+    fresh.forEach((n) => known.add(n.key));
+    const waiting = new Set(notices.map((n) => n.key));
+    // Some sozinho quando a outra pessoa resolve antes.
+    setShown((list) => [...(first ? [] : fresh), ...list.filter((n) => waiting.has(n.key))].slice(0, 3));
+  }, [notices]);
+  if (!shown.length) return null;
+  const close = (key: string) => setShown((list) => list.filter((n) => n.key !== key));
+  return (
+    <div className="sale-toasts" role="status" aria-live="polite">
+      {shown.map((n) => (
+        <div key={n.key} className="sale-toast hub-toast">
+          <a href={n.href} onClick={() => close(n.key)}><strong>{n.title}</strong><p>{n.body}</p><em>Abrir</em></a>
+          <button type="button" aria-label="Fechar aviso" onClick={() => close(n.key)}>×</button>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function keyBytes(base64: string): Uint8Array {
