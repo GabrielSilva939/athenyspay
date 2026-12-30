@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { seal } from '../vault';
 import { isValidDocument } from '../document';
 import { checkoutNeedsPayer, pixNeedsPayer } from './pix-route';
 import { finalBuyer, itemsCents, methodLabel, orderDescription, readCheckout, type CheckoutOrder } from '../checkout-api';
@@ -72,7 +73,7 @@ function askPayer(order: CheckoutOrder): CheckoutOrder {
 
 async function openSession(merchantId: string, order: CheckoutOrder): Promise<CheckoutSession> {
   const row: SessionRow = { id: newId('chk'), merchant_id: merchantId, data: JSON.stringify((await pixNeedsPayer(merchantId)) ? askPayer(order) : order), expires_at: addMinutes(OPEN_MINUTES), created_at: nowIso() };
-  await db().run('INSERT INTO checkout_sessions (id, merchant_id, data, expires_at, created_at) VALUES (?, ?, ?, ?, ?)', [row.id, row.merchant_id, row.data, row.expires_at, row.created_at]);
+  await db().run('INSERT INTO checkout_sessions (id, merchant_id, data, expires_at, created_at) VALUES (?, ?, ?, ?, ?)', [row.id, row.merchant_id, seal(row.data, 'data'), row.expires_at, row.created_at]);
   await runAfterResponse(() =>
     db().run('DELETE FROM checkout_sessions WHERE merchant_id = ? AND expires_at < ? AND id NOT IN (SELECT checkout_id FROM checkout_payments)', [merchantId, addMinutes(-KEEP_DAYS * 1440)]),
   );
@@ -185,7 +186,7 @@ export async function payCheckout(id: string, form: FormData, tracking: SaleTrac
   });
   await Promise.all([
     db().run('INSERT INTO checkout_payments (payment_id, checkout_id, buyer, shipping, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(payment_id) DO NOTHING', [
-      payment.id, s.id, JSON.stringify(buyer), method ? JSON.stringify(method) : null, nowIso(),
+      payment.id, s.id, seal(JSON.stringify(buyer), 'buyer'), method ? JSON.stringify(method) : null, nowIso(),
     ]),
     savePaymentTracking(payment.id, s.merchantId, tracking),
   ]);

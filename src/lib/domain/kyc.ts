@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { db } from '../db';
+import { seal } from '../vault';
 import { AppError, newId, nowIso } from '../util';
 import { audit } from './audit';
 import type { MerchantRow } from '../types';
@@ -176,7 +177,7 @@ export async function uploadKycFile(
   );
   try {
     for (let seq = 0; seq < chunks.length; seq++) {
-      await db().run('INSERT INTO kyc_chunks (file_id, seq, data) VALUES (?, ?, ?)', [id, seq, chunks[seq]]);
+      await db().run('INSERT INTO kyc_chunks (file_id, seq, data) VALUES (?, ?, ?)', [id, seq, seal(chunks[seq], 'data')]);
     }
   } catch (err) {
     // Não deixa arquivo pela metade: remove o que foi gravado.

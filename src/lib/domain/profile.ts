@@ -1,5 +1,6 @@
 import { UF_LIST } from '../uf';
 import { db } from '../db';
+import { seal } from '../vault';
 import { AppError, isValidCnpj, isValidCpf, nowIso } from '../util';
 import { audit } from './audit';
 import { getKycItems, personTypeFrom, type KycItem } from './kyc';
@@ -115,7 +116,7 @@ export async function saveProfile(merchant: MerchantRow, input: ProfileInput, ac
   const now = nowIso();
   await db().run(
     'UPDATE merchants SET document = ?, legal_name = ?, phone = ?, updated_at = ? WHERE id = ?',
-    [document, legalName, phone, now, merchant.id],
+    [seal(document, 'document'), legalName, seal(phone, 'phone'), now, merchant.id],
   );
   await db().run(
     `INSERT INTO merchant_profiles (merchant_id, person_type, responsible_name, birth_date, mother_name, zip, street, number,
@@ -129,12 +130,12 @@ export async function saveProfile(merchant: MerchantRow, input: ProfileInput, ac
       merchant.id,
       input.personType,
       clean(input.responsibleName) || null,
-      clean(input.birthDate) || null,
-      clean(input.motherName) || null,
+      seal(clean(input.birthDate) || null, 'birth_date'),
+      seal(clean(input.motherName) || null, 'mother_name'),
       digits(input.zip) || null,
-      clean(input.street) || null,
-      clean(input.number) || null,
-      clean(input.complement) || null,
+      seal(clean(input.street) || null, 'street'),
+      seal(clean(input.number) || null, 'number'),
+      seal(clean(input.complement) || null, 'complement'),
       clean(input.district) || null,
       clean(input.city) || null,
       clean(input.state).toUpperCase() || null,
@@ -292,7 +293,7 @@ export async function saveStoreFields(merchantId: string, input: { brandName: st
   if (pixKey.length > 77) throw new AppError('Chave Pix muito longa.');
   await db().run(
     'UPDATE merchants SET brand_name = ?, website = ?, withdrawal_pix_key = ?, updated_at = ? WHERE id = ?',
-    [brandName, website || null, pixKey || null, nowIso(), merchantId],
+    [brandName, website || null, seal(pixKey || null, 'withdrawal_pix_key'), nowIso(), merchantId],
   );
 }
 

@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { seal } from '../vault';
 import { AppError, hashPassword, isValidEmail, newId, nowIso, verifyPassword } from '../util';
 import { audit } from './audit';
 import { getSettings } from './settings';
@@ -74,7 +75,7 @@ export async function registerMerchant(input: RegisterInput) {
   await db().run(
     `INSERT INTO merchants (id, user_id, brand_name, legal_name, document, phone, status, fee_bps, fixed_fee_cents, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, 'incomplete', ?, ?, ?, ?)`,
-    [merchantId, userId, name, legalName, document, phone || null, settings.defaultFeeBps, settings.defaultFixedFeeCents, now, now],
+    [merchantId, userId, name, legalName, seal(document, 'document'), seal(phone || null, 'phone'), settings.defaultFeeBps, settings.defaultFixedFeeCents, now, now],
   );
   if (personType) {
     await db().run(

@@ -7,6 +7,8 @@ import { reviewMerchant, updateMerchantFees, type ReviewAction } from '@/lib/dom
 import { reviewWithdrawal, type WithdrawalAction } from '@/lib/domain/ledger';
 import { setPixRouteOn } from '@/lib/domain/pix-route';
 import { setSetting } from '@/lib/domain/settings';
+import { protectExisting } from '@/lib/domain/encryption';
+import { audit } from '@/lib/domain/audit';
 import { setMethodTerms } from '@/lib/domain/terms';
 import { approvePendingKyc, assertKycApproved, reviewKycFile } from '@/lib/domain/kyc';
 import { provisionApprovedMerchant } from '@/lib/domain/provider';
@@ -113,6 +115,21 @@ export async function setPixRouteAction(fd: FormData) {
     fail(path, err);
   }
   back(path, on ? 'Adquirente liberada para os vendedores.' : 'Adquirente desligada. Quem usava voltou para a padrão.');
+}
+
+/** Cifra os dados sensíveis gravados antes de a chave existir. Repetir não faz mal: só pega o que falta. */
+export async function protectDataAction() {
+  const path = '/admin/configuracoes';
+  let message: string;
+  try {
+    const admin = await requireAdmin();
+    const { converted, left } = await protectExisting();
+    await audit({ actorType: 'admin', actorId: admin.id, action: 'data.encrypted', details: { converted, left } });
+    message = left ? `${converted} dados criptografados. Faltam ${left}: clique de novo.` : `Pronto: ${converted} dados criptografados e nenhum pendente.`;
+  } catch (err) {
+    fail(path, err);
+  }
+  back(path, message);
 }
 
 export async function saveSettingsAction(fd: FormData) {

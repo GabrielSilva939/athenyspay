@@ -17,8 +17,8 @@ export interface ElevaConfig {
 }
 
 const BASE_URL = 'https://elevapayments.live/api/v1';
-/** A consulta da mesma cobrança é reaproveitada por este tempo: a página do Pix pergunta a cada poucos segundos e a Eleva limita as chamadas. */
-const FRESH_MS = 8_000;
+/** A consulta da mesma cobrança é reaproveitada por este tempo: a página do Pix pergunta a cada poucos segundos e a Eleva pede no mínimo 30 segundos entre consultas. */
+const FRESH_MS = 30_000;
 const MAX_CACHED = 500;
 
 export function elevaConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ElevaConfig | null {
@@ -37,7 +37,7 @@ export function verifyElevaSignature(token: string, header: string | null, rawBo
   return timingSafeEqualStr(expected, m[2].toLowerCase());
 }
 
-type Reply = { status: number; json: any };
+type Reply = { status: number; json: any; requestId: string };
 const cents = (v: unknown) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Math.round(Number(v) * 100) : undefined);
 const unavailable = () => new AppError('Não foi possível gerar o Pix agora. Tente de novo em instantes.', 502, 'provider_error');
 
@@ -67,7 +67,7 @@ export class ElevaProvider implements PixProvider {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (res.status === 429) this.pausedUntil = Date.now() + Math.min(Math.max(Number(res.headers.get('retry-after')) || 10, 1), 120) * 1000;
-    return { status: res.status, json: await res.json().catch(() => null) };
+    return { status: res.status, json: await res.json().catch(() => null), requestId: /^[\w-]{1,80}$/.exec(res.headers.get('x-request-id') ?? '')?.[0] ?? '' };
   }
 
   async createSubaccount(): Promise<{ ref: string }> {
@@ -84,7 +84,7 @@ export class ElevaProvider implements PixProvider {
       payer_name: payer.name,
       payer_email: payer.email,
       payer_cpf: payer.document,
-      ...(payer.phone ? { payer_phone: payer.phone } : {}),
+      ...(/^(55)?\d{10,11}$/.test(payer.phone ?? '') ? { payer_phone: payer.phone } : {}),
       description: input.description.slice(0, 500),
       reference: input.txid,
       expires_in: Math.min(Math.max(Math.round(input.expiresInSeconds / 60), 5), 1440),
@@ -97,8 +97,7 @@ export class ElevaProvider implements PixProvider {
     const charge = r?.json?.data;
     if (!r || r.status >= 300 || !charge?.transaction_uuid || !charge.pix_code) {
       const fields = r?.json?.errors && typeof r.json.errors === 'object' ? Object.keys(r.json.errors) : [];
-      // Só os nomes dos campos: a mensagem deles pode repetir dados do comprador.
-      console.error(`Eleva respondeu ${r?.status ?? 'sem resposta'} ao criar a cobrança`, r?.json?.error_code ?? '', fields.join(','));
+      console.error(`Eleva respondeu ${r?.status ?? 'sem resposta'} ao criar a cobrança`, r?.json?.error_code ?? '', fields.join(','), r?.requestId ?? '', reasonOf(r?.json, payer.name));
       if (r?.status === 422 && fields.includes('payer_cpf')) throw new AppError('CPF ou CNPJ inválido. Confira os números.', 400, 'invalid_customer');
       if (r?.status === 422 && fields.includes('payer_email')) throw new AppError('E-mail do comprador inválido.', 400, 'invalid_customer');
       throw unavailable();
@@ -127,6 +126,14 @@ export class ElevaProvider implements PixProvider {
   async payout(): Promise<{ ref: string }> {
     throw new ProviderNotAvailable('Saque por Pix ainda não está disponível na Eleva.');
   }
+}
+
+/** Motivo da recusa para o registro do servidor, sem os dados do comprador que a mensagem deles pode repetir. */
+export function reasonOf(json: any, payerName: string): string {
+  if (typeof json?.message !== 'string') return '';
+  let text = json.message.replace(/\s+/g, ' ').replace(/[^\s@]+@[^\s@]+/g, '[e-mail]').replace(/\d[\d.\-/() ]{6,}\d/g, '[número]');
+  for (const word of payerName.split(/\s+/).filter((w) => w.length > 2)) text = text.replace(new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '[nome]');
+  return text.slice(0, 240);
 }
 
 function readStatus(charge: any): ChargeStatus {

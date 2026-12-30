@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { seal } from '../vault';
 import { AppError, isValidDocument, newId, nowIso } from '../util';
 import { audit } from './audit';
 import { parseImage } from './images';
@@ -31,7 +32,7 @@ export async function updateProfile(merchantId: string, input: ProfileInput): Pr
   await db().run(
     `UPDATE merchants SET brand_name = ?, legal_name = ?, document = ?, website = ?, phone = ?,
        withdrawal_pix_key = ?, updated_at = ? WHERE id = ?`,
-    [brandName, legalName || null, document || null, website || null, phone || null, pixKey || null, nowIso(), merchantId],
+    [brandName, legalName || null, seal(document || null, 'document'), website || null, seal(phone || null, 'phone'), seal(pixKey || null, 'withdrawal_pix_key'), nowIso(), merchantId],
   );
   await audit({ merchantId, actorType: 'merchant', action: 'merchant.profile_updated' });
 }

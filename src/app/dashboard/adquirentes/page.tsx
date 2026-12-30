@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { AcquirerPicker } from '@/components/acquirer-picker';
 import { PageHead } from '@/components/ui';
 import { requireMerchant } from '@/lib/auth';
@@ -27,6 +28,7 @@ export default async function AcquirersPage() {
       ) : (
         <p className="muted">Nenhuma adquirente está ligada na plataforma neste momento.</p>
       )}
+      <p className="small muted" style={{ marginTop: 14 }}>Dúvida sobre rotas ou taxas? <Link href="/dashboard/suporte?assunto=rotas">Fale com o suporte</Link>.</p>
     </>
   );
 }

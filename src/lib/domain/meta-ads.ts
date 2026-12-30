@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { seal } from '../vault';
 import { AppError, nowIso } from '../util';
 import { audit } from './audit';
 import { META_GRAPH_VERSION } from './tracking';
@@ -89,7 +90,7 @@ export async function connectMeta(merchantId: string, token: string, actorId: st
   await db().run(
     `INSERT INTO meta_ads_conn (merchant_id, access_token, accounts, last_sync_at, last_error, updated_at) VALUES (?, ?, ?, NULL, NULL, ?)
      ON CONFLICT(merchant_id) DO UPDATE SET access_token = excluded.access_token, accounts = excluded.accounts, last_error = NULL, updated_at = excluded.updated_at`,
-    [merchantId, t, JSON.stringify(accounts), nowIso()],
+    [merchantId, seal(t, 'access_token'), JSON.stringify(accounts), nowIso()],
   );
   await audit({ merchantId, actorType: 'merchant', actorId, action: 'tracking.meta_connected', target: String(accounts.length) });
   return accounts;

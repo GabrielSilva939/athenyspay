@@ -2,7 +2,9 @@ import { requireAdmin } from '@/lib/auth';
 import { getSettings, simulationEnabled } from '@/lib/domain/settings';
 import { platformPixRoutes } from '@/lib/domain/pix-route';
 import { emailProviderStatus } from '@/lib/email';
-import { saveSettingsAction, setPixRouteAction } from '../../actions';
+import { encryptionOn } from '@/lib/vault';
+import { countUnprotected } from '@/lib/domain/encryption';
+import { protectDataAction, saveSettingsAction, setPixRouteAction } from '../../actions';
 import { Flash, PageHead } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +12,8 @@ export const dynamic = 'force-dynamic';
 export default async function AdminSettings({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
   await requireAdmin();
   const sp = await searchParams;
-  const [s, routes] = await Promise.all([getSettings(), platformPixRoutes()]);
+  const [s, routes, unprotected] = await Promise.all([getSettings(), platformPixRoutes(), countUnprotected()]);
+  const protectedOn = encryptionOn();
   const feeBps = s.defaultFeeBps;
   const email = emailProviderStatus();
 
@@ -93,6 +96,26 @@ export default async function AdminSettings({ searchParams }: { searchParams: Pr
             </tbody>
           </table>
         ) : <p className="small">Nenhum parceiro de Pix configurado.</p>}
+      </div>
+
+      <div className="card section" style={{ maxWidth: 560 }}>
+        <h2>Proteção dos dados</h2>
+        <p className="small">CPF, documentos, chaves Pix, endereços e tokens são criptografados pela Athenys antes de ir para o banco. Quem copiar o banco não consegue ler esses dados.</p>
+        <table>
+          <tbody>
+            <tr><th>Criptografia</th><td className="right">{protectedOn ? <span className="badge badge-success">Ligada</span> : <span className="badge badge-warn">Falta a chave</span>}</td></tr>
+            <tr><th>Dados antigos sem proteção</th><td className="right">{unprotected}</td></tr>
+          </tbody>
+        </table>
+        {!protectedOn ? (
+          <p className="small" style={{ marginTop: 14 }}>
+            Crie a variável <code>DATA_ENCRYPTION_KEY</code> na Vercel com ao menos 40 caracteres aleatórios e publique de novo. Guarde uma cópia dela em lugar seguro: sem a chave, os dados não abrem mais.
+          </p>
+        ) : unprotected ? (
+          <form action={protectDataAction} style={{ marginTop: 14 }}>
+            <button className="btn-primary" type="submit">Criptografar dados antigos</button>
+          </form>
+        ) : null}
       </div>
     </>
   );

@@ -29,7 +29,7 @@ export default async function EmAnalisePage() {
         ) : suspended ? (
           <>
             <h2>Sua conta está suspensa</h2>
-            <p>Fale com o suporte para entender o motivo e regularizar.</p>
+            <p><Link href="/dashboard/suporte?assunto=documentos">Fale com o suporte</Link> para entender o motivo e regularizar.</p>
           </>
         ) : (
           <>
@@ -45,6 +45,7 @@ export default async function EmAnalisePage() {
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 16 }}>
           <Link className="btn-primary" href="/dashboard">Ir para o painel</Link>
           <Link className="btn-sm" href="/dashboard/cadastro">Ver andamento do cadastro</Link>
+          {approved ? null : <Link className="btn-sm" href="/dashboard/suporte?assunto=documentos">Falar com o suporte</Link>}
         </div>
       </div>
     </>

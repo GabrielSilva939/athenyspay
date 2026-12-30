@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { requireMerchant } from '@/lib/auth';
 import { listTerms, methodLabel, PAYMENT_METHODS } from '@/lib/domain/terms';
 import { PageHead } from '@/components/ui';
@@ -44,7 +45,7 @@ export default async function TaxasPage() {
         </div>
         <p className="small muted" style={{ marginTop: 12 }}>
           O prazo começa quando a cobrança é paga. Enquanto estiver em prazo, o valor aparece em “a liberar” no Financeiro e não pode ser sacado.
-          Para alterar taxas ou prazos, fale com o suporte.
+          Para alterar taxas ou prazos, <Link href="/dashboard/suporte?assunto=taxas">fale com o suporte</Link>.
         </p>
       </div>
     </>

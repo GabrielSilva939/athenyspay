@@ -4,11 +4,12 @@ import { expireDuePayments, reconcileProviderPayments } from '@/lib/domain/payme
 import { retryDueDeliveries } from '@/lib/domain/webhooks';
 import { processOutbox } from '@/lib/domain/notifications';
 import { submitAllComplete } from '@/lib/domain/profile';
+import { protectExisting } from '@/lib/domain/encryption';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Tarefas periódicas: expira cobranças vencidas, reenvia webhooks pendentes e envia e-mails da fila.
+ * Tarefas periódicas: expira cobranças vencidas, reenvia webhooks pendentes, envia e-mails da fila e cifra dados antigos.
  * Protegido por CRON_SECRET (a Vercel envia "Authorization: Bearer <CRON_SECRET>").
  */
 export async function GET(req: Request) {
@@ -22,7 +23,8 @@ export async function GET(req: Request) {
     const retried = await retryDueDeliveries();
     const emails = await processOutbox();
     const sentForReview = await submitAllComplete();
-    return ok({ expired, reconciled, retried, emails, sentForReview });
+    const encrypted = await protectExisting();
+    return ok({ expired, reconciled, retried, emails, sentForReview, encrypted });
   } catch (err) {
     return errorResponse(err);
   }
