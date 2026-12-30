@@ -296,6 +296,17 @@ CREATE TABLE IF NOT EXISTS kyc_chunks (
   PRIMARY KEY (file_id, seq)
 );
 
+-- Link curto (QR Code) para o seller tirar as fotos dos documentos pelo celular. Só o hash do link é guardado.
+CREATE TABLE IF NOT EXISTS kyc_links (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_kyc_links_merchant ON kyc_links(merchant_id, created_at);
+
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id),
