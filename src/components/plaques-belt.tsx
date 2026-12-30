@@ -60,18 +60,18 @@ export function PlaquesBelt({ paidCents }: { paidCents: number }) {
 
       <div className="plq-info" key={`${p.name}-info`}>
         <div className="plq-eyebrow">Conquistas Athenys · Nível {p.roman} de VI</div>
-        <div className="plq-name">{p.name}</div>
-        <div className="plq-sub">{p.title}</div>
-        <dl className="plq-specs">
-          <div><dt>Meta</dt><dd>{p.goal}</dd></div>
-          <div><dt>Acabamento</dt><dd>{p.finish}</dd></div>
-          <div><dt>Tamanho</dt><dd>{p.size}</dd></div>
-        </dl>
+        <div className="plq-name">{p.name}<span>{p.title}</span></div>
         <div className="plq-progress">
           <div className="plq-bar"><span style={{ width: `${pct}%` }} /></div>
           <small>{reached ? 'Placa conquistada' : `Faltam ${brl(p.goalCents - paidCents)} para esta placa`}</small>
         </div>
       </div>
+
+      <dl className="plq-specs">
+        <div><dt>Meta</dt><dd>{p.goal}</dd></div>
+        <div><dt>Acabamento</dt><dd>{p.finish}</dd></div>
+        <div><dt>Tamanho</dt><dd>{p.size}</dd></div>
+      </dl>
 
       <div className="plq-queue" aria-label="Escolher placa">
         <div className="plq-track">

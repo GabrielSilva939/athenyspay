@@ -6,10 +6,12 @@ import { switchMerchantAction } from './lojas/actions';
 import { logoutAction } from '../actions/auth';
 import { AppShell } from '@/components/app-shell';
 import { ThemeToggle } from '@/components/client-ui';
-import { MerchantBadge } from '@/components/ui';
+import { MerchantBadge, SELLER_STATUS_LABELS } from '@/components/ui';
+import { AccountCard } from '@/components/account-card';
 import { SideNav, type NavGroup } from '@/components/side-nav';
 import { DemoPopup } from '@/components/demo-popup';
 import { isDemoEmail } from '@/lib/demo';
+import { maskDocument } from '@/lib/util';
 import { autoSubmitIfComplete } from '@/lib/domain/profile';
 
 export const dynamic = 'force-dynamic';
@@ -57,6 +59,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const sentNow = await autoSubmitIfComplete(loaded.id, ['incomplete']).catch(() => false);
   const merchant = sentNow ? { ...loaded, status: 'under_review' as const } : loaded;
 
+  // O documento do cadastro já diz o tipo, sem outra ida ao banco.
+  const docSize = (merchant.document ?? '').replace(/\D/g, '').length;
+  const kind = docSize === 14 ? 'Empresa' : docSize === 11 ? 'Pessoa física' : 'Tipo a definir';
+
   return (
     <AppShell
       sidebar={
@@ -78,10 +84,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           ) : (
             <b>{merchant.brand_name}</b>
           )}
-          <div className="small muted" style={{ marginBottom: 8, wordBreak: 'break-all' }}>
-            {user.email}
-          </div>
-          <form action={logoutAction}>
+          <form action={logoutAction} style={{ marginTop: 8 }}>
             <button type="submit" className="btn-sm">
               Sair
             </button>
@@ -100,7 +103,17 @@ export default async function DashboardLayout({ children }: { children: React.Re
               </Link>
             ) : null}
           </div>
-          <ThemeToggle />
+          <div className="topbar-end">
+            <ThemeToggle />
+            <AccountCard
+              store={merchant.brand_name}
+              email={user.email}
+              kind={kind}
+              document={docSize === 14 || docSize === 11 ? maskDocument(merchant.document) : null}
+              status={SELLER_STATUS_LABELS[merchant.status]}
+              active={merchant.status === 'approved'}
+            />
+          </div>
         </header>
         <main className="content">
           <DashboardEntrance />

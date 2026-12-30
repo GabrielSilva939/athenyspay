@@ -33,6 +33,7 @@ export default async function DashboardHome() {
 
   return (
     <CardTilt className="home">
+      <PlaquesBelt paidCents={stats.paidCents} />
       {steps && !approvalRequired() && merchant.status !== 'rejected' && merchant.status !== 'suspended' ? (
         <div className="notice" style={{ marginBottom: 14 }}>
           <strong>Modo de teste:</strong> produtos, checkouts e cobranças estão liberados sem envio de documentos. Saques continuam exigindo o cadastro aprovado.
@@ -51,8 +52,6 @@ export default async function DashboardHome() {
           </Link>
         }
       />
-
-      <PlaquesBelt paidCents={stats.paidCents} />
 
       <div className="grid grid-4">
         <Kpi label="Recebido (pago)" value={formatBRL(stats.paidCents)} sub={`${stats.paidCount} cobranças pagas`} />
