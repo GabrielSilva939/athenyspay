@@ -1,3 +1,4 @@
+import { HubConfirm } from '@/components/hub-confirm';
 import { requireAdmin } from '@/lib/auth';
 import { getSettings, simulationEnabled } from '@/lib/domain/settings';
 import { acquirerHealth } from '@/lib/domain/pix-route';
@@ -11,7 +12,7 @@ import { Flash, PageHead } from '@/components/ui';
 export const dynamic = 'force-dynamic';
 
 export default async function AdminSettings({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
-  await requireAdmin();
+  const me = await requireAdmin();
   const sp = await searchParams;
   const [s, routes, unprotected] = await Promise.all([getSettings(), acquirerHealth(), countUnprotected()]);
   const protectedOn = encryptionOn();
@@ -35,10 +36,7 @@ export default async function AdminSettings({ searchParams }: { searchParams: Pr
               <input name="pix_key" defaultValue={s.pixKey} maxLength={77} placeholder="Chave Pix (placeholder até o adquirente)" />
               <span className="small muted">Usada no BR Code de todas as cobranças.</span>
             </label>
-            <label>
-              Código do seu celular
-              <input name="code" autoComplete="one-time-code" maxLength={14} placeholder="Só para trocar a chave Pix" />
-            </label>
+            <HubConfirm userId={me.id} optional hint="Só para trocar a chave Pix" />
             <label>
               Validade da cobrança Pix (minutos)
               <input name="payment_ttl_minutes" required type="number" min={5} max={1440} defaultValue={s.paymentTtlMinutes} />

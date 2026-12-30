@@ -23,27 +23,30 @@ export async function loginAction(formData: FormData) {
 /** Painel da Athenys, etapa 1: e-mail e senha. */
 export async function loginAdminAction(formData: FormData) {
   await assertHubDoor();
+  let next: string;
   try {
-    const { token } = await startHubLogin(str(formData, 'email'), str(formData, 'password'), await entryContext());
-    await setChallenge(token);
+    const ctx = await entryContext();
+    const { token, userId } = await startHubLogin(str(formData, 'email'), str(formData, 'password'), ctx);
+    if (token) await setChallenge(token);
+    else await createHubSession(userId, ctx);
+    next = token ? `${HUB}/codigo` : HUB;
   } catch (err) {
     redirect(`${HUB}/entrar?erro=${encodeURIComponent(errorMessage(err))}`);
   }
-  redirect(`${HUB}/codigo`);
+  redirect(next);
 }
 
-/** Convite: a pessoa cria a própria conta e já segue para ligar o celular. */
+/** Convite: a pessoa cria a própria conta e já entra. */
 export async function acceptInviteAction(formData: FormData) {
   const token = str(formData, 't');
   try {
     const ctx = await entryContext();
-    const password = str(formData, 'password');
-    const email = await acceptInvite(token, { email: str(formData, 'email'), name: str(formData, 'name'), password, confirm: str(formData, 'confirm') }, ctx);
-    await setChallenge((await startHubLogin(email, password, ctx)).token);
+    const made = await acceptInvite(token, { email: str(formData, 'email'), name: str(formData, 'name'), password: str(formData, 'password'), confirm: str(formData, 'confirm') }, ctx);
+    await createHubSession(made.id, ctx);
   } catch (err) {
     redirect(`${HUB}/convite?t=${encodeURIComponent(token)}&erro=${encodeURIComponent(errorMessage(err))}`);
   }
-  redirect(`${HUB}/codigo`);
+  redirect(HUB);
 }
 
 /** Libera este navegador para ver a tela de entrada. A senha e o código continuam sendo pedidos. */

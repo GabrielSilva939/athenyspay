@@ -96,7 +96,7 @@ export async function deleteAdmin(actorId: string, targetId: string): Promise<vo
   if (await isRootAdmin(targetId)) throw new AppError('A conta do administrador principal não pode ser excluída.', 400, 'root_protected');
   await dropAccess(targetId);
   await db().run('DELETE FROM admin_links WHERE created_by = ?', [targetId]);
-  for (const table of ['sessions', 'admin_sessions', 'admin_challenges', 'admin_backup_codes', 'admin_totp', 'admin_push', 'admin_devices', 'password_resets', 'admin_access']) {
+  for (const table of ['sessions', 'admin_sessions', 'admin_challenges', 'admin_backup_codes', 'admin_totp', 'admin_push', 'admin_devices', 'admin_password_only', 'password_resets', 'admin_access']) {
     await db().run(`DELETE FROM ${table} WHERE user_id = ?`, [targetId]);
   }
   await db().run("DELETE FROM users WHERE id = ? AND role = 'admin'", [targetId]);

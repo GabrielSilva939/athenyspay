@@ -74,8 +74,22 @@ async function failed(email: string, userId: string | null, result: 'senha' | 'c
   if (userId && before + 1 === CODE_TRIES) await alertAdmins('Tentativas de entrar no painel', `Entrada travada por ${WINDOW_MINUTES} minutos para ${email}. ${where(ctx)}`, 'entrada');
 }
 
-/** Primeira etapa. Devolve o token que libera a tela do código. */
-export async function startHubLogin(rawEmail: string, password: string, ctx: EntryContext): Promise<{ token: string; userId: string }> {
+/** Entra só com e-mail e senha? A conta principal, nunca. */
+export async function isPasswordOnly(userId: string): Promise<boolean> {
+  return !!(await db().first(
+    'SELECT p.user_id FROM admin_password_only p LEFT JOIN admin_access a ON a.user_id = p.user_id WHERE p.user_id = ? AND COALESCE(a.is_root, 0) = 0', [userId]));
+}
+
+/** Registra a entrada, libera o navegador e avisa a equipe. */
+export async function recordArrival(email: string, userId: string, ctx: EntryContext): Promise<void> {
+  const known = ctx.device && (await db().first(`SELECT id FROM admin_entries WHERE user_id = ? AND device = ? AND result = 'ok' LIMIT 1`, [userId, ctx.device]));
+  await recordEntry(email, userId, 'ok', ctx, !known);
+  if (ctx.device) await allowDevice(ctx.device, ctx, userId);
+  await alertAdmins(known ? 'Entrada no painel' : 'Entrada no painel por um aparelho novo', `${email} entrou. ${where(ctx)}`, 'entrada');
+}
+
+/** Primeira etapa. Devolve o token que libera a tela do código, ou nenhum quando a pessoa entra só com a senha. */
+export async function startHubLogin(rawEmail: string, password: string, ctx: EntryContext): Promise<{ token: string | null; userId: string }> {
   const email = rawEmail.trim().toLowerCase();
   const { here } = await assertNotLocked(email, ctx);
   const user = await db().first<{ id: string; password_hash: string; role: string }>('SELECT id, password_hash, role FROM users WHERE email = ?', [email]);
@@ -89,6 +103,10 @@ export async function startHubLogin(rawEmail: string, password: string, ctx: Ent
     await recordEntry(email, admin.id, 'sem_acesso', ctx);
     await alertAdmins('Entrada recusada no painel', `${email} acertou a senha, mas não tem acesso. ${where(ctx)}`, 'entrada');
     throw WRONG();
+  }
+  if (await isPasswordOnly(admin.id)) {
+    await recordArrival(email, admin.id, ctx);
+    return { token: null, userId: admin.id };
   }
   const token = randomToken();
   await db().run('DELETE FROM admin_challenges WHERE user_id = ? OR expires_at < ?', [admin.id, nowIso()]);
@@ -160,19 +178,21 @@ export async function finishHubLogin(token: string, code: string, ctx: EntryCont
     backupCodes = await issueBackupCodes(c.userId);
     await audit({ actorType: 'admin', actorId: c.userId, action: 'admin.app_linked', target: c.userId });
   }
-  const known = ctx.device && (await db().first(`SELECT id FROM admin_entries WHERE user_id = ? AND device = ? AND result = 'ok' LIMIT 1`, [c.userId, ctx.device]));
-  await recordEntry(c.email, c.userId, 'ok', ctx, !known);
-  if (ctx.device) await allowDevice(ctx.device, ctx, c.userId);
-  await alertAdmins(known ? 'Entrada no painel' : 'Entrada no painel por um aparelho novo', `${c.email} entrou. ${where(ctx)}`, 'entrada');
+  await recordArrival(c.email, c.userId, ctx);
   return { userId: c.userId, backupCodes };
 }
 
-/** Pede o código de novo antes de uma ação que não pode ser feita por quem só achou o painel aberto. */
+/** Pede o código (ou a senha, para quem entra sem código) de novo antes de uma ação que não pode ser feita por quem só achou o painel aberto. */
 export async function confirmWithCode(userId: string, code: string): Promise<void> {
-  const user = await db().first<{ email: string }>('SELECT email FROM users WHERE id = ?', [userId]);
+  const user = await db().first<{ email: string; password_hash: string }>('SELECT email, password_hash FROM users WHERE id = ?', [userId]);
   const ctx: EntryContext = { ip: null, userAgent: null, place: 'Confirmação dentro do painel', device: null };
   const { here } = await assertNotLocked(user?.email ?? '', ctx);
-  if (await spendCode(userId, code)) return;
+  const passwordOnly = await isPasswordOnly(userId);
+  if (passwordOnly ? verifyPassword(code, user?.password_hash ?? '') : await spendCode(userId, code)) return;
+  if (passwordOnly) {
+    await failed(user?.email ?? '', userId, 'senha', ctx, here);
+    throw new AppError('Senha incorreta.', 401, 'invalid_password');
+  }
   await failed(user?.email ?? '', userId, 'codigo', ctx, here);
   throw new AppError('Código incorreto ou já usado. Espere o próximo no aplicativo e tente de novo.', 401, 'invalid_code');
 }
@@ -211,9 +231,11 @@ export async function readHubSession(sessionId: string, userAgent: string | null
   const r = await db().first<{ id: string; email: string; name: string; user_agent: string | null; last_seen_at: string }>(
     `SELECT u.id, u.email, u.name, a.user_agent, a.last_seen_at FROM admin_sessions a
        JOIN sessions s ON s.id = a.session_id JOIN users u ON u.id = a.user_id AND u.role = 'admin'
-       JOIN admin_totp t ON t.user_id = u.id AND t.confirmed_at IS NOT NULL
+       LEFT JOIN admin_totp t ON t.user_id = u.id AND t.confirmed_at IS NOT NULL
        LEFT JOIN admin_access x ON x.user_id = u.id
-      WHERE a.session_id = ? AND s.expires_at > ? AND a.last_seen_at > ? AND COALESCE(x.restricted, 0) = 0`,
+       LEFT JOIN admin_password_only p ON p.user_id = u.id AND COALESCE(x.is_root, 0) = 0
+      WHERE a.session_id = ? AND s.expires_at > ? AND a.last_seen_at > ? AND COALESCE(x.restricted, 0) = 0
+        AND (t.user_id IS NOT NULL OR p.user_id IS NOT NULL)`,
     [sessionId, nowIso(), addMinutes(-IDLE_MINUTES)],
   );
   if (!r) return null;

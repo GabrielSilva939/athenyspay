@@ -97,7 +97,7 @@ export async function useDeviceLink(token: string, ctx: EntryContext): Promise<v
 }
 
 /** A pessoa convidada cria a própria conta. Ela fica com a segunda vaga, e quem estava nela perde o acesso. */
-export async function acceptInvite(token: string, input: { email: string; name: string; password: string; confirm: string }, ctx: EntryContext): Promise<string> {
+export async function acceptInvite(token: string, input: { email: string; name: string; password: string; confirm: string }, ctx: EntryContext): Promise<{ id: string; email: string }> {
   const link = await readHubLink(token, 'convite');
   if (!link) throw new AppError('Este link venceu ou já foi usado.', 400, 'link_closed');
   if (!ctx.device) throw new AppError('Este navegador não guarda cookies. Abra em uma janela comum.', 400, 'no_device');
@@ -134,8 +134,11 @@ export async function acceptInvite(token: string, input: { email: string; name: 
   await db().run(
     `INSERT INTO admin_access (user_id, is_root, restricted, created_by, created_at) VALUES (?, 0, 0, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET restricted = 0, restricted_at = NULL, created_by = excluded.created_by`, [id, by, now]);
+  // Decisão da conta principal (30/12/2026): a segunda pessoa entra só com e-mail e senha, em navegador liberado.
+  await db().run('INSERT OR IGNORE INTO admin_password_only (user_id, created_by, created_at) VALUES (?, ?, ?)', [id, by, now]);
   await allowDevice(ctx.device, ctx, id);
   await audit({ actorType: 'admin', actorId: by, action: 'admin.invite_used', target: id, details: { email, replaced: others.length } });
-  await alertAdmins('Convite do painel usado', `${email} criou o acesso. ${where(ctx)}`, 'entrada');
-  return email;
+  await recordEntry(email, id, 'ok', ctx, true);
+  await alertAdmins('Convite do painel usado', `${email} criou o acesso e entrou. ${where(ctx)}`, 'entrada');
+  return { id, email };
 }

@@ -16,7 +16,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
       <div className="hub-in-box">
         <div className="logo"><i className="mark" /> ATHENYS <span>PAY</span></div>
         <h1>Crie o seu acesso</h1>
-        <p>Escolha uma senha que você não usa em outro lugar. Na próxima tela você liga o seu celular.</p>
+        <p>Escolha uma senha que você não usa em outro lugar.</p>
         <Flash erro={sp.erro} />
         <form action={acceptInviteAction}>
           <input type="hidden" name="t" value={token} />
@@ -26,7 +26,6 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
           <label>Repita a senha<input name="confirm" type="password" required minLength={ADMIN_PASSWORD_MIN} autoComplete="new-password" /></label>
           <SubmitButton className="btn-primary btn-block" pendingLabel="Criando…">Criar acesso</SubmitButton>
         </form>
-        <p className="small">Precisa de um aplicativo de códigos no celular, como o Google Authenticator.</p>
       </div>
     </main>
   );

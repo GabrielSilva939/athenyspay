@@ -12,7 +12,6 @@ import { acceptInvite, allowDevice, createHubLink, deviceAllowed, listDevices, r
 import * as hub from '../../src/lib/domain/hub';
 import { registerMerchant } from '../../src/lib/domain/users';
 import { hubHidden } from '../../src/lib/surface';
-import { totpCode } from '../../src/lib/totp';
 import { addAdmin } from '../admin-fixture';
 
 const PASS = 'uma-senha-bem-longa';
@@ -80,19 +79,37 @@ test('convite: a pessoa cria a conta, ocupa a segunda vaga e só ela', async () 
   await assert.rejects(acceptInvite(token, form('mais@athenys.test'), ctx('dev-4')), /venceu ou já foi usado/);
 
   const email = (await db().first<{ email: string }>('SELECT email FROM users WHERE id = ?', [ids[1]]))!.email;
-  const { token: step } = await hub.startHubLogin(email, PASS, ctx('dev-2'));
-  assert.equal((await hub.finishHubLogin(step, totpCode(await hub.setupSecret(ids[1])), ctx('dev-2'))).backupCodes?.length, 8);
+  // A segunda pessoa entra só com a senha; a sessão vale e as confirmações pedem a senha.
+  const entered = await hub.startHubLogin(email, PASS, ctx('dev-2'));
+  assert.deepEqual(entered, { token: null, userId: ids[1] });
+  const open = async (id: string, userId: string) => {
+    await db().run(`INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, '2099-01-01T00:00:00.000Z')`, [id, userId, new Date().toISOString()]);
+    await hub.registerHubSession(id, userId, ctx('dev-2'));
+    return hub.readHubSession(id, ctx('dev-2').userAgent);
+  };
+  assert.equal((await open('s-socio', ids[1]))?.id, ids[1]);
+  await assert.rejects(hub.startHubLogin(email, 'errada', ctx('dev-2')), /incorretos/);
+  await assert.rejects(hub.confirmWithCode(ids[1], 'errada'), /Senha incorreta/);
+  await hub.confirmWithCode(ids[1], PASS);
+
+  // A conta principal nunca entra sem o código, nem com a marca no banco.
+  await db().run(`INSERT INTO admin_password_only (user_id, created_by, created_at) VALUES (?, ?, '2026')`, [rootId, rootId]);
+  assert.equal(await hub.isPasswordOnly(rootId), false);
+  assert.ok((await hub.startHubLogin('dono@athenys.test', PASS, ctx('dev-1'))).token);
+  assert.equal(await open('s-dono', rootId), null);
+  await assert.rejects(hub.confirmWithCode(rootId, PASS), /Código incorreto/);
+  await db().run('DELETE FROM admin_password_only WHERE user_id = ?', [rootId]);
 });
 
-test('convite para o mesmo e-mail troca a senha e pede para ligar o celular de novo', async () => {
+test('convite para o mesmo e-mail troca a senha e derruba os aparelhos antigos', async () => {
   const id = (await allowedAdminIds())[1];
   const email = (await db().first<{ email: string }>('SELECT email FROM users WHERE id = ?', [id]))!.email;
   await acceptInvite(tokenOf(await createHubLink(rootId, 'convite')), form(email, { password: 'outra-senha-longa', confirm: 'outra-senha-longa' }), ctx('dev-9'));
   assert.deepEqual(await allowedAdminIds(), [rootId, id]);
   assert.equal(await deviceAllowed('dev-9'), true);
   await assert.rejects(hub.startHubLogin(email, PASS, ctx('dev-9')), /incorretos/);
-  const { token } = await hub.startHubLogin(email, 'outra-senha-longa', ctx('dev-9'));
-  assert.equal((await hub.readChallenge(token))?.ready, false);
+  assert.equal((await hub.startHubLogin(email, 'outra-senha-longa', ctx('dev-9'))).userId, id);
+  assert.equal((await Promise.all(['dev-2', 'dev-3'].map(deviceAllowed))).includes(true), false);
 });
 
 test('link de aparelho libera uma vez, vence, e cai com quem o criou', async () => {

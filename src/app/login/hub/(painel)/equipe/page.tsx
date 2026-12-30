@@ -32,14 +32,14 @@ export default async function EquipePage({ searchParams }: { searchParams: Promi
         <>
           {link ? (
             <HubLink link={link} title="Mande este link para a pessoa">
-              <p>Ela cria a própria senha e liga o celular dela. Vale {INVITE_HOURS} horas, serve uma vez e só aparece agora.</p>
+              <p>Ela cria a própria senha e já entra. Depois entra só com e-mail e senha. Vale {INVITE_HOURS} horas, serve uma vez e só aparece agora.</p>
             </HubLink>
           ) : null}
 
           <div className="grid grid-2">
             <div className="card">
               <h2>Convidar a segunda pessoa</h2>
-              <p>Você gera um link e manda para ela. Ela mesma cria a senha e liga o próprio celular.</p>
+              <p>Você gera um link e manda para ela. Ela mesma cria a senha e já entra.</p>
               {second ? <p className="small muted">Hoje a vaga é de {second.name} ({second.email}). Quando o link for usado, essa conta perde o acesso, a não ser que a pessoa use o mesmo e-mail.</p> : null}
               <form action={createInviteAction} className="stack">
                 <label>

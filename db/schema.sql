@@ -1008,6 +1008,13 @@ INSERT OR IGNORE INTO admin_devices (id, user_id, user_agent, place, created_at,
     FROM admin_entries e JOIN users u ON u.id = e.user_id AND u.role = 'admin'
    WHERE e.result = 'ok' AND e.device IS NOT NULL GROUP BY e.device;
 
+-- Quem entra no painel só com e-mail e senha, sem o código do celular (decisão da conta principal, que nunca fica aqui).
+CREATE TABLE IF NOT EXISTS admin_password_only (
+  user_id TEXT PRIMARY KEY REFERENCES users(id),
+  created_by TEXT NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL
+);
+
 -- Links de uso único do painel: convite para criar o acesso, ou liberação de outro aparelho. Só o hash fica guardado.
 CREATE TABLE IF NOT EXISTS admin_links (
   id TEXT PRIMARY KEY,

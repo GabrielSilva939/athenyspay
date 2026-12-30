@@ -49,24 +49,24 @@ test('código segue o RFC 6238 e aceita só o intervalo vizinho', () => {
 
 test('primeira entrada liga o celular, dá códigos reserva e a senha sozinha não abre sessão', async () => {
   const { token } = await hub.startHubLogin('DONO@athenys.test ', PASS, ctx());
-  const c = await hub.readChallenge(token);
+  const c = await hub.readChallenge(token!);
   assert.equal(c?.ready, false);
   secret = await hub.setupSecret(rootId);
   assert.equal(await hub.setupSecret(rootId), secret, 'recarregar a tela não troca a chave');
   assert.equal(await count('SELECT COUNT(*) AS n FROM admin_sessions'), 0);
-  await assert.rejects(hub.finishHubLogin(token, '000000', ctx()), /Código incorreto/);
-  const done = await hub.finishHubLogin(token, totpCode(secret), ctx());
+  await assert.rejects(hub.finishHubLogin(token!, '000000', ctx()), /Código incorreto/);
+  const done = await hub.finishHubLogin(token!, totpCode(secret), ctx());
   assert.equal(done.backupCodes?.length, 8);
-  await assert.rejects(hub.finishHubLogin(token, totpCode(secret), ctx()), /tempo acabou/, 'a etapa vale uma vez');
+  await assert.rejects(hub.finishHubLogin(token!, totpCode(secret), ctx()), /tempo acabou/, 'a etapa vale uma vez');
   await assert.rejects(hub.setupSecret(rootId), /já está ligado/, 'a chave não aparece de novo');
 
   const again = await hub.startHubLogin('dono@athenys.test', PASS, ctx());
-  await assert.rejects(hub.finishHubLogin(again.token, totpCode(secret), ctx()), /já usado/, 'o mesmo código não vale duas vezes');
+  await assert.rejects(hub.finishHubLogin(again.token!, totpCode(secret), ctx()), /já usado/, 'o mesmo código não vale duas vezes');
   const backup = done.backupCodes![0].toLowerCase();
-  assert.equal((await hub.finishHubLogin(again.token, backup, ctx({ device: 'dev-2' }))).backupCodes, null);
+  assert.equal((await hub.finishHubLogin(again.token!, backup, ctx({ device: 'dev-2' }))).backupCodes, null);
   assert.equal(await hub.backupCodesLeft(rootId), 7);
   const third = await hub.startHubLogin('dono@athenys.test', PASS, ctx());
-  await assert.rejects(hub.finishHubLogin(third.token, backup, ctx()), /já usado/);
+  await assert.rejects(hub.finishHubLogin(third.token!, backup, ctx()), /já usado/);
   const oks = (await hub.listEntries()).filter((e) => e.result === 'ok');
   assert.deepEqual(oks.map((e) => e.new_device), [1, 1]);
   await db().run('DELETE FROM admin_entries');
