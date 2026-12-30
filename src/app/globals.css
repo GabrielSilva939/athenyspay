@@ -210,11 +210,39 @@ td.right, th.right { text-align: right; }
 .code { word-break: break-all; background: var(--panel-2); border: 1px dashed var(--border); border-radius: 10px; padding: 12px; font-size: 12px; color: var(--muted); max-height: 110px; overflow: auto; }
 
 /* ---------- Gráfico ---------- */
-.bars { display: flex; align-items: flex-end; gap: 10px; height: 180px; padding-top: 10px; }
-.bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 6px; min-width: 0; }
-.bar { width: 100%; max-width: 56px; background: linear-gradient(180deg, #ff9a3c, #ff7a00); border-radius: 6px 6px 2px 2px; min-height: 3px; }
-.bar-label { font-size: 11.5px; color: var(--muted); }
-.bar-value { font-size: 11.5px; color: var(--muted); }
+/* Vendas dos últimos 7 dias */
+.wk { display: flex; flex-direction: column; height: 100%; }
+.wk-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.wk-head h2 { margin-bottom: 6px; }
+.wk-head p { margin: 5px 0 0; font-size: 12.5px; }
+.wk-head p b { margin-right: 6px; font-weight: 600; color: var(--muted); } .wk-head p b.up { color: var(--success); } .wk-head p b.down { color: var(--danger); }
+.wk-total { font-size: 28px; font-weight: 700; line-height: 1.15; letter-spacing: -.5px; }
+.wk-key { display: grid; gap: 5px; flex: none; font-size: 12px; color: var(--muted); }
+.wk-key span { display: flex; align-items: center; gap: 8px; } .wk-key span::before { content: ''; width: 16px; border-top: 2px solid var(--orange); } .wk-key .prev::before { border-top: 2px dashed var(--muted); opacity: .75; }
+.wk-chart { flex: 1; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(190px, 1fr) auto; column-gap: 8px; margin-top: 22px; }
+.wk-axis { display: flex; flex-direction: column; justify-content: space-between; text-align: right; font-size: 11px; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; } .wk-axis span:first-child { margin-top: -5px; } .wk-axis span:last-child { margin-bottom: -5px; }
+.wk-plot { position: relative; min-width: 0; background: linear-gradient(var(--border), var(--border)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--border), var(--border)) 0 50% / 100% 1px no-repeat, linear-gradient(var(--border), var(--border)) 0 100% / 100% 1px no-repeat; }
+.wk-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; animation: wk-draw 1.1s cubic-bezier(.4, 0, .1, 1) both; }
+.wk-plot path { fill: none; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.wk-plot .now { stroke: var(--orange); } .wk-plot .now.none { stroke: var(--muted); opacity: .4; } .wk-plot .prev { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 5; opacity: .6; }
+.wk-plot .area { fill: url(#wk-fill); stroke: none; } .wk-plot stop { stop-color: var(--orange); stop-opacity: .3; } .wk-plot stop + stop { stop-opacity: 0; }
+@keyframes wk-draw { from { clip-path: inset(-12px 100% -12px 0); } to { clip-path: inset(-12px -12px -12px 0); } }
+.wk-plot ul { position: absolute; inset: 0; display: flex; margin: 0; padding: 0; list-style: none; }
+.wk-plot li { position: relative; flex: 1; min-width: 0; outline: 0; }
+.wk-plot li i { position: absolute; left: 50%; top: var(--y); width: 10px; height: 10px; margin: -5px 0 0 -5px; border: 2px solid var(--panel); border-radius: 50%; background: var(--orange); opacity: 0; transition: opacity .15s; }
+.wk-plot li::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px solid color-mix(in srgb, var(--orange) 45%, transparent); opacity: 0; transition: opacity .15s; }
+.wk-plot li.today i, .wk-plot li:is(:hover, :focus) i, .wk-plot li:is(:hover, :focus)::before { opacity: 1; }
+.wk-plot li.today i { box-shadow: 0 0 0 5px color-mix(in srgb, var(--orange) 20%, transparent); }
+.wk-plot li:focus-visible { border-radius: 8px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--orange) 45%, transparent); }
+.wk-tip { position: absolute; top: 6px; left: calc(50% + 14px); z-index: 3; display: none; gap: 2px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); box-shadow: 0 12px 28px rgba(0, 0, 0, .35); white-space: nowrap; pointer-events: none; }
+.wk-plot li:nth-child(n + 5) .wk-tip { left: auto; right: calc(50% + 14px); }
+.wk-tip b { font-size: 15px; } .wk-tip small { font-size: 12px; color: var(--muted); }
+.wk-plot li:hover .wk-tip, .wk-plot ul:not(:hover) li:focus .wk-tip { display: grid; }
+.wk-days { grid-column: 2; display: flex; margin-top: 10px; font-size: 11px; line-height: 1.4; color: var(--muted); text-align: center; } .wk-days span { flex: 1; min-width: 0; } .wk-days b { display: block; font-size: 12px; font-weight: 500; color: var(--text); }
+.wk-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--border); }
+.wk-facts dt { font-size: 12px; color: var(--muted); } .wk-facts dd { margin: 3px 0 0; font-size: 15px; font-weight: 600; } .wk-facts small { font-size: 11.5px; color: var(--muted); }
+@media (max-width: 480px) { .wk-head { flex-direction: column; gap: 12px; } .wk-key { display: flex; gap: 18px; } .wk-total { font-size: 25px; } .wk-facts dd { font-size: 13.5px; } }
+@media (prefers-reduced-motion: reduce) { .wk-plot svg { animation: none; } }
 
 /* ---------- Checkout público ---------- */
 .public { min-height: 100vh; display: flex; justify-content: center; padding: 40px 16px; }

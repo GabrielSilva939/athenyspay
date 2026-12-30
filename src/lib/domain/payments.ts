@@ -533,47 +533,80 @@ export async function paymentTotals(filter: Omit<PaymentFilter, 'status' | 'limi
   return out;
 }
 
+export interface WeekDay {
+  day: string;
+  label: string;
+  weekday: string;
+  cents: number;
+  count: number;
+  /** O mesmo dia da semana anterior, só até a hora de agora no caso de hoje. */
+  prevCents: number;
+}
+
 export interface MerchantStats {
   paidCents: number;
   paidCount: number;
   pendingCount: number;
   totalCount: number;
   conversionPct: number;
-  daily: { day: string; label: string; cents: number }[];
+  /** Últimos 7 dias, do mais antigo para hoje, no horário de Brasília. */
+  daily: WeekDay[];
 }
 
+const DAY_MS = 86_400_000;
 const SAO_PAULO_DAY = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 
+/** Soma as vendas pagas por dia (horário de Brasília) e as dos 7 dias anteriores, cortadas na mesma hora para a comparação ser justa. */
+export function weekOfSales(sales: { paid_at: string; amount_cents: number }[], now = Date.now()): WeekDay[] {
+  const weekAgo = now - 7 * DAY_MS;
+  const days: WeekDay[] = [];
+  const slot = new Map<string, WeekDay>();
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now - i * DAY_MS);
+    const day: WeekDay = {
+      day: SAO_PAULO_DAY(d),
+      label: d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }),
+      weekday: d.toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'America/Sao_Paulo' }).replace('-feira', ''),
+      cents: 0,
+      count: 0,
+      prevCents: 0,
+    };
+    days.push(day);
+    slot.set(day.day, day);
+    slot.set(SAO_PAULO_DAY(new Date(d.getTime() - 7 * DAY_MS)), day);
+  }
+  for (const sale of sales) {
+    const at = new Date(sale.paid_at);
+    const key = SAO_PAULO_DAY(at);
+    const day = slot.get(key);
+    if (!day) continue;
+    if (key === day.day) {
+      day.cents += Number(sale.amount_cents);
+      day.count += 1;
+    } else if (at.getTime() <= weekAgo) {
+      day.prevCents += Number(sale.amount_cents);
+    }
+  }
+  return days;
+}
+
 export async function getMerchantStats(merchantId: string): Promise<MerchantStats> {
-  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const since = new Date(Date.now() - 14 * DAY_MS).toISOString();
   // As duas consultas são independentes: rodam juntas.
   const [rows, recent] = await Promise.all([
     db().all<{ status: string; c: number; s: number }>(
       'SELECT status, COUNT(*) AS c, COALESCE(SUM(amount_cents), 0) AS s FROM payments WHERE merchant_id = ? GROUP BY status',
       [merchantId],
     ),
+    // Reembolsada fica de fora, como em "Recebido (pago)".
     db().all<{ paid_at: string; amount_cents: number }>(
-      `SELECT paid_at, amount_cents FROM payments WHERE merchant_id = ? AND status IN ('paid', 'refunded') AND paid_at >= ?`,
+      `SELECT paid_at, amount_cents FROM payments WHERE merchant_id = ? AND status = 'paid' AND paid_at >= ?`,
       [merchantId, since],
     ),
   ]);
   const by = Object.fromEntries(rows.map((r) => [r.status, r]));
   const paidCount = Number(by.paid?.c ?? 0) + Number(by.refunded?.c ?? 0);
   const totalCount = rows.reduce((acc, r) => acc + Number(r.c), 0);
-  const days: { day: string; label: string; cents: number }[] = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 86_400_000);
-    days.push({
-      day: SAO_PAULO_DAY(d),
-      label: d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }),
-      cents: 0,
-    });
-  }
-  for (const r of recent) {
-    const key = SAO_PAULO_DAY(new Date(r.paid_at));
-    const bucket = days.find((d) => d.day === key);
-    if (bucket) bucket.cents += Number(r.amount_cents);
-  }
 
   return {
     paidCents: Number(by.paid?.s ?? 0),
@@ -581,7 +614,7 @@ export async function getMerchantStats(merchantId: string): Promise<MerchantStat
     pendingCount: Number(by.pending?.c ?? 0),
     totalCount,
     conversionPct: totalCount ? (paidCount / totalCount) * 100 : 0,
-    daily: days,
+    daily: weekOfSales(recent),
   };
 }
 
