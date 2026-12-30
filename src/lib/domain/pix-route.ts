@@ -22,29 +22,41 @@ interface RouteRow {
   off: string | null;
 }
 
-function readRoute(merchantId: string): Promise<RouteRow | undefined> {
+/** `owner`: a consulta que diz de qual conta é o `id`. Por padrão, o próprio `id` já é o da conta. */
+function readRoute(id: string, owner = '?'): Promise<RouteRow | undefined> {
   return db().first<RouteRow>(
-    `SELECT (SELECT provider FROM merchant_pix_routes WHERE merchant_id = ?) AS chosen, (SELECT value FROM settings WHERE key = ?) AS off`,
-    [merchantId, OFF_KEY],
+    `SELECT (SELECT provider FROM merchant_pix_routes WHERE merchant_id = ${owner}) AS chosen, (SELECT value FROM settings WHERE key = ?) AS off`,
+    [id, OFF_KEY],
   );
 }
 
-/**
- * Parceiro das cobranças novas desta conta. Uma rota desligada pela plataforma, ou sem chaves, volta para a padrão.
- * `payerKnown: false` (falta o e-mail ou o CPF que a rota exige) também volta: melhor vender pela padrão que perder a venda.
- */
-export async function pixRouteFor(merchantId: string, payerKnown = true): Promise<PixProvider | null> {
-  const main = getPixProvider();
-  if (!main) return null;
-  const row = await readRoute(merchantId);
+/** A escolha da conta. Uma rota desligada pela plataforma, ou sem chaves, volta para a padrão. */
+function resolveRoute(row: RouteRow | undefined, main: PixProvider): PixProvider {
   if (!row?.chosen || row.chosen === main.name || parseOff(row.off).includes(row.chosen)) return main;
-  const chosen = pixProviderNamed(row.chosen);
-  return chosen && (payerKnown || !chosen.needsPayer) ? chosen : main;
+  return pixProviderNamed(row.chosen) ?? main;
 }
 
-/** A rota desta conta exige e-mail e CPF ou CNPJ do comprador? O checkout usa para pedir os dois. */
+/** Parceiro das cobranças novas desta conta, lido na hora: a troca vale também para links e produtos que já estavam ativos. */
+export async function pixRouteFor(merchantId: string): Promise<PixProvider | null> {
+  const main = getPixProvider();
+  return main && resolveRoute(await readRoute(merchantId), main);
+}
+
+/** A rota desta conta exige e-mail e CPF ou CNPJ do comprador? O checkout e o painel usam para pedir os dois. */
 export async function pixNeedsPayer(merchantId: string): Promise<boolean> {
   return !!(await pixRouteFor(merchantId))?.needsPayer;
+}
+
+/** O mesmo, para um checkout criado pela API: a loja pode ter trocado de adquirente depois de abrir o pedido. */
+export async function checkoutNeedsPayer(checkoutId: string): Promise<boolean> {
+  const main = getPixProvider();
+  return !!main && !!resolveRoute(await readRoute(checkoutId, '(SELECT merchant_id FROM checkout_sessions WHERE id = ?)'), main).needsPayer;
+}
+
+/** Adquirente em uso, para mostrar no painel. `null` sem parceiro ou quando só existe uma para escolher. */
+export async function activeAcquirer(merchantId: string): Promise<{ label: string; needsPayer: boolean } | null> {
+  const { routes, current } = await routesFor(merchantId);
+  return current && { label: routes.length > 1 ? current.label : '', needsPayer: current.needsPayer };
 }
 
 export interface PixRoute {

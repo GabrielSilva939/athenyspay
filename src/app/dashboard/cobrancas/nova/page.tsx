@@ -2,13 +2,15 @@ import Link from 'next/link';
 import { requireMerchant } from '@/lib/auth';
 import { createChargeAction } from '../../actions';
 import { Flash, PageHead } from '@/components/ui';
+import { activeAcquirer } from '@/lib/domain/pix-route';
 import { canOperate } from '@/lib/domain/users';
 
 export const dynamic = 'force-dynamic';
 
 export default async function NewChargePage({ searchParams }: { searchParams: Promise<{ erro?: string }> }) {
   const { merchant } = await requireMerchant();
-  const sp = await searchParams;
+  const [sp, acquirer] = await Promise.all([searchParams, activeAcquirer(merchant.id)]);
+  const needsPayer = !!acquirer?.needsPayer;
   const approved = canOperate(merchant);
 
   return (
@@ -33,18 +35,23 @@ export default async function NewChargePage({ searchParams }: { searchParams: Pr
           </div>
           <div className="form-row">
             <label>
-              E-mail (opcional)
-              <input name="email" type="email" placeholder="cliente@email.com" />
+              E-mail{needsPayer ? '' : ' (opcional)'}
+              <input name="email" type="email" required={needsPayer} placeholder="cliente@email.com" />
             </label>
             <label>
-              CPF/CNPJ (opcional)
-              <input name="document" inputMode="numeric" placeholder="000.000.000-00" />
+              CPF/CNPJ{needsPayer ? '' : ' (opcional)'}
+              <input name="document" required={needsPayer} inputMode="numeric" placeholder="000.000.000-00" />
             </label>
           </div>
           <label>
             Descrição
             <input name="description" maxLength={200} placeholder="Pedido 1234" />
           </label>
+          {acquirer?.label ? (
+            <p className="small">
+              Sai pela <b>{acquirer.label}</b>{needsPayer ? ', que exige o e-mail e o CPF ou CNPJ de quem paga' : ''}. <Link href="/dashboard/adquirentes">Trocar</Link>
+            </p>
+          ) : null}
           <div className="row">
             <button className="btn-primary" type="submit" disabled={!approved}>
               Gerar cobrança

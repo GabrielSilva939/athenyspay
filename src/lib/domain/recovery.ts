@@ -64,6 +64,7 @@ export async function recoverExpiredPayment(merchant: MerchantRow, originalId: s
     customerDocument: original.customer_document,
     metadata: { recovered_from: original.id },
     paymentLinkId: original.payment_link_id,
+    keepSale: true,
     actor: { type: 'merchant', id: actorId },
   });
 

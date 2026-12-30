@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   NO_PERKS, PHYSICAL_LIMITS, arrivalLabel, deadlineLabel, isOfferSoldOut, maxQuantity, pixDiscount, quoteShipping, suggestEmail, variantLabel, type PhysicalOffer, type PixOrder,
 } from '@/lib/physical';
+import { isValidDocument } from '@/lib/document';
 import { ASK_ALL, hideDocument, hidePhone, type Buyer } from '@/lib/handoff';
 import { UF_LIST } from '@/lib/uf';
 import { lookupCep, maskZip } from '@/lib/viacep';
@@ -275,6 +276,7 @@ export function PhysicalCheckout(props: CheckoutProps & { physical: PhysicalOffe
         if (ask.customer && f.company.trim().length < 2) e.company = 'Digite o nome da empresa.';
         if (doc !== 14) e.document = 'Digite os 14 números do CNPJ.';
       } else if ((props.requireDocument || doc) && doc !== 11) e.document = 'Digite os 11 números do CPF.';
+      if (!e.document && props.requireDocument && !isValidDocument(f.document)) e.document = `Confira o ${business ? 'CNPJ' : 'CPF'}: tem número errado.`;
     }
     if (which === 1 && ask.address) {
       if (digits(f.zip).length !== 8) e.zip = 'Digite os 8 números do CEP.';

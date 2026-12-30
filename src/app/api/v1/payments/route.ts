@@ -51,6 +51,7 @@ async function charge(req: Request, merchant: MerchantRow, storeId: string | nul
       postbackUrl,
       idempotencyKey,
       storeId,
+      keepSale: true,
       actor: { type: 'api' },
     }),
   );

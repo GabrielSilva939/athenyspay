@@ -69,7 +69,7 @@ export function AcquirerPicker({ routes, current, fee, canEdit, choose }: {
     start(async () => {
       const res = await choose(r.id).catch(() => ({ error: 'Não foi possível salvar. Confira a internet e tente de novo.' }));
       if (res.error) setActive(before);
-      setNote({ ok: !res.error, text: res.error ?? `Pronto. Suas próximas cobranças saem pela ${r.label}.` });
+      setNote({ ok: !res.error, text: res.error ?? `Pronto. Tudo sai pela ${r.label} a partir de agora, inclusive os links e produtos que já estavam ativos.` });
     });
   }
 
@@ -104,7 +104,7 @@ export function AcquirerPicker({ routes, current, fee, canEdit, choose }: {
       </p>
       <p className="aq-note small muted">
         Conversão é quantos Pix gerados foram pagos nos últimos 30 dias, somando todas as contas da Athenys.
-        {main && routes.some((r) => r.needsPayer && r.id !== main.id) ? ` Se faltar o CPF ou o e-mail do comprador, a cobrança sai pela ${main.label}, para você não perder a venda.` : ''}
+        {main && routes.some((r) => r.needsPayer && r.id !== main.id) ? ` Só na API: se o seu site não enviar o CPF e o e-mail do comprador, a cobrança sai pela ${main.label}, para você não perder a venda.` : ''}
       </p>
     </>
   );
