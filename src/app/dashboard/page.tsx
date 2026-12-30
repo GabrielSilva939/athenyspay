@@ -7,6 +7,7 @@ import { isDemoEmail } from '@/lib/demo';
 import { Bars, Empty, Kpi, Money, PageHead, PaymentBadge } from '@/components/ui';
 import { formatDateTime, formatBRL } from '@/lib/util';
 import { PlaquesBelt } from '@/components/plaques-belt';
+import { CardTilt } from '@/components/card-tilt';
 import { AccountTrack } from '@/components/account-track';
 import { cadastroProgress, getProfile, type ProfileRow } from '@/lib/domain/profile';
 import { getKycItems } from '@/lib/domain/kyc';
@@ -31,7 +32,7 @@ export default async function DashboardHome() {
       : cadastroProgress(merchant, (await getProfile(merchant.id)) as ProfileRow | null, await getKycItems(merchant));
 
   return (
-    <div className="home">
+    <CardTilt className="home">
       {steps && !approvalRequired() && merchant.status !== 'rejected' && merchant.status !== 'suspended' ? (
         <div className="notice" style={{ marginBottom: 14 }}>
           <strong>Modo de teste:</strong> produtos, checkouts e cobranças estão liberados sem envio de documentos. Saques continuam exigindo o cadastro aprovado.
@@ -95,6 +96,6 @@ export default async function DashboardHome() {
           )}
         </div>
       </div>
-    </div>
+    </CardTilt>
   );
 }

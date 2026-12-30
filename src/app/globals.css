@@ -521,6 +521,11 @@ img, svg, video { max-width: 100%; }
 /* Visão geral mantém os cards */
 .content .home .card, .content .home .grid > .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
 .content .home .grid + .grid, .content .home .grid + .card, .content .home .card + .grid { padding-top: 0; border-top: 0; }
+/* Cards que acompanham o mouse (components/card-tilt.tsx) */
+.home .grid > .card { position: relative; transition: transform .6s cubic-bezier(.2, .8, .2, 1), box-shadow .6s cubic-bezier(.2, .8, .2, 1), border-color .3s; }
+.home .grid > .card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .35s; background: radial-gradient(300px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--orange) 13%, transparent), transparent 70%); }
+.home .grid > .card[data-tilt] { z-index: 1; transform: perspective(900px) translateY(-4px) rotateX(var(--rx)) rotateY(var(--ry)); transition-duration: .16s, .3s, .3s; border-color: color-mix(in srgb, var(--orange) 38%, var(--border)); box-shadow: 0 18px 34px -18px rgba(0, 0, 0, .6); }
+.home .grid > .card[data-tilt]::after { opacity: 1; }
 
 /* ---------- Checkout Athenys (público) ---------- */
 .ck { --ck-accent: #D9A84E; min-height: 100vh; background:
