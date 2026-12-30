@@ -70,7 +70,7 @@ export default async function PaymentDetail({
     ...(payment.paid_at ? [['Paga em', formatDateTime(payment.paid_at)] as [string, string]] : []),
     ...(status === 'pending' || status === 'expired' ? [[status === 'pending' ? 'Expira em' : 'Expirou em', formatDateTime(payment.expires_at)] as [string, string]] : []),
     ...(payment.refunded_at ? [['Reembolsada em', formatDateTime(payment.refunded_at)] as [string, string]] : []),
-    ...(route ? [['Rota do Pix', route] as [string, string]] : []),
+    ...(route ? [['Adquirente', route] as [string, string]] : []),
     ['ID da cobrança', <code key="i">{payment.id}</code>],
     ['ID do Pix', <code key="x">{payment.pix_txid}</code>],
   ];

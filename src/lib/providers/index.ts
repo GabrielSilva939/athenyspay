@@ -9,6 +9,7 @@ let override: PixProvider | null | undefined;
 let overrideOthers: PixProvider[] = [];
 const instances = new Map<string, PixProvider>();
 
+/** A posição vira o número que o vendedor vê (Adquirente 1, 2...): parceiro novo entra sempre no fim. */
 const BUILD: Record<string, () => PixProvider | null> = {
   efi: () => {
     const cfg = efiConfigFromEnv();
@@ -49,9 +50,15 @@ export function getPixProvider(): PixProvider | null {
   const name = process.env.PIX_PROVIDER ?? '';
   if (!(name in BUILD)) return null;
   const provider = pixProviderNamed(name);
-  if (!provider) throw new AppError(`Parceiro de Pix não configurado: defina as variáveis ${name.toUpperCase()}_* na Vercel.`, 500, 'provider_not_configured');
+  if (!provider) {
+    console.error(`Parceiro de Pix não configurado: defina as variáveis ${name.toUpperCase()}_* na Vercel.`);
+    throw new AppError('O Pix está indisponível no momento. Tente de novo mais tarde.', 500, 'provider_not_configured');
+  }
   return provider;
 }
+
+/** Número do parceiro na lista, a partir de 1. */
+export const providerNumber = (name: string): number => Object.keys(BUILD).indexOf(name) + 1;
 
 /** Parceiros com as chaves configuradas: são as rotas que podem ser oferecidas. A padrão vem primeiro. */
 export function configuredProviders(): PixProvider[] {

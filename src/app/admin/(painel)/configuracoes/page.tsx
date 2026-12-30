@@ -71,20 +71,20 @@ export default async function AdminSettings({ searchParams }: { searchParams: Pr
       </div>
 
       <div className="card section" style={{ maxWidth: 560 }}>
-        <h2>Rotas do Pix</h2>
-        <p className="small">Cada vendedor escolhe a rota no painel dele. Quem não escolhe usa a padrão, e é para ela que todos voltam se você desligar uma rota.</p>
+        <h2>Adquirentes do Pix</h2>
+        <p className="small">Cada vendedor escolhe a adquirente no painel dele e vê só o número. Quem não escolhe usa a padrão, e é para ela que todos voltam se você desligar uma.</p>
         {routes.length ? (
           <table>
             <tbody>
               {routes.map((r) => (
                 <tr key={r.id}>
-                  <th>{r.label}<br /><span className="small muted">{r.isDefault ? 'Padrão' : `${r.merchants} ${r.merchants === 1 ? 'conta escolheu' : 'contas escolheram'}`}</span></th>
+                  <th>{r.label}<br /><span className="small muted">{r.institution} · {r.isDefault ? 'padrão' : `${r.merchants} ${r.merchants === 1 ? 'conta escolheu' : 'contas escolheram'}`}</span></th>
                   <td className="right">
                     {r.isDefault ? <span className="badge badge-success">Ligada</span> : (
                       <form action={setPixRouteAction} className="pd-switch-form">
                         <input type="hidden" name="route" value={r.id} />
                         <input type="hidden" name="on" value={r.on ? '0' : '1'} />
-                        <button type="submit" className={`pd-switch${r.on ? ' on' : ''}`} role="switch" aria-checked={r.on} aria-label={`Rota ${r.label}`}><i />{r.on ? 'Ligada' : 'Desligada'}</button>
+                        <button type="submit" className={`pd-switch${r.on ? ' on' : ''}`} role="switch" aria-checked={r.on} aria-label={r.label}><i />{r.on ? 'Ligada' : 'Desligada'}</button>
                       </form>
                     )}
                   </td>

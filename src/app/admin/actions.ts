@@ -112,7 +112,7 @@ export async function setPixRouteAction(fd: FormData) {
   } catch (err) {
     fail(path, err);
   }
-  back(path, on ? 'Rota liberada para os vendedores.' : 'Rota desligada. Quem usava essa rota voltou para a padrão.');
+  back(path, on ? 'Adquirente liberada para os vendedores.' : 'Adquirente desligada. Quem usava voltou para a padrão.');
 }
 
 export async function saveSettingsAction(fd: FormData) {
