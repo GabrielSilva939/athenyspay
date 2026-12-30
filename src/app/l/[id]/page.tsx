@@ -1,3 +1,4 @@
+import { pixNeedsPayer } from '@/lib/providers';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
 import type { CSSProperties } from 'react';
@@ -88,7 +89,7 @@ export default async function PaymentLinkPage({ params, searchParams }: { params
     testimonials: extras.testimonials,
     salesCount: salesCount || null,
     requirePhone: extras.require_phone,
-    requireDocument: extras.require_document,
+    requireDocument: extras.require_document || pixNeedsPayer(),
     pixMinutes: settings.paymentTtlMinutes,
     needsAddress: !!ps?.request_address,
     confirmEmail: !!ps?.confirm_email,

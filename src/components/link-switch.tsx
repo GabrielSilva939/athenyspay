@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
 import { toggleLinkAction } from '@/app/dashboard/actions';
+import { Seg } from '@/components/seg';
 
 type Moved = { moved: number; add: (n: number) => void };
 const MovedContext = createContext<Moved>({ moved: 0, add: () => {} });
@@ -19,13 +20,13 @@ export function LinkTabs({ tabs, current }: { tabs: { id: string; label: string;
   const { moved } = useContext(MovedContext);
   const shift: Record<string, number> = { ativos: -moved, desativados: moved };
   return (
-    <nav className="ed-chips" aria-label="Filtrar links">
+    <Seg as="nav" className="ed-chips" aria-label="Filtrar links">
       {tabs.map((t) => (
         <Link key={t.id} href={t.href} className={t.id === current ? 'on' : ''} aria-current={t.id === current ? 'page' : undefined}>
           {t.label} <em>{t.count + (shift[t.id] ?? 0)}</em>
         </Link>
       ))}
-    </nav>
+    </Seg>
   );
 }
 

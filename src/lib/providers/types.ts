@@ -22,12 +22,16 @@ export interface ChargeRequest {
   expiresInSeconds: number;
   /** Subconta que recebe o valor (quando `capabilities.split` for true). */
   subaccountRef?: string | null;
+  /** Quem paga. Alguns parceiros exigem e-mail e CPF ou CNPJ (`needsPayer`). */
+  payer?: { name: string; email: string | null; document: string | null; phone: string | null };
 }
 
 export interface ChargeResult {
   providerChargeId: string;
   /** Pix Copia e Cola (BR Code) a mostrar ao pagador. */
   copyPaste: string;
+  /** Vencimento definido pelo parceiro, quando ele informa. */
+  expiresAt?: string | null;
 }
 
 export type ChargeState = 'pending' | 'paid' | 'expired' | 'cancelled';
@@ -41,9 +45,12 @@ export interface ChargeStatus {
 export interface PixProvider {
   readonly name: string;
   readonly capabilities: ProviderCapabilities;
+  /** O parceiro só gera o Pix com e-mail e CPF ou CNPJ do comprador: o checkout passa a pedir os dois. */
+  readonly needsPayer?: boolean;
   createSubaccount(input: { merchantId: string; name: string; document: string }): Promise<{ ref: string }>;
   createCharge(input: ChargeRequest): Promise<ChargeResult>;
-  getCharge(txid: string): Promise<ChargeStatus>;
+  /** `fresh`: ignora uma resposta guardada há pouco (usado quando o parceiro avisa que algo mudou). */
+  getCharge(txid: string, fresh?: boolean): Promise<ChargeStatus>;
   payout(input: { subaccountRef: string; pixKey: string; amountCents: number; idempotencyKey: string }): Promise<{ ref: string }>;
 }
 

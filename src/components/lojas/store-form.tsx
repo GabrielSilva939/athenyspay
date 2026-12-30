@@ -6,6 +6,7 @@ import { StoreBrand } from '@/components/checkout/store-brand';
 import { CopyButton } from '@/components/client-ui';
 import { ImagePicker } from '@/components/produto/image-picker';
 import { exampleCode } from '@/lib/checkout-api-example';
+import { Seg } from '@/components/seg';
 import type { Ask, AskGroup } from '@/lib/handoff';
 
 const GROUPS: { id: AskGroup; name: string; what: string; sees: string[] }[] = [
@@ -19,14 +20,28 @@ type Values = { id: string; name: string; color: string | null; logo: string | n
 
 function Pick<T extends string>({ name, value, options, onPick }: { name: string; value: T; options: [T, string][]; onPick: (v: T) => void }) {
   return (
-    <div className="ca-pick">
+    <Seg className="ca-pick">
       {options.map(([v, label]) => (
         <label key={v} className={value === v ? 'on' : ''}>
           <input type="radio" name={name} value={v} checked={value === v} onChange={() => onPick(v)} />
           {label}
         </label>
       ))}
-    </div>
+    </Seg>
+  );
+}
+
+/** Desenho de um QR Code, só para a prévia: não é um código de verdade. */
+function FakeQr() {
+  const n = 21;
+  const corner = (x: number, y: number) => (x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9);
+  let d = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!corner(x, y) && (x * 7 + y * 13 + x * y * 3) % 5 < 2) d += `M${x} ${y}h1v1h-1z`;
+  return (
+    <svg viewBox="0 0 21 21" shapeRendering="crispEdges" fill="currentColor" aria-hidden="true">
+      <path d={d} />
+      {[[0, 0], [14, 0], [0, 14]].map(([x, y]) => <path key={`${x}${y}`} fillRule="evenodd" d={`M${x} ${y}h7v7h-7zM${x + 1} ${y + 1}h5v5h-5zM${x + 2} ${y + 2}h3v3h-3z`} />)}
+    </svg>
   );
 }
 
@@ -53,6 +68,7 @@ export function StoreForm({ store, accountColor, accountLogo, base, save, sample
   const touched = () => { setDirty(true); setNote(null); };
   const code = exampleCode(lang, base, v.ask, v.mode);
   const accent = v.color ?? accountColor;
+  const logo = store.logo ?? (v.name === store.name ? accountLogo : null);
   const fields = GROUPS.filter((g) => v.ask[g.id]).flatMap((g) => g.sees);
 
   function submit(e: React.FormEvent) {
@@ -97,20 +113,20 @@ export function StoreForm({ store, accountColor, accountLogo, base, save, sample
 
         <h2 className="ca-next"><i>2</i>Como o comprador paga</h2>
         <Pick name="mode" value={v.mode} options={[['checkout', 'No checkout da Athenys'], ['pix', 'Dentro do meu site']]} onPick={(mode) => set({ mode })} />
-        <p className="muted st-gap">{v.mode === 'checkout' ? 'O site envia o pedido e o comprador abre o checkout com a marca da loja.' : 'O site recebe o QR Code e mostra na própria página. O comprador não sai da loja.'}</p>
+        <p key={v.mode} className={`muted st-gap ${v.mode === 'checkout' ? 'sw-prev' : 'sw-next'}`}>{v.mode === 'checkout' ? 'O site envia o pedido e o comprador abre o checkout com a marca da loja.' : 'O site recebe o QR Code e mostra na própria página. O comprador não sai da loja.'}</p>
 
-        {v.mode === 'checkout' ? (
-          <>
+        <div className={`fold${v.mode === 'checkout' ? '' : ' off'}`} inert={v.mode !== 'checkout'}>
+          <div>
             <h2 className="ca-next"><i>3</i>Quem pede cada dado</h2>
             <p className="muted">Marque o que a loja já pergunta antes de pagar. O checkout não pergunta de novo.</p>
-          </>
-        ) : null}
-        {GROUPS.map((g) => v.mode === 'checkout' ? (
-          <fieldset key={g.id}>
-            <legend>{g.name}<small>{g.what}</small></legend>
-            <Pick name={g.id} value={v.ask[g.id] ? 'athenys' : 'store'} options={[['athenys', 'A Athenys pede'], ['store', 'A loja já pede']]} onPick={(x) => set({ ask: { ...v.ask, [g.id]: x === 'athenys' } })} />
-          </fieldset>
-        ) : <input key={g.id} type="hidden" name={g.id} value={v.ask[g.id] ? 'athenys' : 'store'} />)}
+            {GROUPS.map((g) => (
+              <fieldset key={g.id}>
+                <legend>{g.name}<small>{g.what}</small></legend>
+                <Pick name={g.id} value={v.ask[g.id] ? 'athenys' : 'store'} options={[['athenys', 'A Athenys pede'], ['store', 'A loja já pede']]} onPick={(x) => set({ ask: { ...v.ask, [g.id]: x === 'athenys' } })} />
+              </fieldset>
+            ))}
+          </div>
+        </div>
 
         <h2 className="ca-next"><i>{v.mode === 'checkout' ? 4 : 3}</i>Depois do pagamento</h2>
         {v.mode === 'checkout' ? (
@@ -132,37 +148,45 @@ export function StoreForm({ store, accountColor, accountLogo, base, save, sample
       </form>
 
       <section>
-        {v.mode === 'checkout' ? (
-          <>
-            <div className="st-view" style={{ '--c': accent, '--on': isLight(accent) ? '#0a0a0b' : '#fff' } as CSSProperties} aria-label="Como fica o checkout">
-              <div className="st-side"><StoreBrand name={v.name || 'Loja'} logo={store.logo ?? (v.name === store.name ? accountLogo : null)} accent={accent} /><small>Resumo do seu pedido</small><b>Poltrona Olimpo</b><span>R$ 1.979,90</span></div>
-              <div className="st-main">
-                <b>{fields.length ? 'O comprador preenche' : 'Tudo pronto. Falta o Pix.'}</b>
-                {fields.length ? <ul>{fields.map((f) => <li key={f}>{f}</li>)}</ul> : <p>Nome, endereço, CPF e celular já aparecem, com parte dos números escondida.</p>}
-                <em>Gerar Pix</em>
-              </div>
+        <div className="st-view" data-mode={v.mode} style={{ '--c': accent, '--on': isLight(accent) ? '#0a0a0b' : '#fff' } as CSSProperties}>
+          <div className="st-slide" role="img" aria-label="Como fica o checkout da Athenys" aria-hidden={v.mode !== 'checkout'}>
+            <div className="st-side"><StoreBrand name={v.name || 'Loja'} logo={logo} accent={accent} /><small>Resumo do seu pedido</small><b>Poltrona Olimpo</b><span>R$ 1.979,90</span></div>
+            <div className="st-main">
+              <b key={fields.length ? 'ask' : 'ready'} className="sw-up">{fields.length ? 'O comprador preenche' : 'Tudo pronto. Falta o Pix.'}</b>
+              <div className={`fold${fields.length ? ' off' : ''}`}><p>Nome, endereço, CPF e celular já aparecem, com parte dos números escondida.</p></div>
+              <ul>{GROUPS.flatMap((g) => g.sees.map((f) => <li key={f} className={`fold${v.ask[g.id] ? '' : ' off'}`}><span>{f}</span></li>))}</ul>
+              <em>Gerar Pix</em>
             </div>
+          </div>
+          <div className="st-slide st-site" role="img" aria-label="Como fica o Pix dentro do seu site" aria-hidden={v.mode !== 'pix'}>
+            <header><i /><i /><i /><span>{v.name || 'Seu site'}</span></header>
+            <div className="st-qr"><FakeQr /></div>
+            <div className="st-main"><b>Pague com Pix</b><p>O QR Code aparece na página do seu site, e o pedido continua nela.</p><em>Copiar código Pix</em></div>
+          </div>
+        </div>
+        <div className={`fold${v.mode === 'checkout' ? '' : ' off'}`} inert={v.mode !== 'checkout'}>
+          <div>
             <div className="ca-save st-open">
               <button type="button" className="btn" disabled={dirty || opening} onClick={openSample}>{opening ? 'Abrindo…' : 'Abrir um pedido de exemplo'}</button>
               <span className="muted">{dirty ? 'Salve para abrir com as mudanças.' : 'Abre o checkout de verdade, sem gerar Pix.'}</span>
             </div>
             {sampleError ? <p className="ca-err" role="alert">{sampleError}</p> : null}
-          </>
-        ) : null}
+          </div>
+        </div>
 
-        <h2 className={v.mode === 'checkout' ? 'ca-next' : ''}><i>{v.mode === 'checkout' ? 5 : 4}</i>Chave desta loja</h2>
+        <h2 className="ca-next"><i>{v.mode === 'checkout' ? 5 : 4}</i>Chave desta loja</h2>
         {keys}
 
         <h2 className="ca-next"><i>{v.mode === 'checkout' ? 6 : 5}</i>Código para o site</h2>
         <p className="muted">É colocado uma vez só e serve para todos os clientes. A cada compra, ele envia sozinho os dados de quem está comprando naquela hora.</p>
         <div className="code-block">
           <div className="code-head">
-            <span className="ca-tabs" role="group" aria-label="Linguagem do exemplo">
+            <Seg className="ca-tabs" role="group" aria-label="Linguagem do exemplo">
               {(['js', 'php'] as const).map((l) => <button key={l} type="button" aria-pressed={lang === l} onClick={() => setLang(l)}>{l === 'js' ? 'Node.js' : 'PHP'}</button>)}
-            </span>
+            </Seg>
             <CopyButton text={code} label="Copiar" />
           </div>
-          <pre>{code}</pre>
+          <pre key={lang + v.mode}><code className={lang === 'js' ? 'sw-prev' : 'sw-next'}>{code}</code></pre>
         </div>
         <p className="muted">Quem cuida do site só confere se os nomes depois de <code>pedido</code> são os que ele usa. Todos os campos estão na <Link href={`/dashboard/docs#${v.mode === 'checkout' ? 'create-checkout' : 'create-payment'}`}>documentação</Link>.</p>
       </section>

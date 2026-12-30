@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Seg } from '@/components/seg';
 import { requireMerchant } from '@/lib/auth';
 import { hasPermission } from '@/lib/permissions';
 import { listProducts } from '@/lib/domain/products';
@@ -206,7 +207,7 @@ export default async function RastreamentoPage({ searchParams }: { searchParams:
       <PageHead title="AthenysTracker" description="Todas as métricas das suas campanhas num só lugar. Grátis para quem vende na Athenys." />
       <Flash ok={sp.ok} erro={sp.erro} />
 
-      <nav className="utm-tabs">
+      <Seg as="nav" line className="utm-tabs">
         {TABS.map((t) => (
           <Link key={t.id} href={t.id === 'despesas' || t.id === 'configurar' ? `${PATH}?aba=${t.id}` : href({ aba: t.id })} className={t.id === tab ? 'on' : ''}>
             {t.label}
@@ -215,7 +216,7 @@ export default async function RastreamentoPage({ searchParams }: { searchParams:
         <span className="utm-soon">Google Ads <small>Em breve</small></span>
         <span className="utm-soon">TikTok Ads <small>Em breve</small></span>
         <span className="utm-soon">Kwai Ads <small>Em breve</small></span>
-      </nav>
+      </Seg>
 
       {syncError && (tab === 'resumo' || tab === 'meta') ? (
         <div className="alert-error">
@@ -427,7 +428,7 @@ async function MetaAds(props: {
   return (
     <>
       <div className="utm-panel">
-        <div className="ads-tabs">
+        <Seg line className="ads-tabs">
           <Link href={levelHref('campaign', { selc: join(selc) })} className={level === 'campaign' ? 'on' : ''}>
             Campanhas {selc.length ? <span className="ads-chip">{selc.length} selecionada{selc.length > 1 ? 's' : ''}</span> : null}
           </Link>
@@ -438,7 +439,7 @@ async function MetaAds(props: {
           <Link href={levelHref('ad', { selc: join(selc), sela: join(sela) })} className={level === 'ad' ? 'on' : ''}>
             Anúncios{sela.length ? ` para ${sela.length} conjunto${sela.length > 1 ? 's' : ''}` : ''}
           </Link>
-        </div>
+        </Seg>
         <div className="utm-panel-head">
           <div className="row" style={{ gap: 8 }}>
             {managerAct ? (
@@ -529,13 +530,13 @@ async function Utms({ filter, sp, href, filters }: { filter: ReportFilter; sp: S
         </div>
         {filters}
       </div>
-      <div className="utm-levels">
+      <Seg className="utm-levels">
         {(Object.keys(LEVELS) as Level[]).map((l) => (
           <Link key={l} href={href({ aba: 'utms', nivel: l })} className={l === level ? 'on' : ''}>
             {UTM_NAMES[l]}
           </Link>
         ))}
-      </div>
+      </Seg>
       {rows.length === 0 ? (
         <Empty>Nenhuma visita ou venda neste período.</Empty>
       ) : (

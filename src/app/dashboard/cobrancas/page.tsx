@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Seg } from '@/components/seg';
 import { requireMerchant } from '@/lib/auth';
 import { listPayments, paymentTotals } from '@/lib/domain/payments';
 import { formatBRL, parseDateParam } from '@/lib/util';
@@ -148,13 +149,13 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       </dl>
 
       <div className="lk-bar">
-        <nav className="ed-chips" aria-label="Filtrar por status">
+        <Seg as="nav" className="ed-chips" aria-label="Filtrar por status">
           {FILTERS.map((f) => (
             <Link key={f.id || 'todas'} href={href({ status: f.id })} className={f.id === status ? 'on' : ''} aria-current={f.id === status ? 'page' : undefined}>
               {f.label} <em>{count(f.id)}</em>
             </Link>
           ))}
-        </nav>
+        </Seg>
         <div className="cb-tools">
           <PeriodMenu label={period} options={periods} hidden={[{ name: 'status', value: status }, { name: 'q', value: q }].filter((h) => h.value)} de={de} ate={ate} />
           <form className="lk-search" action="/dashboard/cobrancas">

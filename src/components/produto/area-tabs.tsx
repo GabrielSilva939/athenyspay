@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { Seg } from '@/components/seg';
 
 const TABS = [['', 'Aulas'], ['/alunos', 'Alunos'], ['/aparencia', 'Aparência']] as const;
 
@@ -14,9 +15,9 @@ export function AreaTabs({ base }: { base: string }) {
     <div className="ma-top">
       <h2 className="pd-h">Área de membros</h2>
       <div className="row">
-        <nav className="ed-chips" aria-label="Seções da área de membros">
+        <Seg as="nav" className="ed-chips" aria-label="Seções da área de membros">
           {TABS.map(([href, label]) => <Link key={label} href={`${base}${href}`} className={href === current ? 'on' : ''} aria-current={href === current ? 'page' : undefined}>{label}</Link>)}
-        </nav>
+        </Seg>
         <a className="btn" href={`/aluno/curso/${productId}`} target="_blank" rel="noreferrer">Ver como aluno</a>
       </div>
     </div>
