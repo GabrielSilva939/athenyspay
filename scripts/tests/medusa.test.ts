@@ -220,6 +220,19 @@ test('checkout da API pede o celular quando a loja não enviou', async () => {
 test('entra como Adquirente 3, e a API sem celular usa outra que não exige', async () => {
   const efi = { name: 'efi', capabilities: medusa.capabilities, createCharge: async (i: any) => ({ providerChargeId: i.txid, copyPaste: 'PIX-efi' }), getCharge: async () => ({ state: 'pending' }) };
   d.partners.setPixProviderForTests(efi, [medusa]);
+  const seen = async () => (await d.routes.listPixRoutes(merchant.id)).routes.map((r: any) => [r.id, r.on]);
+  const team = async () => (await d.routes.platformPixRoutes()).map((r: any) => [r.id, r.on, r.isNew]);
+  assert.deepEqual(await seen(), [['1', true]], 'nova: o vendedor nem vê até a equipe ligar');
+  assert.deepEqual(await team(), [['1', true, false], ['3', false, true]]);
+  await assert.rejects(d.routes.choosePixRoute(merchant.id, '3', 'u'), /não está disponível/);
+  await assert.rejects(d.routes.setPixRouteOn('1', false, 'adm'), /única adquirente ligada/);
+  await d.routes.setPixRouteOn('3', true, 'adm');
+  await d.routes.setPixRouteOn('3', false, 'adm');
+  assert.deepEqual([await seen(), await team()], [[['1', true], ['3', false]], [['1', true, false], ['3', false, false]]], 'depois de ligada uma vez, desligar é manutenção');
+  await d.routes.setPixRouteOn('3', true, 'adm');
+  await d.routes.setPixRouteOn('1', false, 'adm');
+  assert.deepEqual(await seen(), [['1', false], ['3', true]]);
+  await d.routes.setPixRouteOn('1', true, 'adm');
   const { routes } = await d.routes.listPixRoutes(merchant.id);
   assert.deepEqual(routes.map((r: any) => [r.id, r.label, r.needsPhone]), [['1', 'Adquirente 1', false], ['3', 'Adquirente 3', true]]);
   assert.doesNotMatch(JSON.stringify(routes), /medusa/i, 'o nome da instituição não chega ao vendedor');

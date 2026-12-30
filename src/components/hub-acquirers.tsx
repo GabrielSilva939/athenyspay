@@ -6,6 +6,7 @@ import { Empty } from './ui';
 const pct = (n: number) => `${(n * 100).toFixed(1).replace('.', ',').replace(',0', '')}%`;
 
 function state(r: AcquirerHealth): string {
+  if (r.isNew) return 'Nova: os sellers só veem depois que você ligar';
   if (!r.on) return 'Desligada: os sellers veem "Em manutenção"';
   if (r.rate === null) return 'Ainda sem vendas para medir';
   if (r.low) return r.few ? `Abaixo de 40%, mas com só ${r.total} Pix` : 'Abaixo de 40%: desligue até arrumar';
@@ -31,7 +32,7 @@ export function HubAcquirers({ list, from }: { list: AcquirerHealth[]; from: 'in
             <p className="state">{state(r)}</p>
             <p>{r.total ? `${r.paid} de ${r.total} Pix pagos em 30 dias, ${formatBRL(r.cents)}` : 'Nenhum Pix encerrado em 30 dias'}{r.day.total ? ` · 24 horas: ${pct(r.day.paid / r.day.total)}` : ''}</p>
             {!r.on ? (
-              <form action={setPixRouteAction}>{hidden}<button type="submit" className="btn-sm btn-primary">Ligar de novo</button></form>
+              <form action={setPixRouteAction}>{hidden}<button type="submit" className="btn-sm btn-primary">{r.isNew ? 'Ligar para os sellers' : 'Ligar de novo'}</button></form>
             ) : other ? (
               <details>
                 <summary className={r.low ? 'strong' : ''}>Desligar para arrumar</summary>
