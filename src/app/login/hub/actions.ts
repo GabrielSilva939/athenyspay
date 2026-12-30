@@ -6,6 +6,7 @@ import { requireAdmin, setOneTimeSecret } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { AppError, errorMessage, parseBRL } from '@/lib/util';
 import { confirmWithCode, endHubSession, HUB, issueBackupCodes, resetApp } from '@/lib/domain/hub';
+import { blockVisit, unblockVisit } from '@/lib/domain/hub-visits';
 import { blockMerchant, closeMerchant, reopenMerchant, reviewMerchant, unblockMerchant, updateMerchantFees, type ReviewAction } from '@/lib/domain/merchants';
 import { adminReply, setTicketClosed } from '@/lib/domain/support-tickets';
 import { reviewWithdrawal, type WithdrawalAction } from '@/lib/domain/ledger';
@@ -181,6 +182,27 @@ export async function closeTicketAction(fd: FormData) {
     fail(`${HUB}/suporte`, err);
   }
   redirect(closed ? `${HUB}/suporte?ok=${encodeURIComponent('Conversa resolvida.')}` : `${HUB}/suporte?id=${encodeURIComponent(id)}`);
+}
+
+/** Quem está na tela de entrada passa a ver o 404, e quem volta depois também. */
+export async function blockVisitAction(fd: FormData) {
+  let ok = '';
+  try {
+    const { ip } = await blockVisit((await requireAdmin()).id, str(fd, 'id'));
+    ok = ip ? 'Bloqueado. Esta pessoa agora vê a página 404.' : 'Aparelho bloqueado. A internet dele ficou livre porque vocês também entram por ela.';
+  } catch (err) {
+    fail(`${HUB}/seguranca`, err);
+  }
+  back(`${HUB}/seguranca`, ok);
+}
+
+export async function unblockVisitAction(fd: FormData) {
+  try {
+    await unblockVisit((await requireAdmin()).id, str(fd, 'id'));
+  } catch (err) {
+    fail(`${HUB}/seguranca`, err);
+  }
+  back(`${HUB}/seguranca`, 'Desbloqueado. A tela de entrada volta a abrir para esta pessoa.');
 }
 
 export async function endSessionAction(fd: FormData) {

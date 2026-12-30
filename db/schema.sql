@@ -1015,6 +1015,28 @@ INSERT OR IGNORE INTO admin_password_only (user_id, created_by, created_at)
   SELECT u.id, r.user_id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM users u JOIN admin_access r ON r.is_root = 1
    WHERE u.role = 'admin' AND u.id NOT IN (SELECT user_id FROM admin_access WHERE is_root = 1);
 
+-- Quem abriu a tela de entrada do painel, e quem foi bloqueado. id = hash do cookie do navegador. Lugar aproximado, pelo IP.
+CREATE TABLE IF NOT EXISTS admin_visits (
+  id TEXT PRIMARY KEY,
+  ip TEXT,
+  user_agent TEXT,
+  model TEXT,
+  system TEXT,
+  screen TEXT,
+  place TEXT,
+  lat REAL,
+  lon REAL,
+  visits INTEGER NOT NULL DEFAULT 1,
+  away INTEGER NOT NULL DEFAULT 0,
+  here_since TEXT NOT NULL,
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  blocked_at TEXT,
+  blocked_by TEXT,
+  block_ip INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_admin_visits_seen ON admin_visits(last_seen_at);
+
 -- Convites do painel, de uso único. Só o hash fica guardado.
 CREATE TABLE IF NOT EXISTS admin_links (
   id TEXT PRIMARY KEY,
