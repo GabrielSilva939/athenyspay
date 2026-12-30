@@ -1,11 +1,43 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { findFace } from '@/lib/face';
 import { SubmitButton } from './client-ui';
 
-export interface ReviewDoc { id: string; label: string; state: string; pdf: boolean; sentAt: string; note: string | null }
+export interface ReviewDoc { id: string; kind: string; label: string; state: string; pdf: boolean; sentAt: string; note: string | null }
 
 const REASONS = ['Foto escura ou tremida', 'Documento cortado', 'Reflexo cobre os dados', 'Selfie sem o rosto ou o documento visível', 'Dados diferentes do cadastro', 'Documento vencido'];
+
+/** Recorta o rosto do documento e o da selfie e põe lado a lado. Só facilita a comparação: quem decide é a pessoa. */
+function Faces({ doc, selfie }: { doc: string; selfie: string }) {
+  const left = useRef<HTMLCanvasElement>(null), right = useRef<HTMLCanvasElement>(null);
+  const [state, setState] = useState<'lendo' | 'ok' | 'nada'>('lendo');
+  useEffect(() => {
+    let gone = false;
+    const crop = async (src: string, out: HTMLCanvasElement | null) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const f = await findFace(img, 608, true);
+      if (!f || !out) return false;
+      const size = Math.min(Math.max(f.w, f.h) * 1.5, img.naturalWidth, img.naturalHeight);
+      const inside = (v: number, max: number) => Math.max(0, Math.min(max - size, v));
+      out.getContext('2d')!.drawImage(img, inside(f.x + f.w / 2 - size / 2, img.naturalWidth), inside(f.y + f.h * 0.46 - size / 2, img.naturalHeight), size, size, 0, 0, out.width, out.height);
+      return true;
+    };
+    void Promise.all([crop(`/api/internal/kyc/${doc}`, left.current), crop(`/api/internal/kyc/${selfie}`, right.current)])
+      .then((found) => { if (!gone) setState(found.every(Boolean) ? 'ok' : 'nada'); }, () => { if (!gone) setState('nada'); });
+    return () => { gone = true; };
+  }, [doc, selfie]);
+  if (state === 'nada') return <p className="small">Não deu para recortar os rostos sozinho. Compare nas fotos ao lado.</p>;
+  return (
+    <figure className={`kr-faces ${state}`}>
+      <div><canvas ref={left} width={360} height={360} /><span>No documento</span></div>
+      <div><canvas ref={right} width={360} height={360} /><span>Na selfie</span></div>
+      <figcaption>{state === 'ok' ? 'É a mesma pessoa?' : 'Procurando os rostos…'}</figcaption>
+    </figure>
+  );
+}
 
 /** Conferência do cadastro: a foto grande de um lado, os dados informados do outro. */
 export function KycReview({ merchantId, docs, data, review }: { merchantId: string; docs: ReviewDoc[]; data: string[][]; review: (fd: FormData) => Promise<void> }) {
@@ -14,6 +46,8 @@ export function KycReview({ merchantId, docs, data, review }: { merchantId: stri
   const [turn, setTurn] = useState(0);
   const [why, setWhy] = useState('');
   const doc = docs[at];
+  const photo = (kind: string) => docs.find((d) => d.kind === kind && !d.pdf)?.id;
+  const front = photo('doc_frente'), selfie = photo('selfie_documento');
   if (!doc) return null;
   const src = `/api/internal/kyc/${doc.id}`;
   const hidden = (op: string) => <><input type="hidden" name="merchant_id" value={merchantId} /><input type="hidden" name="file_id" value={doc.id} /><input type="hidden" name="op" value={op} /></>;
@@ -34,6 +68,7 @@ export function KycReview({ merchantId, docs, data, review }: { merchantId: stri
         </div>
       </div>
       <div>
+        {front && selfie ? <Faces doc={front} selfie={selfie} /> : null}
         <dl>{data.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         {doc.state === 'pending' ? (
           <div key={doc.id}>

@@ -3,13 +3,14 @@
 export const PHOTO_MAX_BYTES = 1024 * 1024; // mesmo limite do servidor
 
 export interface Crop { x: number; y: number; w: number; h: number }
-export type PhotoIssue = 'escura' | 'clara' | 'tremida' | 'pequena';
+export type PhotoIssue = 'escura' | 'clara' | 'tremida' | 'pequena' | 'sem_rosto';
 
 export const ISSUE_TEXT: Record<PhotoIssue, string> = {
   escura: 'A foto parece escura. Procure um lugar com mais luz.',
   clara: 'A foto parece clara demais. Desligue o flash e evite o reflexo.',
   tremida: 'A foto parece tremida ou fora de foco. Apoie o celular e tente de novo.',
   pequena: 'A imagem é pequena e os dados podem ficar ilegíveis.',
+  sem_rosto: 'Não achei a foto do titular. Confira se este é o lado com a foto e se ela está nítida.',
 };
 
 /**
@@ -56,7 +57,7 @@ export function cropToFrame(source: { w: number; h: number }, box: Crop, frame: 
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-function draw(source: CanvasImageSource, crop: Crop, longest: number): HTMLCanvasElement {
+export function draw(source: CanvasImageSource, crop: Crop, longest: number): HTMLCanvasElement {
   const scale = Math.min(1, longest / Math.max(crop.w, crop.h));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(crop.w * scale));
@@ -69,13 +70,17 @@ function draw(source: CanvasImageSource, crop: Crop, longest: number): HTMLCanva
   return canvas;
 }
 
+export function grayOf(canvas: HTMLCanvasElement): Float32Array {
+  const px = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+  const gray = new Float32Array(canvas.width * canvas.height);
+  for (let i = 0; i < gray.length; i++) gray[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+  return gray;
+}
+
 /** Transforma a imagem em JPG de até 1 MB e diz se ela parece ruim. */
 export async function toPhoto(source: CanvasImageSource, crop: Crop): Promise<{ blob: Blob; issues: PhotoIssue[] }> {
   const small = draw(source, crop, 640);
-  const px = small.getContext('2d')!.getImageData(0, 0, small.width, small.height).data;
-  const gray = new Float32Array(small.width * small.height);
-  for (let i = 0; i < gray.length; i++) gray[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
-  const issues = issuesOf(measureGray(gray, small.width, small.height), Math.max(crop.w, crop.h));
+  const issues = issuesOf(measureGray(grayOf(small), small.width, small.height), Math.max(crop.w, crop.h));
   for (const longest of [1800, 1400, 1000]) {
     const canvas = draw(source, crop, longest);
     for (const quality of [0.85, 0.7, 0.55]) {
@@ -99,4 +104,30 @@ export async function fileToPhoto(file: File): Promise<{ blob: Blob; issues: Pho
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** Junta os momentos da selfie em uma imagem só, com a legenda de cada um, para a equipe comparar lado a lado. */
+export function selfieSheet(front: HTMLCanvasElement, side: HTMLCanvasElement, holding: HTMLCanvasElement, turnedTo: string): HTMLCanvasElement {
+  const H = 1200, half = H / 2, small = 450;
+  const wide = Math.round(Math.min(1600, (holding.width / holding.height) * H));
+  const sheet = document.createElement('canvas');
+  sheet.width = small + wide;
+  sheet.height = H;
+  const ctx = sheet.getContext('2d');
+  if (!ctx) throw new Error('sem canvas');
+  const put = (img: HTMLCanvasElement, x: number, y: number, w: number, h: number, label: string) => {
+    const scale = Math.max(w / img.width, h / img.height);
+    const sw = w / scale, sh = h / scale;
+    ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, y, w, h);
+    ctx.fillStyle = 'rgba(0,0,0,.62)';
+    ctx.fillRect(x, y + h - 44, w, 44);
+    ctx.fillStyle = '#fff';
+    ctx.font = '600 24px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, x + w / 2, y + h - 14, w - 16);
+  };
+  put(front, 0, 0, small, half, 'De frente');
+  put(side, 0, half, small, half, `Virando para a ${turnedTo}`);
+  put(holding, small, 0, wide, H, 'Com o documento');
+  return sheet;
 }

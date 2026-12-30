@@ -115,7 +115,7 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
           <KycReview
             merchantId={m.id}
             review={reviewKycAction}
-            docs={kyc.flatMap((i) => (i.file ? [{ id: i.file.id, label: i.label, state: i.state, pdf: i.file.mime === 'application/pdf', sentAt: formatDateTime(i.file.createdAt), note: i.file.reviewNote }] : []))}
+            docs={kyc.flatMap((i) => (i.file ? [{ id: i.file.id, kind: i.kind, label: i.label, state: i.state, pdf: i.file.mime === 'application/pdf', sentAt: formatDateTime(i.file.createdAt), note: i.file.reviewNote }] : []))}
             data={([
               [profile?.person_type === 'pj' ? 'Responsável' : 'Nome', profile?.responsible_name || m.legal_name],
               ...(profile?.person_type === 'pj' ? [['Razão social', m.legal_name]] : []),
