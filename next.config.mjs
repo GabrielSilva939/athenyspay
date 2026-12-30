@@ -11,6 +11,9 @@ const nextConfig = {
     // A página inicial é o site institucional Athenys (estático, em public/).
     return { beforeFiles: [{ source: '/', destination: '/landing.html' }] };
   },
+  async redirects() {
+    return [{ source: '/hub', destination: '/login/hub', permanent: false }];
+  },
   async headers() {
     return [
       {

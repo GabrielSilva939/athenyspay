@@ -992,7 +992,7 @@ CREATE TABLE IF NOT EXISTS admin_entries (
 CREATE INDEX IF NOT EXISTS idx_admin_entries_created ON admin_entries(created_at);
 CREATE INDEX IF NOT EXISTS idx_admin_entries_email ON admin_entries(email, created_at);
 
--- Navegadores que podem abrir a tela de entrada do painel. Para os outros, o endereço responde como página que não existe.
+-- Sem uso desde 30/12/2026: a entrada do painel voltou a abrir em qualquer navegador. Fica pelas linhas que já existem em produção.
 CREATE TABLE IF NOT EXISTS admin_devices (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id),
@@ -1002,11 +1002,6 @@ CREATE TABLE IF NOT EXISTS admin_devices (
   last_used_at TEXT NOT NULL,
   revoked_at TEXT
 );
--- Quem já tinha entrado antes desta tabela continua com o navegador liberado. Aparelho retirado não volta: a linha dele continua aqui.
-INSERT OR IGNORE INTO admin_devices (id, user_id, user_agent, place, created_at, last_used_at)
-  SELECT e.device, e.user_id, MAX(e.user_agent), MAX(e.place), MIN(e.created_at), MAX(e.created_at)
-    FROM admin_entries e JOIN users u ON u.id = e.user_id AND u.role = 'admin'
-   WHERE e.result = 'ok' AND e.device IS NOT NULL GROUP BY e.device;
 
 -- Quem entra no painel só com e-mail e senha, sem o código do celular (decisão da conta principal, que nunca fica aqui).
 CREATE TABLE IF NOT EXISTS admin_password_only (
@@ -1015,7 +1010,12 @@ CREATE TABLE IF NOT EXISTS admin_password_only (
   created_at TEXT NOT NULL
 );
 
--- Links de uso único do painel: convite para criar o acesso, ou liberação de outro aparelho. Só o hash fica guardado.
+-- A segunda pessoa, seja qual for a conta, entra só com e-mail e senha.
+INSERT OR IGNORE INTO admin_password_only (user_id, created_by, created_at)
+  SELECT u.id, r.user_id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM users u JOIN admin_access r ON r.is_root = 1
+   WHERE u.role = 'admin' AND u.id NOT IN (SELECT user_id FROM admin_access WHERE is_root = 1);
+
+-- Convites do painel, de uso único. Só o hash fica guardado.
 CREATE TABLE IF NOT EXISTS admin_links (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('convite', 'aparelho')),

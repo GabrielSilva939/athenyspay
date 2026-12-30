@@ -1,9 +1,9 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { assertHubDoor, challengeToken, createHubSession, createSession, destroyHubSession, destroySession, entryContext, setChallenge, setOneTimeSecret } from '@/lib/auth';
+import { challengeToken, createHubSession, createSession, destroyHubSession, destroySession, entryContext, setChallenge, setOneTimeSecret } from '@/lib/auth';
 import { finishHubLogin, HUB, startHubLogin } from '@/lib/domain/hub';
-import { acceptInvite, useDeviceLink } from '@/lib/domain/hub-door';
+import { acceptInvite } from '@/lib/domain/hub-invite';
 import { loginUser, registerMerchant } from '@/lib/domain/users';
 import { errorMessage } from '@/lib/util';
 
@@ -22,7 +22,6 @@ export async function loginAction(formData: FormData) {
 
 /** Painel da Athenys, etapa 1: e-mail e senha. */
 export async function loginAdminAction(formData: FormData) {
-  await assertHubDoor();
   let next: string;
   try {
     const ctx = await entryContext();
@@ -49,20 +48,8 @@ export async function acceptInviteAction(formData: FormData) {
   redirect(HUB);
 }
 
-/** Libera este navegador para ver a tela de entrada. A senha e o código continuam sendo pedidos. */
-export async function allowDeviceAction(formData: FormData) {
-  const token = str(formData, 't');
-  try {
-    await useDeviceLink(token, await entryContext());
-  } catch (err) {
-    redirect(`${HUB}/aparelho?t=${encodeURIComponent(token)}&erro=${encodeURIComponent(errorMessage(err))}`);
-  }
-  redirect(`${HUB}/entrar?ok=${encodeURIComponent('Aparelho liberado. Agora entre com o seu e-mail e senha.')}`);
-}
-
 /** Etapa 2: código do celular. Na primeira vez, liga o aplicativo e mostra os códigos reserva. */
 export async function hubCodeAction(formData: FormData) {
-  await assertHubDoor();
   let firstTime = false;
   try {
     const ctx = await entryContext();
@@ -132,12 +119,11 @@ export async function forgotPasswordAction(formData: FormData) {
 
 export async function resetPasswordAction(formData: FormData) {
   const token = str(formData, 't');
-  let role: 'admin' | 'merchant';
   try {
     const { resetPassword } = await import('@/lib/domain/password-reset');
-    role = await resetPassword(token, str(formData, 'password'), str(formData, 'password_confirm'));
+    await resetPassword(token, str(formData, 'password'), str(formData, 'password_confirm'));
   } catch (err) {
     redirect(`/redefinir-senha?t=${encodeURIComponent(token)}&erro=${encodeURIComponent(errorMessage(err))}`);
   }
-  redirect((role === 'admin' ? '/login/hub/entrar' : '/login') + '?ok=' + encodeURIComponent('Senha nova criada. Entre com ela.'));
+  redirect('/login?ok=' + encodeURIComponent('Senha nova criada. Entre com ela.'));
 }

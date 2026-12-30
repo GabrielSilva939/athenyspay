@@ -3,7 +3,7 @@
 import { redirect } from 'next/navigation';
 import { requireAdmin, setOneTimeSecret } from '@/lib/auth';
 import { confirmWithCode, HUB } from '@/lib/domain/hub';
-import { createHubLink } from '@/lib/domain/hub-door';
+import { createInvite } from '@/lib/domain/hub-invite';
 import { deleteAdmin, setAdminRestricted } from '@/lib/domain/admins';
 import { errorMessage } from '@/lib/util';
 
@@ -15,7 +15,7 @@ export async function createInviteAction(fd: FormData) {
   try {
     const actor = await requireAdmin();
     await confirmWithCode(actor.id, str(fd, 'code'));
-    await setOneTimeSecret('hub_invite', await createHubLink(actor.id, 'convite'), HUB);
+    await setOneTimeSecret('hub_invite', await createInvite(actor.id), HUB);
   } catch (err) {
     redirect(`${EQUIPE}?erro=${encodeURIComponent(errorMessage(err))}`);
   }

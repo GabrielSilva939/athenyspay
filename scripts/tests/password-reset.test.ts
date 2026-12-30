@@ -44,7 +44,7 @@ test('link troca a senha uma única vez', async () => {
   assert.equal(await mod.checkResetToken(t), true);
   await assert.rejects(() => mod.resetPassword(t, 'curta', 'curta'), /8 caracteres/);
   await assert.rejects(() => mod.resetPassword(t, 'senhaNova123', 'outra12345'), /não coincide/);
-  assert.equal(await mod.resetPassword(t, 'senhaNova123', 'senhaNova123'), 'merchant');
+  await mod.resetPassword(t, 'senhaNova123', 'senhaNova123');
   await assert.rejects(() => loginUser('dono@exemplo.test', 'senhaAntiga1'), /incorretos/);
   assert.ok(await loginUser('dono@exemplo.test', 'senhaNova123'));
   assert.equal(await mod.checkResetToken(t), false);
