@@ -93,24 +93,7 @@ export const pushMessages = {
     tag: `withdrawal:${id}`,
     sound: 'sale',
   }),
-  /** Aviso de teste, igual ao real, com valor sorteado e a marca "(teste)". Cada um tem tag própria para não substituir o anterior. */
-  test: (step: number): PushPayload => {
-    const { kind, base } = TEST_SALES[step % TEST_SALES.length];
-    const p = { id: `teste-${step}-${Date.now()}`, amount_cents: Math.round(base * (0.8 + Math.random() * 0.4)) * 100 - 10, customer_name: '' };
-    const message = kind === 'pending' ? pushMessages.paymentPending(p) : pushMessages.paymentApproved(p);
-    return { ...message, body: `${message.body} (teste)`, url: '/dashboard/notificacoes' };
-  },
 };
-
-/** Sequência do teste: alterna venda pendente e aprovada, com faixas de valor (em reais) que não se repetem. */
-const TEST_SALES: { kind: 'pending' | 'approved'; base: number }[] = [
-  { kind: 'pending', base: 60 },
-  { kind: 'approved', base: 100 },
-  { kind: 'pending', base: 200 },
-  { kind: 'approved', base: 350 },
-  { kind: 'pending', base: 700 },
-  { kind: 'approved', base: 1300 },
-];
 
 /* ---------------- Inscrições ---------------- */
 
@@ -240,12 +223,4 @@ export async function removeAdminPush(userId: string, endpoint: string): Promise
 
 export async function hasAdminPush(userId: string, endpoint: string): Promise<boolean> {
   return !!(await db().first('SELECT endpoint FROM admin_push WHERE user_id = ? AND endpoint = ?', [userId, endpoint]));
-}
-
-/** Envia uma notificação de teste aos aparelhos do próprio usuário. */
-export async function sendTestToUser(userId: string, step = 1): Promise<{ sent: number; removed: number; failed: number }> {
-  if (!pushConfig().configured) throw new AppError('As notificações ainda não estão configuradas neste ambiente.', 503, 'push_unavailable');
-  const subs = await db().all<Sub>('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?', [userId]);
-  if (subs.length === 0) throw new AppError('Nenhum aparelho com notificações ativas.', 404, 'not_found');
-  return deliver(subs, pushMessages.test(step));
 }

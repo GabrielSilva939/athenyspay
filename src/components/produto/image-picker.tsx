@@ -7,7 +7,7 @@ import { prepareImage } from '../prepare-image';
  * Selecionar ou arrastar a imagem do produto. A imagem é reduzida no navegador (até 1000 px, JPEG)
  * e vai no formulário como data URL no campo oculto "imageData".
  */
-export function ImagePicker({ current, allowRemove = false, alt = 'Imagem do produto', hint = 'quadrada fica melhor', ratio, max, keepAlpha = false }: {
+export function ImagePicker({ current, allowRemove = false, alt = 'Imagem do produto', hint = 'quadrada fica melhor', ratio, max, keepAlpha = false, onPreview }: {
   current?: string | null;
   allowRemove?: boolean;
   alt?: string;
@@ -18,6 +18,8 @@ export function ImagePicker({ current, allowRemove = false, alt = 'Imagem do pro
   max?: number;
   /** Guarda o fundo transparente e mostra a imagem inteira, sem cortar (logo). */
   keepAlpha?: boolean;
+  /** Avisa qual imagem está à mostra, para uma prévia ao lado. */
+  onPreview?: (src: string | null) => void;
 }) {
   const [preview, setPreview] = useState<string | null>(current ?? null);
   const [data, setData] = useState('');
@@ -33,6 +35,7 @@ export function ImagePicker({ current, allowRemove = false, alt = 'Imagem do pro
       const out = await prepareImage(file, { max, keepAlpha });
       setData(out);
       setPreview(out);
+      onPreview?.(out);
       setRemoved(false);
     } catch (err) {
       setError((err as Error).message);
@@ -83,6 +86,7 @@ export function ImagePicker({ current, allowRemove = false, alt = 'Imagem do pro
               className="btn-sm btn-danger"
               onClick={() => {
                 setPreview(null);
+                onPreview?.(null);
                 setData('');
                 setRemoved(!!current);
               }}

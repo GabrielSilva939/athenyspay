@@ -295,7 +295,7 @@ export function themeVars(t: Theme): Record<string, string> {
     '--muted': t.muted,
     '--border': t.border,
     // Texto sobre a cor de destaque e a cor de destaque usada como texto, sempre legíveis.
-    '--ck-on': luminance(t.accent) > 0.32 ? '#0a0a0b' : '#ffffff',
+    '--ck-on': inkOn(t.accent),
     '--ck-ink': t.mode === 'light' && luminance(t.accent) > 0.16 ? mix(t.accent, '#000000', luminance(t.accent) > 0.32 ? 0.45 : 0.25) : t.accent,
     colorScheme: t.mode,
   };
@@ -308,6 +308,9 @@ function luminance(hex: string): number {
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
+
+/** Texto claro ou escuro sobre a cor da loja. */
+export const inkOn = (accent: string): string => (luminance(accent) > 0.32 ? '#0a0a0b' : '#ffffff');
 
 function mix(a: string, b: string, w: number): string {
   const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));

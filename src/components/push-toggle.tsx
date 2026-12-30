@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { setSoundEnabled } from './sale-alerts';
 
 type UiState = 'loading' | 'not-configured' | 'ios-install' | 'unsupported' | 'denied' | 'off' | 'on';
 
@@ -17,9 +18,7 @@ async function currentSubscription(): Promise<PushSubscription | null> {
   return reg ? reg.pushManager.getSubscription() : null;
 }
 
-/** Três vendas pendentes e três aprovadas, com valores diferentes (TEST_SALES em src/lib/domain/push.ts). */
-const TEST_STEPS = 6;
-
+/** Uma chave só: liga e desliga os avisos (e o som deles com o painel aberto) neste aparelho. */
 export function PushToggle({ publicKey, configured }: { publicKey: string; configured: boolean }) {
   const [state, setState] = useState<UiState>('loading');
   const [message, setMessage] = useState<string | null>(null);
@@ -61,8 +60,8 @@ export function PushToggle({ publicKey, configured }: { publicKey: string; confi
         body: JSON.stringify(sub.toJSON()),
       });
       if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Não foi possível ativar.');
+      setSoundEnabled(true);
       setState('on');
-      setMessage('Notificações ativadas neste aparelho.');
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Não foi possível ativar.');
     } finally {
@@ -83,8 +82,8 @@ export function PushToggle({ publicKey, configured }: { publicKey: string; confi
         });
         await sub.unsubscribe();
       }
+      setSoundEnabled(false);
       setState('off');
-      setMessage('Notificações desativadas neste aparelho.');
     } catch {
       setMessage('Não foi possível desativar. Tente novamente.');
     } finally {
@@ -92,76 +91,23 @@ export function PushToggle({ publicKey, configured }: { publicKey: string; confi
     }
   }
 
-  async function sendTest() {
-    setBusy(true);
-    setMessage(null);
-    try {
-      // Um aviso por vez, com intervalo, para cada um aparecer e tocar.
-      let sent = 0;
-      for (let step = 0; step < TEST_STEPS; step++) {
-        setMessage(`Enviando aviso ${step + 1} de ${TEST_STEPS}…`);
-        const res = await fetch('/api/push/test', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ step }),
-        });
-        const data = (await res.json().catch(() => null)) as { error?: string; sent?: number } | null;
-        if (!res.ok) throw new Error(data?.error ?? 'Falha ao enviar o teste.');
-        sent = data?.sent ?? 0;
-        if (step < TEST_STEPS - 1) await new Promise((r) => setTimeout(r, 2500));
-      }
-      setMessage(`${TEST_STEPS} avisos enviados para ${sent} aparelho(s), entre vendas pendentes e aprovadas.`);
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Falha ao enviar o teste.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  const hint: Record<UiState, string> = {
+    loading: 'Vendas, Pix gerado e saques.',
+    on: 'Ligadas neste aparelho. Você recebe vendas, Pix gerado e saques.',
+    off: 'Desligadas neste aparelho.',
+    'not-configured': 'As notificações estão sendo ativadas pela Athenys.',
+    'ios-install': 'No iPhone, toque em Compartilhar e em Adicionar à Tela de Início. Abra a Athenys por esse ícone e volte aqui para ligar.',
+    unsupported: 'Este navegador não tem notificações. Use o Chrome ou o aplicativo da Athenys na tela de início.',
+    denied: 'Estão bloqueadas para este site. Libere nos ajustes do navegador ou do celular e volte aqui.',
+  };
+  const can = state === 'on' || state === 'off';
   return (
-    <div className="stack">
-      {state === 'loading' ? <p className="small muted">Verificando notificações…</p> : null}
-
-      {state === 'not-configured' ? (
-        <p className="small">As notificações ainda não foram configuradas neste ambiente (chaves VAPID ausentes).</p>
-      ) : null}
-
-      {state === 'ios-install' ? (
-        <div className="stack">
-          <p className="small">
-            <strong>No iPhone, primeiro instale o app:</strong> toque em <strong>Compartilhar</strong> e depois em{' '}
-            <strong>Adicionar à Tela de Início</strong>. Abra o Athenys Pay pelo ícone da tela inicial e volte a esta página para ativar as notificações.
-          </p>
-        </div>
-      ) : null}
-
-      {state === 'unsupported' ? <p className="small">Este navegador não oferece notificações push. Use o app instalado ou um navegador atualizado.</p> : null}
-
-      {state === 'denied' ? (
-        <p className="small">
-          As notificações estão bloqueadas para este site. Libere nas configurações do navegador ou do iPhone (Ajustes → Notificações → Athenys Pay) e tente de novo.
-        </p>
-      ) : null}
-
-      {state === 'off' ? (
-        <button className="btn-primary" type="button" onClick={enable} disabled={busy}>
-          {busy ? 'Ativando…' : 'Ativar notificações neste aparelho'}
-        </button>
-      ) : null}
-
-      {state === 'on' ? (
-        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <span className="badge badge-success">Ativadas neste aparelho</span>
-          <button className="btn-sm" type="button" onClick={sendTest} disabled={busy}>
-            Enviar vendas de teste
-          </button>
-          <button className="btn-sm" type="button" onClick={disable} disabled={busy}>
-            Desativar
-          </button>
-        </div>
-      ) : null}
-
-      {message ? <p className="small" role="status">{message}</p> : null}
+    <div className="nt-row">
+      <span>
+        <b id="nt-label">Receber notificações</b>
+        <small role="status">{message ?? hint[state]}</small>
+      </span>
+      <button type="button" role="switch" aria-checked={state === 'on'} aria-labelledby="nt-label" className={`pd-switch${state === 'on' ? ' on' : ''}`} disabled={busy || !can} onClick={state === 'on' ? disable : enable}><i /></button>
     </div>
   );
 }
