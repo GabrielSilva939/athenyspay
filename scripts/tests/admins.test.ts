@@ -7,14 +7,16 @@ import path from 'node:path';
 process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'chacalpay-admins-')), 'admins.db');
 
 import { migrate, db } from '../../src/lib/db';
-import { bootstrapRootAdmin, createAdmin, deleteAdmin, listAdmins, setAdminRestricted, generatePassword } from '../../src/lib/domain/admins';
+import { bootstrapRootAdmin, deleteAdmin, listAdmins, setAdminRestricted, generatePassword } from '../../src/lib/domain/admins';
 import { changePassword, updateDisplayName } from '../../src/lib/domain/account';
+import { addAdmin } from '../admin-fixture';
 import { hashPassword, verifyPassword } from '../../src/lib/util';
 
 let rootId = '';
 before(async () => {
   await migrate();
   rootId = await bootstrapRootAdmin('root@example.com', 'Raiz', 'senha-inicial-1');
+  await addAdmin('novo@example.com', 'Novo');
 });
 
 test('senha gerada tem tamanho e alfabeto esperados', () => {
@@ -24,18 +26,8 @@ test('senha gerada tem tamanho e alfabeto esperados', () => {
   assert.notEqual(generatePassword(), generatePassword());
 });
 
-test('administrador principal cria conta com senha gerada que funciona', async () => {
-  const created = await createAdmin(rootId, { email: 'Novo@Example.com', name: 'Novo' });
-  assert.equal(created.email, 'novo@example.com');
-  const row = await db().first<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', [created.id]);
-  assert.ok(row);
-  assert.ok(verifyPassword(created.password, row.password_hash));
-  assert.notEqual(row.password_hash, created.password);
-});
-
 test('conta não principal não gerencia a equipe', async () => {
   const other = (await listAdmins()).find((a) => a.email === 'novo@example.com')!;
-  await assert.rejects(createAdmin(other.id, { email: 'x@example.com', name: 'Xx' }), /principal/);
   await assert.rejects(setAdminRestricted(other.id, rootId, true), /principal/);
 });
 
@@ -58,19 +50,13 @@ test('restringir marca a conta e derruba as sessões; liberar desfaz', async () 
 });
 
 test('excluir remove a conta administrativa', async () => {
-  // Só duas pessoas têm acesso: a vaga abre quando a outra conta é restringida.
-  await assert.rejects(createAdmin(rootId, { email: 'temp@example.com', name: 'Temporária' }), /Só 2 pessoas/);
   await setAdminRestricted(rootId, (await listAdmins()).find((a) => a.email === 'novo@example.com')!.id, true);
-  const created = await createAdmin(rootId, { email: 'temp@example.com', name: 'Temporária' });
+  const created = { id: await addAdmin('temp@example.com', 'Temporária') };
   await deleteAdmin(rootId, created.id);
   const gone = await db().first('SELECT id FROM users WHERE id = ?', [created.id]);
   assert.equal(gone, undefined);
   const access = await db().first('SELECT user_id FROM admin_access WHERE user_id = ?', [created.id]);
   assert.equal(access, undefined);
-});
-
-test('e-mail duplicado é recusado', async () => {
-  await assert.rejects(createAdmin(rootId, { email: 'novo@example.com', name: 'Outro' }), /Já existe/);
 });
 
 test('troca de senha exige senha atual, tamanho mínimo e confirmação', async () => {

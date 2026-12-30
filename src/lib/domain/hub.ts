@@ -6,6 +6,7 @@ import { seal } from '../vault';
 import { AppError, addMinutes, appUrl, formatDateTime, hashPassword, newId, nowIso, randomToken, sha256, verifyPassword } from '../util';
 import { allowedAdminIds, isRootAdmin } from './admins';
 import { audit } from './audit';
+import { allowDevice } from './hub-door';
 import { notifyAdmins } from './push';
 
 /**
@@ -16,7 +17,7 @@ export const HUB = '/login/hub';
 export const CHALLENGE_MINUTES = 10;
 export const SESSION_HOURS = 12;
 export const IDLE_MINUTES = 30;
-const CODE_TRIES = 5;
+const CODE_TRIES = 3;
 const WINDOW_MINUTES = 15;
 const BACKUP_CODES = 8;
 
@@ -28,7 +29,7 @@ export interface EntryContext {
   device: string | null;
 }
 
-export type EntryResult = 'ok' | 'senha' | 'codigo' | 'sem_acesso' | 'sessao';
+export type EntryResult = 'ok' | 'senha' | 'codigo' | 'sem_acesso' | 'sessao' | 'escondido';
 
 export interface EntryRow {
   id: string;
@@ -161,6 +162,7 @@ export async function finishHubLogin(token: string, code: string, ctx: EntryCont
   }
   const known = ctx.device && (await db().first(`SELECT id FROM admin_entries WHERE user_id = ? AND device = ? AND result = 'ok' LIMIT 1`, [c.userId, ctx.device]));
   await recordEntry(c.email, c.userId, 'ok', ctx, !known);
+  if (ctx.device) await allowDevice(ctx.device, ctx, c.userId);
   await alertAdmins(known ? 'Entrada no painel' : 'Entrada no painel por um aparelho novo', `${c.email} entrou. ${where(ctx)}`, 'entrada');
   return { userId: c.userId, backupCodes };
 }
@@ -262,10 +264,10 @@ export function deviceName(ua: string | null): string {
   return system ? `${browser} no ${system}` : browser;
 }
 
-const where = (ctx: EntryContext) => `${[deviceName(ctx.userAgent), ctx.place, ctx.ip && `IP ${ctx.ip}`].filter(Boolean).join(' · ')}.`;
+export const where = (ctx: EntryContext) => `${[deviceName(ctx.userAgent), ctx.place, ctx.ip && `IP ${ctx.ip}`].filter(Boolean).join(', ')}.`;
 
 /** Aviso no aparelho e, com o envio configurado, também por e-mail. Falha no aviso não impede a entrada. */
-async function alertAdmins(title: string, body: string, tag: string): Promise<void> {
+export async function alertAdmins(title: string, body: string, tag: string): Promise<void> {
   await notifyAdmins({ title, body, url: `${HUB}/seguranca`, tag: `${tag}:${Date.now()}` });
   if (!emailProviderStatus().configured) return;
   try {

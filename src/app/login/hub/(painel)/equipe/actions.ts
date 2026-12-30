@@ -2,24 +2,24 @@
 
 import { redirect } from 'next/navigation';
 import { requireAdmin, setOneTimeSecret } from '@/lib/auth';
-import { confirmWithCode } from '@/lib/domain/hub';
-import { createAdmin, deleteAdmin, setAdminRestricted } from '@/lib/domain/admins';
+import { confirmWithCode, HUB } from '@/lib/domain/hub';
+import { createHubLink } from '@/lib/domain/hub-door';
+import { deleteAdmin, setAdminRestricted } from '@/lib/domain/admins';
 import { errorMessage } from '@/lib/util';
 
 const str = (fd: FormData, key: string) => String(fd.get(key) ?? '').trim();
-const EQUIPE = '/login/hub/equipe';
+const EQUIPE = `${HUB}/equipe`;
 
-export async function createAdminAction(fd: FormData) {
+/** O link aparece uma única vez, em cookie de 60 segundos. No banco fica só o hash. */
+export async function createInviteAction(fd: FormData) {
   try {
     const actor = await requireAdmin();
     await confirmWithCode(actor.id, str(fd, 'code'));
-    const created = await createAdmin(actor.id, { email: str(fd, 'email'), name: str(fd, 'name') });
-    // A senha aparece uma única vez, em cookie de 60 segundos. Não fica no banco nem na URL.
-    await setOneTimeSecret('admin_password', `${created.email}|${created.password}`, '/login/hub');
+    await setOneTimeSecret('hub_invite', await createHubLink(actor.id, 'convite'), HUB);
   } catch (err) {
     redirect(`${EQUIPE}?erro=${encodeURIComponent(errorMessage(err))}`);
   }
-  redirect(`${EQUIPE}?ok=${encodeURIComponent('Conta criada. Copie a senha agora: ela não será mostrada de novo.')}`);
+  redirect(EQUIPE);
 }
 
 export async function setRestrictedAction(fd: FormData) {

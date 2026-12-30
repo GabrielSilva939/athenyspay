@@ -992,6 +992,32 @@ CREATE TABLE IF NOT EXISTS admin_entries (
 CREATE INDEX IF NOT EXISTS idx_admin_entries_created ON admin_entries(created_at);
 CREATE INDEX IF NOT EXISTS idx_admin_entries_email ON admin_entries(email, created_at);
 
+-- Navegadores que podem abrir a tela de entrada do painel. Para os outros, o endereço responde como página que não existe.
+CREATE TABLE IF NOT EXISTS admin_devices (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  user_agent TEXT,
+  place TEXT,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+-- Quem já tinha entrado antes desta tabela continua com o navegador liberado. Aparelho retirado não volta: a linha dele continua aqui.
+INSERT OR IGNORE INTO admin_devices (id, user_id, user_agent, place, created_at, last_used_at)
+  SELECT e.device, e.user_id, MAX(e.user_agent), MAX(e.place), MIN(e.created_at), MAX(e.created_at)
+    FROM admin_entries e JOIN users u ON u.id = e.user_id AND u.role = 'admin'
+   WHERE e.result = 'ok' AND e.device IS NOT NULL GROUP BY e.device;
+
+-- Links de uso único do painel: convite para criar o acesso, ou liberação de outro aparelho. Só o hash fica guardado.
+CREATE TABLE IF NOT EXISTS admin_links (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('convite', 'aparelho')),
+  created_by TEXT NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+
 -- Separado das inscrições dos lojistas: o mesmo navegador pode receber os dois tipos de aviso.
 CREATE TABLE IF NOT EXISTS admin_push (
   endpoint TEXT PRIMARY KEY,

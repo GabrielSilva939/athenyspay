@@ -7,7 +7,8 @@ import path from 'node:path';
 process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'athenys-hub-')), 'hub.db');
 
 import { migrate, db } from '../../src/lib/db';
-import { allowedAdminIds, bootstrapRootAdmin, createAdmin, setAdminRestricted } from '../../src/lib/domain/admins';
+import { allowedAdminIds, bootstrapRootAdmin, setAdminRestricted } from '../../src/lib/domain/admins';
+import { addAdmin } from '../admin-fixture';
 import * as hub from '../../src/lib/domain/hub';
 import { getHubTotals, getHubVolume, getQueues, latestNotices, listSellerFees, pendingWithdrawals } from '../../src/lib/domain/admin-metrics';
 import { addLedgerEntry, getBalanceCents, requestWithdrawal, reviewWithdrawal } from '../../src/lib/domain/ledger';
@@ -81,16 +82,15 @@ test('senha errada, conta de lojista e e-mail desconhecido respondem igual e fic
   await db().run('DELETE FROM admin_entries');
 });
 
-test('cinco erros travam o lugar de onde vieram, sem trancar o dono fora', async () => {
-  for (let i = 0; i < 5; i++) await assert.rejects(hub.startHubLogin('dono@athenys.test', 'errada', ctx({ ip: '66.6.6.6' })), /incorretos/);
+test('três erros travam o lugar de onde vieram, sem trancar o dono fora', async () => {
+  for (let i = 0; i < 3; i++) await assert.rejects(hub.startHubLogin('dono@athenys.test', 'errada', ctx({ ip: '66.6.6.6' })), /incorretos/);
   await assert.rejects(hub.startHubLogin('dono@athenys.test', PASS, ctx({ ip: '66.6.6.6' })), /Muitas tentativas/);
   assert.ok((await hub.startHubLogin('dono@athenys.test', PASS, ctx())).token);
   await db().run('DELETE FROM admin_entries');
 });
 
 test('só duas contas entram', async () => {
-  const second = await createAdmin(rootId, { email: 'socio@athenys.test', name: 'Sócio' });
-  await assert.rejects(createAdmin(rootId, { email: 'terceiro@athenys.test', name: 'Terceiro' }), /Só 2 pessoas/);
+  const second = { id: await addAdmin('socio@athenys.test', 'Sócio') };
   await db().run(`INSERT INTO users (id, email, name, password_hash, role, created_at) SELECT 'usr_antigo', 'antigo@athenys.test', 'Antigo', password_hash, 'admin', '2099-01-01' FROM users WHERE id = ?`, [rootId]);
   assert.deepEqual(await allowedAdminIds(), [rootId, second.id]);
   await assert.rejects(hub.startHubLogin('antigo@athenys.test', PASS, ctx()), /E-mail ou senha incorretos/);

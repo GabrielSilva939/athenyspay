@@ -261,7 +261,7 @@ export async function latestNotices(): Promise<HubNotice[]> {
   return rows.map((r) => ({
     key: `${r.kind}:${r.id}${r.kind === 'suporte' ? `:${r.at}` : ''}`,
     title: r.kind === 'saque' ? 'Pedido de saque' : r.kind === 'suporte' ? 'Mensagem no suporte' : 'Cadastro para aprovar',
-    body: r.cents ? `${r.name} · ${formatBRL(Number(r.cents))}` : r.name,
+    body: r.cents ? `${r.name}: ${formatBRL(Number(r.cents))}` : r.name,
     href: r.kind === 'saque' ? `/login/hub/saques#${r.id}` : r.kind === 'suporte' ? `/login/hub/suporte?id=${r.id}` : `/login/hub/sellers/${r.id}`,
   }));
 }

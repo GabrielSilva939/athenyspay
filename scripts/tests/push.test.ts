@@ -53,7 +53,7 @@ test('venda pendente chega ao dono e à equipe, nunca a quem não é da loja', a
   const endpoints = sent.map((s) => s.endpoint).sort();
   assert.deepEqual(endpoints, ['https://push.example.test/dono', 'https://push.example.test/membro']);
   assert.equal(sent[0].payload.title, 'Venda pendente');
-  assert.match(sent[0].payload.body, /^Pix gerado · Valor: R\$\s?100,00$/);
+  assert.match(sent[0].payload.body, /^Pix gerado no valor de R\$\s?100,00$/);
   assert.equal(sent[0].payload.url, '/dashboard/cobrancas');
 });
 

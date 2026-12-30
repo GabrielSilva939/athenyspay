@@ -87,7 +87,7 @@ export function HubPush({ publicKey }: { publicKey: string }) {
   const [busy, setBusy] = useState(false);
 
   const send = async (method: string, body: unknown): Promise<boolean> => {
-    const res = await fetch('/api/hub/push', { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await fetch('/login/hub/avisos', { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const data = (await res.json().catch(() => null)) as { on?: boolean; error?: string } | null;
     if (!res.ok) throw new Error(data?.error ?? 'Não foi possível mudar os avisos.');
     return !!data?.on;

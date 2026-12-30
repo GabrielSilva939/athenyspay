@@ -31,7 +31,7 @@ export async function isRootAdmin(userId: string): Promise<boolean> {
   return Boolean(row?.is_root);
 }
 
-async function requireRoot(actorId: string): Promise<void> {
+export async function requireRoot(actorId: string): Promise<void> {
   if (!(await isRootAdmin(actorId))) throw new AppError('Somente o administrador principal gerencia a equipe.', 403, 'forbidden');
 }
 
@@ -54,25 +54,17 @@ async function assertFreeSeat(): Promise<void> {
   }
 }
 
-/** Cria um administrador com senha gerada. Retorna a senha uma única vez: não é guardada em texto. */
-export async function createAdmin(actorId: string, input: { email: string; name: string }): Promise<{ id: string; email: string; password: string }> {
-  await requireRoot(actorId);
-  const email = input.email.trim().toLowerCase();
-  const name = input.name.trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError('E-mail inválido.');
-  if (name.length < 2 || name.length > 80) throw new AppError('Informe o nome (2 a 80 caracteres).');
-  const exists = await db().first('SELECT id FROM users WHERE email = ?', [email]);
-  if (exists) throw new AppError('Já existe uma conta com este e-mail.', 409, 'email_taken');
-
-  await assertFreeSeat();
-
-  const id = newId('usr');
-  const password = generatePassword();
-  const now = nowIso();
-  await db().run('INSERT INTO users (id, email, name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)', [id, email, name, hashPassword(password), 'admin', now]);
-  await db().run('INSERT INTO admin_access (user_id, is_root, restricted, created_by, created_at) VALUES (?, 0, 0, ?, ?)', [id, actorId, now]);
-  await audit({ actorType: 'admin', actorId, action: 'admin.created', target: id, details: { email } });
-  return { id, email, password };
+/** Derruba na hora: sessões abertas e navegadores liberados da pessoa. */
+export async function dropAccess(userId: string): Promise<void> {
+  for (const table of ['sessions', 'admin_sessions', 'admin_challenges']) await db().run(`DELETE FROM ${table} WHERE user_id = ?`, [userId]);
+  // Um navegador que outra pessoa com acesso também já usou passa para ela, para ninguém ser trancado fora por tabela.
+  const allowed = (await allowedAdminIds()).filter((id) => id !== userId);
+  for (const id of allowed) {
+    await db().run(
+      `UPDATE admin_devices SET user_id = ? WHERE user_id = ? AND revoked_at IS NULL
+          AND id IN (SELECT device FROM admin_entries WHERE user_id = ? AND result = 'ok' AND device IS NOT NULL)`, [id, userId, id]);
+  }
+  await db().run('UPDATE admin_devices SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [nowIso(), userId]);
 }
 
 async function targetAdmin(targetId: string) {
@@ -93,7 +85,7 @@ export async function setAdminRestricted(actorId: string, targetId: string, rest
      ON CONFLICT(user_id) DO UPDATE SET restricted = excluded.restricted, restricted_at = excluded.restricted_at`,
     [targetId, restricted ? 1 : 0, actorId, now, restricted ? now : null],
   );
-  if (restricted) await db().run('DELETE FROM sessions WHERE user_id = ?', [targetId]); // derruba o acesso na hora
+  if (restricted) await dropAccess(targetId);
   await audit({ actorType: 'admin', actorId, action: restricted ? 'admin.restricted' : 'admin.unrestricted', target: targetId });
 }
 
@@ -102,7 +94,9 @@ export async function deleteAdmin(actorId: string, targetId: string): Promise<vo
   if (targetId === actorId) throw new AppError('Você não pode excluir a própria conta.', 400, 'self_action');
   await targetAdmin(targetId);
   if (await isRootAdmin(targetId)) throw new AppError('A conta do administrador principal não pode ser excluída.', 400, 'root_protected');
-  for (const table of ['sessions', 'admin_sessions', 'admin_challenges', 'admin_backup_codes', 'admin_totp', 'admin_push', 'password_resets', 'admin_access']) {
+  await dropAccess(targetId);
+  await db().run('DELETE FROM admin_links WHERE created_by = ?', [targetId]);
+  for (const table of ['sessions', 'admin_sessions', 'admin_challenges', 'admin_backup_codes', 'admin_totp', 'admin_push', 'admin_devices', 'password_resets', 'admin_access']) {
     await db().run(`DELETE FROM ${table} WHERE user_id = ?`, [targetId]);
   }
   await db().run("DELETE FROM users WHERE id = ? AND role = 'admin'", [targetId]);

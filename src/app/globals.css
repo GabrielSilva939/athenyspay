@@ -1844,3 +1844,11 @@ img, svg, video { max-width: 100%; }
 .kr dl { margin: 0 0 18px; } .kr dl > div { padding: 9px 0; border-bottom: 1px solid var(--border); } .kr dt { color: var(--muted); font-size: 12.5px; } .kr dd { margin: 2px 0 0; font-size: 16px; font-weight: 540; overflow-wrap: anywhere; }
 .kr-why { display: flex; flex-wrap: wrap; gap: 7px; margin: 10px 0; } .kr-why button { padding: 6px 11px; border-radius: 999px; font-size: 12.5px; white-space: normal; text-align: left; } .kr form { margin: 0; } .kr-no { display: grid; gap: 8px; margin-top: 14px; } .kr summary { width: fit-content; cursor: pointer; color: var(--muted); font-size: 14px; }
 @media (max-width: 860px) { .kr { grid-template-columns: minmax(0, 1fr); } .kr-view { height: 46vh; } }
+
+/* Links de uso único do painel */
+.hub-link { display: flex; justify-content: space-between; gap: 28px; align-items: center; }
+.hub-link > div:first-child { min-width: 0; } .hub-link code { display: block; margin: 0 0 14px; font-size: 13px; letter-spacing: 0; overflow-wrap: anywhere; color: var(--muted); }
+.hub-link .hub-qr { flex: none; width: 148px; margin: 0; padding: 11px; }
+.hub-open { display: none; }
+@media (pointer: coarse) { .hub-open { display: flex; } }
+@media (max-width: 620px) { .hub-link { flex-direction: column-reverse; align-items: flex-start; } .hub-link .hub-qr { display: none; } }

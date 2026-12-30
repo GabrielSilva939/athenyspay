@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 async function run(req: Request, act: (userId: string, body: { endpoint?: unknown }) => Promise<Record<string, unknown>>) {
   try {
     const admin = await getAdminSession();
-    if (!admin) throw new AppError('Entre no painel de novo.', 401, 'unauthorized');
+    if (!admin) return new NextResponse(null, { status: 404 });
     const body = await req.json().catch(() => null);
     if (typeof body?.endpoint !== 'string') throw new AppError('Aparelho não informado.', 400, 'invalid_subscription');
     return NextResponse.json(await act(admin.id, body));

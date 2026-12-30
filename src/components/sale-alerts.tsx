@@ -15,7 +15,7 @@ function toastFor(kind: Kind, key: string, cents: number): Toast {
     case 'sale_paid':
       return { key, title: 'Venda aprovada!', body: `Valor: ${brl(cents)}`, href: '/dashboard/cobrancas' };
     case 'sale_pending':
-      return { key, title: 'Venda pendente', body: `Pix gerado · Valor: ${brl(cents)}`, href: '/dashboard/cobrancas' };
+      return { key, title: 'Venda pendente', body: `Pix gerado no valor de ${brl(cents)}`, href: '/dashboard/cobrancas' };
     case 'withdrawal_requested':
       return { key, title: 'Saque solicitado', body: `Valor: ${brl(cents)}`, href: '/dashboard/financeiro' };
     case 'withdrawal_approved':
