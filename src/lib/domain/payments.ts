@@ -3,6 +3,7 @@ import { db } from '../db';
 import { onProductPaymentPaid } from './products';
 import { buildPixCode } from '../pix';
 import { getPixProvider, pixProviderNamed } from '../providers';
+import { pixRouteFor } from './pix-route';
 import { assertProviderReady, newTxid } from './provider';
 import { AppError, addMinutes, assertAmountCents, isValidCnpj, isValidCpf, isValidEmail, newId, nowIso } from '../util';
 import { allDone, runAfterResponse } from '../background';
@@ -101,20 +102,17 @@ export async function createPayment(
   if (email && !isValidEmail(email)) throw new AppError('E-mail do comprador inválido.', 400, 'invalid_customer');
 
   const postbackUrl = input.postbackUrl ? assertSafeWebhookUrl(input.postbackUrl) : null;
-  // Modo atual: chave Pix estática da plataforma. Modo parceiro: cobrança criada no parceiro, dividida para a subconta.
-  const provider = getPixProvider();
   const customerDocument = input.customerDocument?.replace(/\D/g, '') || null;
+  const documentOk = !!customerDocument && (isValidCpf(customerDocument) || isValidCnpj(customerDocument));
+  // Em produção cada consulta ao banco é uma chamada HTTP: o que não depende um do outro vai junto.
+  // Sem parceiro: chave Pix estática da plataforma. Com parceiro: cobrança criada na rota que a conta escolheu.
+  const [settings, terms, provider] = await Promise.all([getSettings(), resolveTerms(merchant.id, 'pix'), pixRouteFor(merchant.id, !!email && documentOk)]);
   if (provider?.needsPayer) {
     if (!email) throw new AppError('Informe o e-mail do comprador.', 400, 'invalid_customer');
-    if (!customerDocument || !(isValidCpf(customerDocument) || isValidCnpj(customerDocument))) throw new AppError('Informe um CPF ou CNPJ válido do comprador.', 400, 'invalid_customer');
+    if (!documentOk) throw new AppError('Informe um CPF ou CNPJ válido do comprador.', 400, 'invalid_customer');
   }
 
-  // Em produção cada consulta ao banco é uma chamada HTTP: o que não depende um do outro vai junto.
-  const [settings, terms, subaccountRef] = await Promise.all([
-    getSettings(),
-    resolveTerms(merchant.id, 'pix'),
-    provider ? assertProviderReady(merchant.id, provider) : null,
-  ]);
+  const subaccountRef = provider ? await assertProviderReady(merchant.id, provider) : null;
   const id = newId('pay');
   const now = nowIso();
   let expiresAt = addMinutes(settings.paymentTtlMinutes);

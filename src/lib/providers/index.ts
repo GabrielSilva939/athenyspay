@@ -6,8 +6,10 @@ import type { PixProvider } from './types';
 export * from './types';
 
 let override: PixProvider | null | undefined;
+let overrideOthers: PixProvider[] = [];
 const instances = new Map<string, PixProvider>();
 
+/** A posição vira o número que o vendedor vê (Adquirente 1, 2...): parceiro novo entra sempre no fim. */
 const BUILD: Record<string, () => PixProvider | null> = {
   efi: () => {
     const cfg = efiConfigFromEnv();
@@ -20,8 +22,9 @@ const BUILD: Record<string, () => PixProvider | null> = {
 };
 
 /** Usado só nos testes. Em produção, o provedor vem da variável PIX_PROVIDER. */
-export function setPixProviderForTests(p: PixProvider | null | undefined): void {
+export function setPixProviderForTests(p: PixProvider | null | undefined, others: PixProvider[] = []): void {
   override = p;
+  overrideOthers = others;
 }
 
 /**
@@ -29,7 +32,7 @@ export function setPixProviderForTests(p: PixProvider | null | undefined): void 
  * Assim, trocar de parceiro não perde o Pix que ainda estava em aberto no anterior.
  */
 export function pixProviderNamed(name: string): PixProvider | null {
-  if (override !== undefined) return override?.name === name ? override : null;
+  if (override !== undefined) return [override, ...overrideOthers].find((p) => p?.name === name) ?? null;
   const known = instances.get(name);
   if (known) return known;
   const made = BUILD[name]?.() ?? null;
@@ -38,19 +41,29 @@ export function pixProviderNamed(name: string): PixProvider | null {
 }
 
 /**
- * Provedor de Pix ativo. `null` = modo atual (chave Pix estática da plataforma, confirmação manual/simulada).
- * Com PIX_PROVIDER=efi ou eleva, todas as cobranças novas passam pelo parceiro.
+ * Provedor de Pix padrão. `null` = modo atual (chave Pix estática da plataforma, confirmação manual/simulada).
+ * Com PIX_PROVIDER=efi ou eleva, as cobranças novas passam por ele, a não ser que a conta tenha escolhido
+ * outra rota (veja domain/pix-route.ts).
  */
 export function getPixProvider(): PixProvider | null {
   if (override !== undefined) return override;
   const name = process.env.PIX_PROVIDER ?? '';
   if (!(name in BUILD)) return null;
   const provider = pixProviderNamed(name);
-  if (!provider) throw new AppError(`Parceiro de Pix não configurado: defina as variáveis ${name.toUpperCase()}_* na Vercel.`, 500, 'provider_not_configured');
+  if (!provider) {
+    console.error(`Parceiro de Pix não configurado: defina as variáveis ${name.toUpperCase()}_* na Vercel.`);
+    throw new AppError('O Pix está indisponível no momento. Tente de novo mais tarde.', 500, 'provider_not_configured');
+  }
   return provider;
 }
 
-/** O parceiro ativo exige e-mail e CPF ou CNPJ do comprador? O checkout usa para pedir os dois. */
-export function pixNeedsPayer(): boolean {
-  return !!(override !== undefined ? override : process.env.PIX_PROVIDER === 'eleva' ? pixProviderNamed('eleva') : null)?.needsPayer;
+/** Número do parceiro na lista, a partir de 1. */
+export const providerNumber = (name: string): number => Object.keys(BUILD).indexOf(name) + 1;
+
+/** Parceiros com as chaves configuradas: são as rotas que podem ser oferecidas. A padrão vem primeiro. */
+export function configuredProviders(): PixProvider[] {
+  const main = getPixProvider();
+  if (!main) return [];
+  const names = override !== undefined ? overrideOthers.map((p) => p.name) : Object.keys(BUILD);
+  return [main, ...names.filter((n) => n !== main.name).map(pixProviderNamed).filter((p) => p !== null)];
 }

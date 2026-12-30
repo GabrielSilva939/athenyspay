@@ -5,6 +5,7 @@ import { requireAdmin } from '@/lib/auth';
 import { errorMessage, parseBRL } from '@/lib/util';
 import { reviewMerchant, updateMerchantFees, type ReviewAction } from '@/lib/domain/merchants';
 import { reviewWithdrawal, type WithdrawalAction } from '@/lib/domain/ledger';
+import { setPixRouteOn } from '@/lib/domain/pix-route';
 import { setSetting } from '@/lib/domain/settings';
 import { setMethodTerms } from '@/lib/domain/terms';
 import { approvePendingKyc, assertKycApproved, reviewKycFile } from '@/lib/domain/kyc';
@@ -100,6 +101,18 @@ export async function reviewWithdrawalAction(fd: FormData) {
     fail(path, err);
   }
   back(path, 'Saque atualizado.');
+}
+
+export async function setPixRouteAction(fd: FormData) {
+  const path = '/admin/configuracoes';
+  const on = str(fd, 'on') === '1';
+  try {
+    const admin = await requireAdmin();
+    await setPixRouteOn(str(fd, 'route'), on, admin.id);
+  } catch (err) {
+    fail(path, err);
+  }
+  back(path, on ? 'Adquirente liberada para os vendedores.' : 'Adquirente desligada. Quem usava voltou para a padrão.');
 }
 
 export async function saveSettingsAction(fd: FormData) {

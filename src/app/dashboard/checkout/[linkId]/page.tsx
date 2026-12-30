@@ -1,4 +1,4 @@
-import { pixNeedsPayer } from '@/lib/providers';
+import { pixNeedsPayer } from '@/lib/domain/pix-route';
 import { notFound } from 'next/navigation';
 import { requireMerchant } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -33,10 +33,11 @@ export default async function CheckoutEditorPage({ params }: { params: Promise<{
     getSettings(),
     recentSalesCount(link.id),
   ]);
-  const [ps, physical, perks] = await Promise.all([
+  const [ps, physical, perks, needsPayer] = await Promise.all([
     product ? getProductSettings(product.id, product.kind) : null,
     product?.kind === 'physical' ? loadPhysicalOffer(product) : null,
     product?.kind === 'physical' ? getPerks(link.id) : NO_PERKS,
+    pixNeedsPayer(merchant.id),
   ]);
   // Mesma regra do checkout público: a laranja antiga dá lugar ao ouro Athenys.
   const brandColor = merchant.brand_color && merchant.brand_color !== '#ff7a00' ? merchant.brand_color : '#D9A84E';
@@ -63,7 +64,7 @@ export default async function CheckoutEditorPage({ params }: { params: Promise<{
         testimonials: extras.testimonials,
         showSalesCount: extras.show_sales_count,
         requirePhone: extras.require_phone,
-        requireDocument: extras.require_document || pixNeedsPayer(),
+        requireDocument: extras.require_document || needsPayer,
         notice: perks.notice,
         pixPercent: perks.pixPercent,
         giftTitle: perks.gift?.title ?? '',

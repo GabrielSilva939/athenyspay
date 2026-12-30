@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import QRCode from 'qrcode';
 import { requireMerchant } from '@/lib/auth';
 import { getPaymentForMerchant } from '@/lib/domain/payments';
+import { routeOfPayment } from '@/lib/domain/pix-route';
 import { getPaymentTimeline } from '@/lib/domain/timeline';
 import { getCheckoutPurchase } from '@/lib/domain/checkout-api';
 import { storeOfPayment } from '@/lib/domain/stores';
@@ -34,7 +35,7 @@ export default async function PaymentDetail({
   if (!p) notFound();
 
   const payment = p as PaymentRow;
-  const [qr, timeline, delivery, item, shipped, bought, store] = await Promise.all([
+  const [qr, timeline, delivery, item, shipped, bought, store, route] = await Promise.all([
     payment.status === 'pending' ? QRCode.toString(payment.pix_code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null,
     getPaymentTimeline(merchant.id, payment.id),
     deliveryState(merchant.id, payment),
@@ -42,6 +43,7 @@ export default async function PaymentDetail({
     getShipping(payment.id),
     payment.payment_link_id ? null : getCheckoutPurchase(payment.id),
     payment.payment_link_id ? null : storeOfPayment(payment.id),
+    routeOfPayment(payment.id),
   ]);
   const address = shipped ?? (bought?.method ? bought.buyer : null);
   const canSimulate = payment.status === 'pending' && simulationEnabled();
@@ -68,6 +70,7 @@ export default async function PaymentDetail({
     ...(payment.paid_at ? [['Paga em', formatDateTime(payment.paid_at)] as [string, string]] : []),
     ...(status === 'pending' || status === 'expired' ? [[status === 'pending' ? 'Expira em' : 'Expirou em', formatDateTime(payment.expires_at)] as [string, string]] : []),
     ...(payment.refunded_at ? [['Reembolsada em', formatDateTime(payment.refunded_at)] as [string, string]] : []),
+    ...(route ? [['Adquirente', route] as [string, string]] : []),
     ['ID da cobrança', <code key="i">{payment.id}</code>],
     ['ID do Pix', <code key="x">{payment.pix_txid}</code>],
   ];

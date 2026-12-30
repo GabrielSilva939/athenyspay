@@ -1,4 +1,4 @@
-import { pixNeedsPayer } from '@/lib/providers';
+import { pixNeedsPayer } from '@/lib/domain/pix-route';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
 import type { CSSProperties } from 'react';
@@ -44,12 +44,13 @@ export default async function PaymentLinkPage({ params, searchParams }: { params
     getCheckoutLayout(link.id),
   ]);
   if (product && !product.active) notFound();
-  const [ps, salesCount, buyers, physical, perks] = await Promise.all([
+  const [ps, salesCount, buyers, physical, perks, needsPayer] = await Promise.all([
     product ? getProductSettings(product.id, product.kind) : null,
     extras.show_sales_count ? recentSalesCount(link.id) : 0,
     layout?.theme.notifications ? recentBuyers(link.id) : [],
     product?.kind === 'physical' ? loadPhysicalOffer(product, extras.image_url) : null,
     product?.kind === 'physical' ? getPerks(link.id) : NO_PERKS,
+    pixNeedsPayer(link.merchant_id),
   ]);
   const video = videoEmbed(ps?.video_url ?? null);
   const guarantee = extras.guarantee_days || ps?.guarantee_days || 0;
@@ -89,7 +90,7 @@ export default async function PaymentLinkPage({ params, searchParams }: { params
     testimonials: extras.testimonials,
     salesCount: salesCount || null,
     requirePhone: extras.require_phone,
-    requireDocument: extras.require_document || pixNeedsPayer(),
+    requireDocument: extras.require_document || needsPayer,
     pixMinutes: settings.paymentTtlMinutes,
     needsAddress: !!ps?.request_address,
     confirmEmail: !!ps?.confirm_email,
