@@ -130,7 +130,9 @@ label > input, label > select, label > textarea { margin-top: 6px; color: var(--
 
 /* ---------- Layout ---------- */
 .app { display: flex; min-height: 100vh; }
+.sidebar::-webkit-scrollbar { display: none; }
 .sidebar {
+  scrollbar-width: none;
   width: 236px; flex-shrink: 0; position: fixed; top: 0; bottom: 0; left: 0;
   background: var(--panel); border-right: 1px solid var(--border);
   padding: 22px 14px; display: flex; flex-direction: column; overflow-y: auto; z-index: 5;
