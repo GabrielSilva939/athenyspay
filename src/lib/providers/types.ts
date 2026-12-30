@@ -49,6 +49,8 @@ export interface PixProvider {
   readonly needsPayer?: boolean;
   /** Também exige o celular do comprador, com DDD. */
   readonly needsPhone?: boolean;
+  /** Roda quando a equipe liga a adquirente: confere a conta e cadastra o aviso de pagamento. O erro aparece para a equipe. */
+  prepare?(contactEmail: string): Promise<void>;
   createSubaccount(input: { merchantId: string; name: string; document: string }): Promise<{ ref: string }>;
   createCharge(input: ChargeRequest): Promise<ChargeResult>;
   /** `fresh`: ignora uma resposta guardada há pouco (usado quando o parceiro avisa que algo mudou). */

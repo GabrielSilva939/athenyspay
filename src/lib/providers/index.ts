@@ -1,4 +1,5 @@
 import { AppError } from '../util';
+import { asaasConfigFromEnv, AsaasProvider } from './asaas';
 import { efiConfigFromEnv, EfiProvider } from './efi';
 import { elevaConfigFromEnv, ElevaProvider } from './eleva';
 import { medusaConfigFromEnv, MedusaProvider } from './medusa';
@@ -24,6 +25,10 @@ const BUILD: Record<string, () => PixProvider | null> = {
     const cfg = medusaConfigFromEnv();
     return cfg && new MedusaProvider(cfg);
   },
+  asaas: () => {
+    const cfg = asaasConfigFromEnv();
+    return cfg && new AsaasProvider(cfg);
+  },
 };
 
 /** Usado só nos testes. Em produção, o provedor vem da variável PIX_PROVIDER. */
@@ -47,7 +52,7 @@ export function pixProviderNamed(name: string): PixProvider | null {
 
 /**
  * Provedor de Pix padrão. `null` = modo atual (chave Pix estática da plataforma, confirmação manual/simulada).
- * Com PIX_PROVIDER=efi, eleva ou medusa, as cobranças novas passam por ele, a não ser que a conta tenha escolhido
+ * Com PIX_PROVIDER=efi, eleva, medusa ou asaas, as cobranças novas passam por ele, a não ser que a conta tenha escolhido
  * outra rota (veja domain/pix-route.ts).
  */
 export function getPixProvider(): PixProvider | null {

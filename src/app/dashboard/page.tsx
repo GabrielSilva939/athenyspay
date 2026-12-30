@@ -4,9 +4,10 @@ import { getMerchantStats, listPayments } from '@/lib/domain/payments';
 import { getAvailableBalanceCents, pendingIncomingCents } from '@/lib/domain/ledger';
 import { pausedAcquirer } from '@/lib/domain/pix-route';
 import { isDemoEmail } from '@/lib/demo';
-import { Bars, Empty, Kpi, Money, PageHead, PaymentBadge } from '@/components/ui';
+import { Empty, Kpi, Money, PageHead, PaymentBadge } from '@/components/ui';
 import { formatDateTime, formatBRL } from '@/lib/util';
 import { PlaquesBelt } from '@/components/plaques-belt';
+import { WeekChart } from '@/components/week-chart';
 import { CardTilt } from '@/components/card-tilt';
 import { AccountTrack } from '@/components/account-track';
 import { cadastroProgress, getProfile, type ProfileRow } from '@/lib/domain/profile';
@@ -66,9 +67,7 @@ export default async function DashboardHome() {
 
       <div className="grid grid-2 section">
         <div className="card">
-          <h2>Vendas dos últimos 7 dias</h2>
-          <p className="small">Valores confirmados por dia (horário de Brasília).</p>
-          <Bars data={stats.daily.map((d) => ({ label: d.label, cents: d.cents }))} />
+          <WeekChart days={stats.daily} />
         </div>
         <div className="card">
           <div className="spread">

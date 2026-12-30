@@ -11,7 +11,7 @@ import { setSetting } from './settings';
  */
 const OFF_KEY = 'pix_routes_off';
 /** Nome da instituição, só para o painel do administrador. */
-const INSTITUTIONS: Record<string, string> = { efi: 'Efí', eleva: 'Eleva', medusa: 'Medusa' };
+const INSTITUTIONS: Record<string, string> = { efi: 'Efí', eleva: 'Eleva', medusa: 'Medusa', asaas: 'Asaas' };
 
 /** Dados do comprador: `payer` é o e-mail com o CPF ou CNPJ, `phone` é o celular com DDD. */
 export type PixNeeds = { payer: boolean; phone: boolean };
@@ -25,7 +25,7 @@ const routeLabel = (name: string): string => `Adquirente ${providerNumber(name)}
  * Adquirente nova começa desligada e os vendedores nem a veem, até a equipe ligar pela primeira vez (`+nome` na lista):
  * dá tempo de conferir a taxa dela e fazer um Pix real antes.
  */
-const START_OFF = ['medusa'];
+const START_OFF = ['medusa', 'asaas'];
 
 const parseList = (value: string | null | undefined): string[] => (value ?? '').split(',').filter(Boolean);
 /** Ainda não foi ligada nenhuma vez. */
@@ -236,6 +236,11 @@ export async function setPixRouteOn(id: string, on: boolean, adminId: string): P
   const target = routes.find((r) => r.id === id);
   if (!target) throw new AppError('Adquirente não encontrada.', 404, 'not_found');
   if (!on && !routes.some((r) => r.on && r.id !== id)) throw new AppError('Esta é a única adquirente ligada. Ligue outra antes de desligar.', 400, 'last_route');
+  const partner = on ? pixProviderNamed(target.provider) : null;
+  if (partner?.prepare) {
+    const admin = await db().first<{ email: string }>('SELECT email FROM users WHERE id = ?', [adminId]);
+    await partner.prepare(admin?.email ?? '');
+  }
   const list = routes.flatMap((r) => {
     if (r.id === id ? !on : !r.on) return r.isNew ? [] : [r.provider];
     return START_OFF.includes(r.provider) ? [`+${r.provider}`] : [];

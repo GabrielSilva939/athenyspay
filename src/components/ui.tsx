@@ -84,21 +84,6 @@ export function Money({ cents }: { cents: number }) {
   return <>{formatBRL(cents)}</>;
 }
 
-export function Bars({ data }: { data: { label: string; cents: number }[] }) {
-  const max = Math.max(1, ...data.map((d) => d.cents));
-  return (
-    <div className="bars" role="img" aria-label="Vendas por dia">
-      {data.map((d) => (
-        <div className="bar-col" key={d.label}>
-          <span className="bar-value">{d.cents ? formatBRL(d.cents).replace(',00', '') : ''}</span>
-          <div className="bar" style={{ height: `${Math.max(3, (d.cents / max) * 100)}%` }} />
-          <span className="bar-label">{d.label}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function Empty({ children }: { children: React.ReactNode }) {
   return <div className="empty">{children}</div>;
 }
