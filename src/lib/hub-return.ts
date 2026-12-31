@@ -6,7 +6,7 @@ const HUB = '/login/hub';
 /** Cabeçalho que o middleware preenche com a página pedida (o que vier de fora é descartado). */
 export const HUB_PATH_HEADER = 'x-hub-path';
 
-const OUTSIDE = new Set(['entrar', 'codigo', 'convite', 'presenca', 'visitas', 'avisos', 'sessao']);
+const OUTSIDE = new Set(['entrar', 'codigo', 'convite', 'presenca', 'visitas', 'pulso', 'avisos', 'sessao']);
 
 export function hubReturn(value: string | null | undefined): string {
   const path = value ?? '';

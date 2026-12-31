@@ -1,5 +1,6 @@
 'use client';
 
+import Form from 'next/form';
 import Link from 'next/link';
 import { useState } from 'react';
 import { refundAction } from '@/app/dashboard/actions';
@@ -23,12 +24,12 @@ export function PeriodMenu({ label, options, hidden, de, ate }: {
       {open ? (
         <div className="lk-pop cb-pop">
           {options.map((o) => <Link key={o.label} href={o.href} className={o.on ? 'on' : ''} aria-current={o.on ? 'true' : undefined} onClick={() => setOpen(false)}>{o.label}</Link>)}
-          <form action="/dashboard/cobrancas">
+          <Form key={`${de}|${ate}`} onSubmit={() => setOpen(false)} action="/dashboard/cobrancas">
             {hidden.map((h) => <input key={h.name} type="hidden" name={h.name} value={h.value} />)}
             <label>De<input type="date" name="de" defaultValue={de} /></label>
             <label>Até<input type="date" name="ate" defaultValue={ate} /></label>
             <button type="submit" className="btn-sm">Aplicar datas</button>
-          </form>
+          </Form>
         </div>
       ) : null}
     </div>

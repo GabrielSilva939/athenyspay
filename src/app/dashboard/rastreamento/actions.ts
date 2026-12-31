@@ -1,9 +1,9 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { requirePermission } from '@/lib/auth';
+import { requireMerchant, requirePermission } from '@/lib/auth';
 import { errorMessage, parseBRL } from '@/lib/util';
-import { connectMeta, disconnectMeta, setMetaAccounts, setMetaBudget, setMetaStatus, syncMeta } from '@/lib/domain/meta-ads';
+import { connectMeta, disconnectMeta, getMetaConn, setMetaAccounts, setMetaBudget, setMetaStatus, syncMeta } from '@/lib/domain/meta-ads';
 import { setTaxPercent } from '@/lib/domain/tracking-report';
 import { addAdSpend, removeAdSpend, saveCapiConfig } from '@/lib/domain/tracking';
 
@@ -51,6 +51,15 @@ const safeBack = (fd: FormData) => {
 };
 const goBack = (back: string, key: 'ok' | 'erro', msg: string): never =>
   redirect(`${back}${back.includes('?') ? '&' : '?'}${key}=${encodeURIComponent(msg)}`);
+
+/** Atualização sozinha da página aberta. O erro fica salvo na conexão e aparece na própria página. */
+export async function autoSyncMetaAction(from: string, to: string): Promise<void> {
+  const { merchant } = await requireMerchant();
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  const conn = await getMetaConn(merchant.id);
+  if (!conn || !day.test(from) || !day.test(to) || (conn.last_sync_at && Date.now() - Date.parse(conn.last_sync_at) < 15 * 60_000)) return;
+  await syncMeta(merchant.id, from, to);
+}
 
 export async function syncMetaAction(fd: FormData) {
   const back = safeBack(fd);

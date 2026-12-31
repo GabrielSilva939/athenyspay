@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { Fragment } from 'react';
 import { requireAdmin, readOneTimeSecret } from '@/lib/auth';
 import { allowedAdminIds, isRootAdmin, listAdmins, MAX_ADMINS } from '@/lib/domain/admins';
@@ -24,7 +25,7 @@ export default async function EquipePage({ searchParams }: { searchParams: Promi
 
       {!root ? (
         <div className="card">
-          <p>Somente o administrador principal gerencia a equipe. Você troca a sua senha em <a href="/login/hub/conta">Minha conta</a>.</p>
+          <p>Somente o administrador principal gerencia a equipe. Você troca a sua senha em <Link href="/login/hub/conta">Minha conta</Link>.</p>
         </div>
       ) : (
         <>

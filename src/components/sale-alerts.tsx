@@ -1,8 +1,7 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { markStale, takeStale } from '@/lib/panel-cache';
+import { markStale, renewNow, takeStale } from '@/lib/panel-cache';
 
 type Toast = { key: string; title: string; body: string; href: string };
 type Kind = 'sale_paid' | 'sale_pending' | 'withdrawal_requested' | 'withdrawal_approved' | 'withdrawal_paid' | 'withdrawal_rejected';
@@ -113,7 +112,6 @@ export function playSaleSound() {
  * Venda aprovada, venda pendente e saques, todos com o som de venda. Busca a cada 12 segundos e ouve o service worker.
  */
 export function SaleAlerts() {
-  const router = useRouter();
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [blocked, setBlockedState] = useState(false);
   const seen = useRef(new Set<string>());
@@ -156,7 +154,7 @@ export function SaleAlerts() {
           // Venda ou saque novo: os números guardados ficaram velhos. A tela de números já troca agora.
           if (data.events?.some((e) => !seen.current.has(e.key))) {
             markStale();
-            if (LIVE.has(location.pathname) && takeStale()) router.refresh();
+            if (LIVE.has(location.pathname) && takeStale()) renewNow();
           }
           for (const e of data.events ?? []) {
             if (!seen.current.has(e.key)) shown++;
@@ -191,7 +189,7 @@ export function SaleAlerts() {
       document.removeEventListener('visibilitychange', onVisible);
       navigator.serviceWorker?.removeEventListener('message', onSw);
     };
-  }, [router]);
+  }, []);
 
   if (!toasts.length && !blocked) return null;
   return (

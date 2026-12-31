@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { renewNow } from '@/lib/panel-cache';
 
 type Result = { ok?: string; erro?: string };
 
@@ -27,24 +27,37 @@ export function FeeForm({ action, id, bps, fixedCents, name }: { action: (prev: 
 }
 
 const EVERY_MS = 30_000;
+/** Mesmo sem novidade, busca tudo de novo de tempos em tempos (Pix que venceu, por exemplo). */
+const FULL_MS = 3 * 60_000;
 const QUIET_MS = 10 * 60_000;
 
-/** Números ao vivo: busca de novo a cada 30 segundos com a aba aberta. Para depois de 10 minutos sem uso, para a sessão poder vencer. */
+/** Números ao vivo: confere a cada 30 segundos se algo mudou, com a aba aberta, e só então busca tudo (assim as páginas prontas do menu não se perdem à toa). Para depois de 10 minutos sem uso, para a sessão poder vencer. */
 export function LiveRefresh() {
-  const router = useRouter();
   const [live, setLive] = useState(true);
   useEffect(() => {
     let last = Date.now();
+    let full = Date.now();
+    let pulse: string | null = null;
+    const look = async () => {
+      const res = await fetch('/login/hub/pulso', { cache: 'no-store' }).catch(() => null);
+      const now = res?.ok ? await res.text() : null;
+      const changed = now === null || (pulse !== null && now !== pulse);
+      pulse = now;
+      if (!changed && Date.now() - full < FULL_MS) return;
+      full = Date.now();
+      renewNow();
+    };
+    void fetch('/login/hub/pulso', { cache: 'no-store' }).then(async (r) => { if (r.ok) pulse ??= await r.text(); }).catch(() => {});
     const touch = () => { last = Date.now(); setLive(true); };
     const events = ['pointerdown', 'keydown', 'scroll'] as const;
     events.forEach((e) => addEventListener(e, touch, { passive: true }));
     const timer = setInterval(() => {
       const active = Date.now() - last < QUIET_MS;
       setLive(active);
-      if (active && document.visibilityState === 'visible') router.refresh();
+      if (active && document.visibilityState === 'visible') void look();
     }, EVERY_MS);
     return () => { clearInterval(timer); events.forEach((e) => removeEventListener(e, touch)); };
-  }, [router]);
+  }, []);
   return <span className={`hub-live${live ? ' on' : ''}`}>{live ? 'Ao vivo' : 'Pausado'}</span>;
 }
 

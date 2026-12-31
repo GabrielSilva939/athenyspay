@@ -1994,3 +1994,9 @@ img, svg, video { max-width: 100%; }
 .kr-routes { display: flex; align-items: center; justify-content: space-between; gap: 12px 28px; flex-wrap: wrap; padding: 18px 0 22px; border-top: 1px solid var(--border); } .kr-routes b { font-weight: 560; } .kr-routes small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
 @media (max-width: 860px) { .rt-row { grid-template-columns: minmax(0, 1fr); } .kr-routes { align-items: flex-start; flex-direction: column; } }
 @media (max-width: 640px) { .hub-fees td[data-l='Taxa de saque'] { display: flex; align-items: center; justify-content: space-between; } .hub-fees td[data-l='Taxa de saque']::before { content: attr(data-l); color: var(--muted); font-size: 12.5px; } }
+
+/* Resposta ao clique: linha fina no topo quando a página demora, e o botão que está gravando fica mais claro. */
+.go-line { position: fixed; inset: 0 0 auto 0; height: 2px; z-index: 200; pointer-events: none; opacity: 0; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg, transparent, var(--orange)); }
+.go-line.on { opacity: 1; transform: scaleX(.86); transition: transform 2.4s cubic-bezier(.1, .7, .2, 1), opacity .1s; }
+button[data-busy] { opacity: .55; cursor: progress; }
+@media (prefers-reduced-motion: reduce) { .go-line.on { transition: none; } }

@@ -1,3 +1,4 @@
+import Form from 'next/form';
 import { SubmitButton } from '@/components/client-ui';
 import { Flash } from '@/components/ui';
 import { getContent } from '@/lib/domain/area';
@@ -37,7 +38,7 @@ export default async function AreaStudents({ params, searchParams }: { params: P
 
       <div className="spread ma-students-top">
         <p className="small muted">{total} {total === 1 ? 'aluno com acesso' : 'alunos com acesso'}. Quem compra entra sozinho nesta lista.</p>
-        <form method="get" className="lk-search"><input name="q" type="search" defaultValue={q} placeholder="Buscar por nome ou e-mail" aria-label="Buscar aluno" /></form>
+        <Form key={q} action={`/dashboard/produtos/${product.id}/membros/alunos`} className="lk-search"><input name="q" type="search" defaultValue={q} placeholder="Buscar por nome ou e-mail" aria-label="Buscar aluno" /></Form>
       </div>
 
       {rows.length === 0 ? (

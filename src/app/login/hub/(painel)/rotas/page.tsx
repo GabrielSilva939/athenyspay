@@ -1,3 +1,4 @@
+import Form from 'next/form';
 import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth';
 import { HUB } from '@/lib/domain/hub';
@@ -29,7 +30,7 @@ export default async function HubRoutes({ searchParams }: { searchParams: Promis
 
       <section className="hub-sec">
         <h2>Rotas de cada conta</h2>
-        <form method="get" className="hub-find"><input type="search" name="q" defaultValue={q} placeholder="Buscar loja ou e-mail" aria-label="Buscar loja ou e-mail" maxLength={80} /><button className="btn btn-sm" type="submit">Buscar</button></form>
+        <Form key={q} action={`${HUB}/rotas`} className="hub-find"><input type="search" name="q" defaultValue={q} placeholder="Buscar loja ou e-mail" aria-label="Buscar loja ou e-mail" maxLength={80} /><button className="btn btn-sm" type="submit">Buscar</button></Form>
         {blocked && options.length ? <p className="kr-warn">{blocked === 1 ? '1 conta está sem Pix.' : `${blocked} contas estão sem Pix.`} Elas aparecem primeiro.</p> : null}
         {!options.length ? <Empty>Nenhuma adquirente configurada.</Empty> : accounts.length ? accounts.map((a) => (
           <div className="rt-row" key={a.id}>

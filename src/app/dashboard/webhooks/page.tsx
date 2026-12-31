@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import Form from 'next/form';
 import { ConsumeSecret } from '@/components/consume-secret';
 import { requireMerchant, readOneTimeSecret } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -163,7 +165,7 @@ export default async function WebhooksPage({
       <div className="section">
         <h2>Atividades recentes</h2>
         <p className="small muted">Cada entrega leva os cabeçalhos <code>x-athenys-timestamp</code> e <code>x-athenys-signature: v1=HMAC-SHA256(chave, &quot;timestamp.corpo&quot;)</code>, e o campo <code>secret</code> no corpo, como na Cakto.</p>
-        <form className="inline-form" action="/dashboard/webhooks" style={{ marginBottom: 12 }}>
+        <Form key={`${status}|${event}|${endpointId}|${paymentId}`} className="inline-form" action="/dashboard/webhooks" style={{ marginBottom: 12 }}>
           <select name="status" defaultValue={status} aria-label="Status">
             {STATUS_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
@@ -183,8 +185,8 @@ export default async function WebhooksPage({
           </select>
           <input name="payment" defaultValue={paymentId} placeholder="ID da cobrança (pay_...)" aria-label="ID da cobrança" />
           <button type="submit" className="btn-sm">Filtrar</button>
-          {filtered ? <a className="btn-sm" href="/dashboard/webhooks">Limpar</a> : null}
-        </form>
+          {filtered ? <Link className="btn-sm" href="/dashboard/webhooks">Limpar</Link> : null}
+        </Form>
         {deliveries.length === 0 ? (
           <Empty>{filtered ? 'Nenhuma entrega com estes filtros.' : 'Nenhuma entrega ainda.'}</Empty>
         ) : (

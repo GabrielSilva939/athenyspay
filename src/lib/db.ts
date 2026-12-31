@@ -4,7 +4,8 @@ import { unsealRow } from './vault';
 
 /**
  * Camada de banco única para o ChacalPay.
- * - Produção: Cloudflare D1 via API REST (CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_D1_DATABASE_ID, CLOUDFLARE_API_TOKEN).
+ * - Produção: Cloudflare D1 pelo Worker de cloudflare/banco (DB_WORKER_URL, DB_WORKER_KEY). Sem ele, pela API REST
+ *   (CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_D1_DATABASE_ID, CLOUDFLARE_API_TOKEN), que é mais lenta e tem limite de pedidos.
  * - Desenvolvimento: SQLite local (DATABASE_PATH ou ./data/chacalpay.db).
  * Todas as operações são assíncronas para que os dois drivers tenham a mesma interface.
  */
@@ -63,40 +64,101 @@ function createSqlite(file: string): Db {
   };
 }
 
-function createD1(accountId: string, databaseId: string, token: string): Db {
-  const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
+/** Só leitura, e sem coluna de arquivo (`data`), pode dividir o pedido com outras. */
+const isRead = (sql: string): boolean => /^\s*(SELECT|WITH)\b/i.test(sql) && !/\b(INSERT|UPDATE|DELETE|REPLACE\s+INTO)\b/i.test(sql);
+export const canShare = (sql: string): boolean => isRead(sql) && !/\bdata\b/i.test(sql);
 
+/** Pela API REST da Cloudflare. */
+export const createD1 = (accountId: string, databaseId: string, token: string): Db =>
+  remoteD1(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`, token);
+
+/** Pelo Worker ligado direto ao banco. Endereço sem https ou chave curta não sobem. */
+export function createWorkerD1(address: string, key: string): Db {
+  if (!/^https:\/\//.test(address) && !/^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(address)) throw new Error('DB_WORKER_URL precisa começar com https://');
+  if (key.length < 32) throw new Error('DB_WORKER_KEY precisa ter 32 letras ou mais.');
+  return remoteD1(address, key, true);
+}
+
+/** `direct`: uma falha de rede repete a leitura uma vez. Gravação nunca se repete: ela pode ter entrado antes da falha. */
+function remoteD1(url: string, token: string, direct = false): Db {
   let measured = false;
 
-  async function query(sql: string, params: Params = []): Promise<any> {
+  async function send(body: unknown, again = false): Promise<any[]> {
+    try {
+      return await sendOnce(body);
+    } catch (err) {
+      const status = (err as { status?: number }).status ?? 500;
+      if (!direct || !again || (status < 500 && status !== 429)) throw err;
+      await new Promise((done) => setTimeout(done, 150));
+      return sendOnce(body);
+    }
+  }
+  async function sendOnce(body: unknown): Promise<any[]> {
     const start = Date.now();
     const res = await fetch(url, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ sql, params: params.map(normalize) }),
+      body: JSON.stringify(body),
       cache: 'no-store',
+      ...(direct ? { signal: AbortSignal.timeout(20_000), redirect: 'error' as const } : {}),
     });
     const json: any = await res.json().catch(() => null);
     if (!res.ok || !json?.success) {
-      throw new Error(`Falha no D1 (${res.status}): ${JSON.stringify(json?.errors ?? null)}`);
+      throw Object.assign(new Error(`Falha no D1 (${res.status}): ${JSON.stringify(json?.errors ?? null)}`), { status: res.status });
     }
     if (!measured) {
       // Uma vez por instância: de onde o banco responde e quanto demora a ida e volta.
       measured = true;
       const meta = json.result?.[0]?.meta;
-      console.info(`Banco: região ${meta?.served_by_region ?? '?'}, ${Date.now() - start} ms no total, ${meta?.duration ?? '?'} ms na consulta`);
+      console.info(`Banco${direct ? ' (direto)' : ''}: região ${meta?.served_by_region ?? '?'}, ${Date.now() - start} ms no total, ${meta?.duration ?? '?'} ms na consulta`);
     }
-    return json.result?.[0] ?? {};
+    return json.result ?? [];
   }
+
+  const query = async (sql: string, params: Params = []): Promise<any> => (await send({ sql, params: params.map(normalize) }, isRead(sql)))[0] ?? {};
+
+  /**
+   * A API da Cloudflare aceita 1.200 pedidos a cada 5 minutos na conta inteira, e cada ida leva perto de 0,4 s.
+   * Leituras pedidas no mesmo instante vão juntas em um pedido só. Gravação e arquivo grande continuam sozinhos.
+   */
+  type Read = { sql: string; params: Params; ok: (r: any) => void; fail: (e: unknown) => void };
+  let waiting: Read[] = [];
+  const alone = (r: Read) => query(r.sql, r.params).then(r.ok, r.fail);
+
+  async function flush(): Promise<void> {
+    const all = waiting;
+    waiting = [];
+    for (let i = 0; i < all.length; i += 20) void sendReads(all.slice(i, i + 20));
+  }
+  async function sendReads(reads: Read[]): Promise<void> {
+    if (reads.length === 1) return alone(reads[0]);
+    try {
+      const results = await send({ batch: reads.map((r) => ({ sql: r.sql, params: r.params.map(normalize) })) }, true);
+      if (results.length !== reads.length) throw Object.assign(new Error('Falha no D1: resposta incompleta'), { status: 400 });
+      reads.forEach((r, i) => r.ok(results[i]));
+    } catch (err) {
+      // Uma consulta com erro derruba o grupo: cada uma vai sozinha e só a errada falha. Limite ou queda do banco não se repete.
+      const status = (err as { status?: number }).status ?? 500;
+      if (status < 500 && status !== 429) reads.forEach((r) => void alone(r));
+      else reads.forEach((r) => r.fail(err));
+    }
+  }
+  const read = (sql: string, params: Params = []): Promise<any> => {
+    if (!canShare(sql)) return query(sql, params);
+    return new Promise((ok, fail) => {
+      if (!waiting.length) setImmediate(() => void flush());
+      waiting.push({ sql, params, ok, fail });
+    });
+  };
 
   return {
     driver: 'd1',
     async all(sql, params = []) {
-      const r = await query(sql, params);
+      const r = await read(sql, params);
       return r.results ?? [];
     },
     async first(sql, params = []) {
-      const r = await query(sql, params);
+      const r = await read(sql, params);
       return (r.results ?? [])[0];
     },
     async run(sql, params = []) {
@@ -126,20 +188,47 @@ let instance: Db | null = null;
 
 export function db(): Db {
   if (instance) return instance;
+  const workerUrl = process.env.DB_WORKER_URL?.trim();
+  const workerKey = process.env.DB_WORKER_KEY?.trim();
+  // Só um dos dois é erro de configuração: seguir pelo outro caminho poderia gravar em um banco diferente.
+  if (!!workerUrl !== !!workerKey) throw new Error('Banco: defina DB_WORKER_URL e DB_WORKER_KEY juntos.');
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const databaseId = process.env.CLOUDFLARE_D1_DATABASE_ID;
   const token = process.env.CLOUDFLARE_API_TOKEN;
 
-  if (accountId && databaseId && token) {
+  if (workerUrl && workerKey) {
+    instance = withVault(createWorkerD1(workerUrl, workerKey));
+  } else if (accountId && databaseId && token) {
     instance = withVault(createD1(accountId, databaseId, token));
   } else if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_PATH) {
     throw new Error(
-      'Banco não configurado: defina CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_D1_DATABASE_ID e CLOUDFLARE_API_TOKEN.',
+      'Banco não configurado: defina DB_WORKER_URL e DB_WORKER_KEY (ou CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_D1_DATABASE_ID e CLOUDFLARE_API_TOKEN).',
     );
   } else {
     instance = withVault(createSqlite(process.env.DATABASE_PATH || path.join(process.cwd(), 'data', 'chacalpay.db')));
   }
   return instance;
+}
+
+/**
+ * Ao publicar, com os dois caminhos configurados: a ligação direta tem de chegar ao mesmo banco da API.
+ * Compara as contas mais antigas, que não mudam com venda nova. Se não bater, a versão nova não entra no ar.
+ */
+export async function checkSameDatabase(direct: Db, api: Db): Promise<number> {
+  const sql = 'SELECT id, created_at FROM merchants ORDER BY created_at, id LIMIT 20';
+  const start = Date.now();
+  const a = await direct.all(sql);
+  const took = Date.now() - start;
+  const b = await api.all(sql);
+  const key = (rows: any[]) => rows.map((r) => `${r.id}|${r.created_at}`).join(',');
+  if (!b.length || key(a) !== key(b)) throw new Error('A ligação direta não chegou ao mesmo banco da API. Nada foi alterado.');
+  return took;
+}
+export async function checkDirectPath(): Promise<void> {
+  const e = process.env;
+  if (!e.DB_WORKER_URL || !e.DB_WORKER_KEY || !e.CLOUDFLARE_ACCOUNT_ID || !e.CLOUDFLARE_D1_DATABASE_ID || !e.CLOUDFLARE_API_TOKEN) return;
+  const took = await checkSameDatabase(createWorkerD1(e.DB_WORKER_URL.trim(), e.DB_WORKER_KEY.trim()), createD1(e.CLOUDFLARE_ACCOUNT_ID, e.CLOUDFLARE_D1_DATABASE_ID, e.CLOUDFLARE_API_TOKEN));
+  console.log(`[migrate] Ligação direta confere com o banco da API (${took} ms na primeira ida).`);
 }
 
 /** Aplica db/schema.sql. Idempotente (usa CREATE ... IF NOT EXISTS). */

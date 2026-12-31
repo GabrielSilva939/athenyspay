@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -6,9 +8,15 @@ const nextConfig = {
   experimental: {
     // Margem para formulários com imagens (o limite da Vercel é 4,5 MB).
     serverActions: { bodySizeLimit: '4mb' },
-    // Página deixada pronta pelo menu (src/components/side-nav.tsx) vale 90 segundos no navegador. Venda nova ou ação do lojista descarta antes.
+    // Página deixada pronta pelo menu (src/components/side-nav.tsx) fica até 10 minutos no navegador e abre na hora.
+    // Com mais de 90 segundos ela se atualiza logo depois de abrir. Venda nova ou ação do lojista descarta antes.
     // Não ligar `dynamic`: ele guarda também a tela que mostra a chave da API uma única vez, e a chave recém-criada deixa de aparecer.
-    staleTimes: { static: 90 },
+    staleTimes: { static: 600 },
+  },
+  webpack(config, { dev, isServer }) {
+    // Clique que às vezes não abria a página: ver o arquivo da correção.
+    if (!dev && !isServer) config.module.rules.push({ test: /next[\\/]dist[\\/]compiled[\\/]react-dom[\\/]cjs[\\/]react-dom-client\.production\.js$/, loader: path.resolve('scripts/react-ping-loader.cjs') });
+    return config;
   },
   async rewrites() {
     // A página inicial é o site institucional Athenys (estático, em public/).

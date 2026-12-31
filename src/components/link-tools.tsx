@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useActionState, useRef, useState } from 'react';
 import { createLinkAction, deleteLinkAction } from '@/app/dashboard/actions';
 import { SubmitButton } from './client-ui';
@@ -47,7 +48,7 @@ export function LinkMenu({ id, name, active, canDelete, aba, q }: { id: string; 
       {open ? (
         <div className="lk-pop">
           {active ? <a href={`/l/${id}`} target="_blank" rel="noreferrer">Abrir checkout</a> : null}
-          <a href={`/dashboard/checkout/${id}/construtor`}>Montar página</a>
+          <Link href={`/dashboard/checkout/${id}/construtor`}>Montar página</Link>
           {!canDelete ? null : confirming ? (
             <form action={deleteLinkAction}>
               <input type="hidden" name="id" value={id} />
