@@ -140,6 +140,8 @@ export function reasonOf(json: any, payerName: string): string {
   return text.slice(0, 240);
 }
 
+const WAITING = new Set(['pending', 'processing', 'refunded', 'chargeback']);
+
 function readStatus(charge: any): ChargeStatus {
   switch (charge.status) {
     case 'completed':
@@ -149,7 +151,8 @@ function readStatus(charge: any): ChargeStatus {
     case 'cancelled':
       return { state: 'expired' };
     default:
-      // Estornada ou contestada não vira venda; as demais ainda podem ser pagas.
+      // Estornada ou contestada não vira venda; as demais ainda podem ser pagas. Situação que não conhecemos fica no registro.
+      if (!WAITING.has(charge.status)) console.error(`Eleva devolveu uma situação desconhecida: ${String(charge.status).slice(0, 40)}`);
       return { state: 'pending' };
   }
 }

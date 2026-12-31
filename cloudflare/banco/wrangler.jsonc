@@ -4,6 +4,8 @@
   "main": "worker.js",
   "compatibility_date": "2026-06-01",
   "preview_urls": false,
+  "triggers": { "crons": ["* * * * *"] },
+  "vars": { "SITE_URL": "https://example.com" },
   "observability": { "enabled": false },
   "d1_databases": [{ "binding": "DB", "database_name": "banco", "database_id": "PREENCHER_AO_PUBLICAR" }]
 }

@@ -5,6 +5,7 @@
  * Aqui o banco está ligado direto (binding DB), sem essa volta e sem esse limite.
  *
  * Configuração do Worker: binding D1 com o nome DB e segredo DB_KEY (o mesmo DB_WORKER_KEY do site, 32 letras ou mais).
+ * Relógio (Cron Trigger `* * * * *`): a cada minuto pede ao site para conferir os Pix em aberto. Variável SITE_URL com o endereço do site.
  * Quem chega sem a chave recebe 404 vazio. Consulta e dado de cliente nunca vão para o registro.
  */
 const MAX_READS = 50;
@@ -43,5 +44,14 @@ export default {
       const ofQuery = /SQLITE_(ERROR|CONSTRAINT|MISMATCH|RANGE|AUTH|TOOBIG)|syntax error|no such (table|column|function)|constraint failed|too many|D1_TYPE_ERROR|Wrong number of parameter/i.test(message);
       return json({ success: false, errors: [{ message }] }, ofQuery ? 400 : 503);
     }
+  },
+
+  async scheduled(_event, env) {
+    if (!env.SITE_URL || !env.DB_KEY) return;
+    const hmac = await crypto.subtle.importKey('raw', encoder.encode(env.DB_KEY.trim()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const mark = new Uint8Array(await crypto.subtle.sign('HMAC', hmac, encoder.encode('relogio:pagamentos')));
+    const pass = [...mark].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const res = await fetch(new URL('/api/cron/pagamentos', env.SITE_URL), { method: 'POST', redirect: 'manual', headers: { authorization: `Bearer ${pass}` } });
+    if (!res.ok) throw new Error(`O site respondeu ${res.status} ao relógio`);
   },
 };

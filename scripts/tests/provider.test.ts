@@ -204,3 +204,84 @@ test('Pix pago com a página fechada é confirmado mesmo depois do vencimento', 
   assert.equal(await status(silent.id), 'pending', 'sem resposta do parceiro, confere de novo depois');
   assert.equal(await status(old.id), 'expired');
 });
+
+test('com muitos Pix em aberto, o recém-criado é conferido na primeira passada', async () => {
+  const partner = partnerShared;
+  d.partners.setPixProviderForTests(partner);
+  const db = d.db.db();
+  await db.run(`UPDATE payments SET created_at = '2020-01-01T00:00:00.000Z' WHERE status = 'pending'`);
+  for (let i = 0; i < 30; i++) await d.payments.createPayment(merchant, { amountCents: 1100, customerName: `Parado ${i}`, actor: { type: 'merchant' } });
+  await db.run(`UPDATE payments SET created_at = '2021-01-01T00:00:00.000Z' WHERE customer_name LIKE 'Parado%'`);
+  const { payment } = await d.payments.createPayment(merchant, { amountCents: 1000, customerName: 'Acabou de pagar', actor: { type: 'merchant' } });
+  partner.charges.get(payment.pix_txid)!.state = 'paid';
+  const r = await d.payments.reconcileProviderPayments(6);
+  assert.equal(r.checked, 6);
+  assert.equal((await db.first('SELECT status FROM payments WHERE id = ?', [payment.id])).status, 'paid');
+});
+
+test('Pix que venceu aqui e a adquirente confirma mais tarde ainda vira venda', async () => {
+  const partner = partnerShared;
+  d.partners.setPixProviderForTests(partner);
+  const db = d.db.db();
+  const create = async (name: string) => (await d.payments.createPayment(merchant, { amountCents: 1000, customerName: name, actor: { type: 'merchant' } })).payment;
+  const [late, forgotten] = [await create('Confirmou tarde'), await create('Nunca pagou')];
+  await db.run(`UPDATE payments SET status = 'expired', expires_at = ? WHERE id IN (?, ?)`, [new Date(Date.now() - 3_600_000).toISOString(), late.id, forgotten.id]);
+  partner.charges.get(late.pix_txid)!.state = 'paid';
+  await d.payments.reconcileProviderPayments(100);
+  const status = async (id: string) => (await db.first('SELECT status FROM payments WHERE id = ?', [id])).status;
+  assert.equal(await status(late.id), 'paid');
+  assert.equal(await status(forgotten.id), 'expired');
+});
+
+test('valor diferente e falha na consulta ficam registrados uma vez, em vez de sumir', async () => {
+  const partner = partnerShared;
+  d.partners.setPixProviderForTests(partner);
+  const db = d.db.db();
+  const { payment } = await d.payments.createPayment(merchant, { amountCents: 1000, customerName: 'Valor Outro', actor: { type: 'merchant' } });
+  Object.assign(partner.charges.get(payment.pix_txid)!, { state: 'paid', amountCents: 850 });
+  await d.payments.checkProviderPayment(payment.id);
+  await d.payments.checkProviderPayment(payment.id);
+  const logs = await db.all(`SELECT details FROM audit_logs WHERE action = 'payment.amount_mismatch' AND target = ?`, [payment.id]);
+  assert.equal(logs.length, 1);
+  assert.deepEqual(JSON.parse(logs[0].details), { provider: 'fake', expected: 1000, received: 850 });
+  assert.equal((await db.first('SELECT status FROM payments WHERE id = ?', [payment.id])).status, 'pending');
+  partner.charges.delete(payment.pix_txid);
+  await d.payments.checkProviderPayment(payment.id);
+  assert.equal((await db.all(`SELECT id FROM audit_logs WHERE action = 'provider.check_failed'`)).length, 1);
+});
+
+test('o relógio confirma a venda sem ninguém com o site aberto, e só com a senha certa', async () => {
+  const partner = partnerShared;
+  d.partners.setPixProviderForTests(partner);
+  const key = 'chave-de-teste-com-mais-de-32-letras';
+  const route = require('../../src/app/api/cron/pagamentos/route');
+  const { payment } = await d.payments.createPayment(merchant, { amountCents: 1000, customerName: 'Site Fechado', actor: { type: 'merchant' } });
+  partner.charges.get(payment.pix_txid)!.state = 'paid';
+  // O Worker de verdade chama a rota de verdade.
+  const mod: any = await import(require('node:path').join(process.cwd(), 'cloudflare/banco/worker.js'));
+  const worker = mod.default.scheduled ? mod.default : mod.default.default;
+  const real = globalThis.fetch;
+  const answers: number[] = [];
+  const bodies: any[] = [];
+  globalThis.fetch = (async (url: URL, init: RequestInit) => {
+    assert.equal(String(url), 'https://loja.test/api/cron/pagamentos');
+    assert.ok(!JSON.stringify(init.headers).includes(key));
+    const res: Response = await route.POST(new Request(String(url), init));
+    answers.push(res.status);
+    if (res.ok) bodies.push(await res.clone().json());
+    return res;
+  }) as typeof fetch;
+  try {
+    process.env.DB_WORKER_KEY = key;
+    await assert.rejects(worker.scheduled({}, { SITE_URL: 'https://loja.test', DB_KEY: 'outra-chave-com-mais-de-32-letras!!' }), /404/);
+    await worker.scheduled({}, { SITE_URL: 'https://loja.test', DB_KEY: key });
+    await worker.scheduled({}, { SITE_URL: 'https://loja.test', DB_KEY: key });
+  } finally {
+    globalThis.fetch = real;
+    delete process.env.DB_WORKER_KEY;
+  }
+  assert.deepEqual(answers, [404, 200, 200]);
+  assert.ok(bodies[0].paid >= 1);
+  assert.deepEqual(bodies[1], { skipped: true });
+  assert.equal((await d.db.db().first('SELECT status FROM payments WHERE id = ?', [payment.id])).status, 'paid');
+});

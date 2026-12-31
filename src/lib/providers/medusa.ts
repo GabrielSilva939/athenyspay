@@ -136,6 +136,7 @@ export class MedusaProvider implements PixProvider {
 function readStatus(sale: any): ChargeStatus {
   if (sale.status === 'aprovado' && !sale.simulada) return { state: 'paid', amountCents: cents(sale.valor) };
   if (sale.status === 'recusado') return { state: 'cancelled' };
-  // Pendente ainda pode ser paga. Estornada e venda de teste não viram venda.
+  // Pendente ainda pode ser paga. Estornada e venda de teste não viram venda. Situação que não conhecemos fica no registro.
+  if (!['pendente', 'aprovado', 'estornado'].includes(sale.status)) console.error(`Medusa devolveu uma situação desconhecida: ${String(sale.status).slice(0, 40)}`);
   return { state: 'pending' };
 }

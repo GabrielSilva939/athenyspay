@@ -10,6 +10,7 @@ export async function handleElevaWebhook(route: string, req: Request): Promise<R
   const cfg = elevaConfigFromEnv(process.env, route);
   const raw = await req.text();
   if (!cfg || raw.length > 100_000 || !verifyElevaSignature(cfg.token, req.headers.get('x-webhook-signature-v2'), raw)) {
+    console.error(`Aviso da Eleva (${route}) recusado: ${!cfg ? 'conta sem chaves' : raw.length > 100_000 ? 'grande demais' : req.headers.get('x-webhook-signature-v2') ? 'assinatura não confere' : 'sem assinatura'}`);
     return new Response(null, { status: 401 });
   }
   try {
