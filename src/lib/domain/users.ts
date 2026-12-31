@@ -2,6 +2,7 @@ import { db } from '../db';
 import { seal } from '../vault';
 import { AppError, hashPassword, isValidEmail, newId, nowIso, verifyPassword } from '../util';
 import { audit } from './audit';
+import { grantToNewAccount } from './pix-route';
 import { getSettings } from './settings';
 import { assertDocumentFor } from './profile';
 import type { MerchantRow, UserRow } from '../types';
@@ -85,6 +86,7 @@ export async function registerMerchant(input: RegisterInput) {
       [merchantId, personType, responsible, now],
     );
   }
+  await grantToNewAccount(merchantId);
   await audit({ merchantId, actorType: 'merchant', actorId: userId, action: 'merchant.registered' });
   return { userId, merchantId };
 }

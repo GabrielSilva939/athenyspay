@@ -10,7 +10,8 @@ import { blockVisit, unblockVisit } from '@/lib/domain/hub-visits';
 import { blockMerchant, closeMerchant, reopenMerchant, reviewMerchant, reviewQueue, unblockMerchant, updateMerchantFees } from '@/lib/domain/merchants';
 import { adminReply, setTicketClosed } from '@/lib/domain/support-tickets';
 import { reviewWithdrawal, type WithdrawalAction } from '@/lib/domain/ledger';
-import { setPixRouteOn } from '@/lib/domain/pix-route';
+import { nameRoute, setMerchantRoutes, setNewAccountsGetRoutes, setPixRouteOn } from '@/lib/domain/pix-route';
+import { setDefaultWithdrawalFee, setMerchantWithdrawalFee } from '@/lib/domain/withdrawal-fee';
 import { getSettings, setSetting } from '@/lib/domain/settings';
 import { protectExisting } from '@/lib/domain/encryption';
 import { audit } from '@/lib/domain/audit';
@@ -41,6 +42,8 @@ export async function approveMerchantAction(fd: FormData) {
     // Um clique: aprova os documentos pendentes e depois confere se todos os obrigatórios ficaram aprovados.
     await approvePendingKyc(id, admin.id);
     await assertKycApproved(id);
+    // As rotas do Pix são escolhidas na mesma tela. Sem o campo, ficam como estão.
+    if (str(fd, 'routes_form') === '1') await setMerchantRoutes(id, fd.getAll('routes').map(String), str(fd, 'primary') || null, admin.id);
     await reviewMerchant(id, 'approve', admin.id);
     // Com parceiro configurado, cria a conta de recebimento. Falha aqui não desfaz a aprovação (fica pendente).
     await provisionApprovedMerchant(id).catch(() => undefined);
@@ -102,6 +105,63 @@ export async function updateDefaultFeeAction(_: FormResult, fd: FormData): Promi
   }
   revalidatePath(HUB, 'layout');
   return { ok: 'Vale para contas novas' };
+}
+
+/** Taxa de saque de todas as lojas sem taxa própria. O saque já pedido fica com a taxa cobrada na hora. */
+export async function updateDefaultWithdrawalFeeAction(_: FormResult, fd: FormData): Promise<FormResult> {
+  const admin = await requireAdmin();
+  try {
+    if (!str(fd, 'withdrawal_fee')) throw new AppError('Informe a taxa de saque.');
+    await setDefaultWithdrawalFee(parseBRL(str(fd, 'withdrawal_fee')), admin.id);
+  } catch (err) {
+    return { erro: errorMessage(err) };
+  }
+  revalidatePath(HUB, 'layout');
+  return { ok: 'Vale nos próximos saques' };
+}
+
+/** Taxa de saque de uma loja. Vazio volta para a padrão. */
+export async function updateWithdrawalFeeAction(_: FormResult, fd: FormData): Promise<FormResult> {
+  const admin = await requireAdmin();
+  const raw = str(fd, 'withdrawal_fee');
+  try {
+    await setMerchantWithdrawalFee(str(fd, 'id'), raw ? parseBRL(raw) : null, admin.id);
+  } catch (err) {
+    return { erro: errorMessage(err) };
+  }
+  revalidatePath(HUB, 'layout');
+  return { ok: raw ? 'Já está valendo' : 'Voltou para a padrão' };
+}
+
+/** Rotas do Pix de uma conta, sem sair da tela. */
+export async function setMerchantRoutesAction(_: FormResult, fd: FormData): Promise<FormResult> {
+  const admin = await requireAdmin();
+  try {
+    await setMerchantRoutes(str(fd, 'id'), fd.getAll('routes').map(String), str(fd, 'primary') || null, admin.id);
+  } catch (err) {
+    return { erro: errorMessage(err) };
+  }
+  revalidatePath(HUB, 'layout');
+  return { ok: 'Já está valendo' };
+}
+
+export async function newAccountsAction(fd: FormData) {
+  const on = str(fd, 'on') === '1';
+  try {
+    await setNewAccountsGetRoutes(on, (await requireAdmin()).id);
+  } catch (err) {
+    fail(`${HUB}/rotas`, err);
+  }
+  back(`${HUB}/rotas`, on ? 'Conta nova já começa com todas as rotas.' : 'Conta nova começa sem rota, até vocês liberarem.');
+}
+
+export async function nameRouteAction(fd: FormData) {
+  try {
+    await nameRoute(str(fd, 'route'), str(fd, 'nick'), (await requireAdmin()).id);
+  } catch (err) {
+    fail(`${HUB}/rotas`, err);
+  }
+  back(`${HUB}/rotas`, 'Apelido salvo. Só a equipe vê.');
 }
 
 export async function blockSellerAction(fd: FormData) {
@@ -266,7 +326,8 @@ export async function reviewWithdrawalAction(fd: FormData) {
 }
 
 export async function setPixRouteAction(fd: FormData) {
-  const path = str(fd, 'from') === 'inicio' ? HUB : `${HUB}/configuracoes`;
+  const from = str(fd, 'from');
+  const path = from === 'inicio' ? HUB : `${HUB}/${from === 'rotas' ? 'rotas' : 'configuracoes'}`;
   const on = str(fd, 'on') === '1';
   let label = '';
   try {
@@ -275,7 +336,7 @@ export async function setPixRouteAction(fd: FormData) {
   } catch (err) {
     fail(path, err);
   }
-  back(path, on ? `${label} ligada. Quem usava volta para ela a partir de agora.` : `${label} desligada. Os sellers veem que ela está em manutenção.`);
+  back(path, on ? `${label} ligada. Quem tem ela como principal volta a usar a partir de agora.` : `${label} desligada. Os sellers veem que ela está em manutenção.`);
 }
 
 /** Cifra os dados sensíveis gravados antes de a chave existir. Repetir não faz mal: só pega o que falta. */

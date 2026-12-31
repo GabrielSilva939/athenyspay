@@ -17,10 +17,7 @@ const BUILD: Record<string, () => PixProvider | null> = {
     const cfg = efiConfigFromEnv();
     return cfg && new EfiProvider(cfg);
   },
-  eleva: () => {
-    const cfg = elevaConfigFromEnv();
-    return cfg && new ElevaProvider(cfg);
-  },
+  eleva: () => eleva('eleva'),
   medusa: () => {
     const cfg = medusaConfigFromEnv();
     return cfg && new MedusaProvider(cfg);
@@ -29,7 +26,18 @@ const BUILD: Record<string, () => PixProvider | null> = {
     const cfg = asaasConfigFromEnv();
     return cfg && new AsaasProvider(cfg);
   },
+  eleva2: () => eleva('eleva2'),
+  eleva3: () => eleva('eleva3'),
+  eleva4: () => eleva('eleva4'),
 };
+
+function eleva(route: string): PixProvider | null {
+  const cfg = elevaConfigFromEnv(process.env, route);
+  return cfg && new ElevaProvider(cfg, undefined, route);
+}
+
+/** Todas as rotas que a plataforma conhece, com ou sem chaves. */
+export const PROVIDER_NAMES = Object.keys(BUILD);
 
 /** Usado só nos testes. Em produção, o provedor vem da variável PIX_PROVIDER. */
 export function setPixProviderForTests(p: PixProvider | null | undefined, others: PixProvider[] = []): void {
@@ -68,12 +76,12 @@ export function getPixProvider(): PixProvider | null {
 }
 
 /** Número do parceiro na lista, a partir de 1. */
-export const providerNumber = (name: string): number => Object.keys(BUILD).indexOf(name) + 1;
+export const providerNumber = (name: string): number => PROVIDER_NAMES.indexOf(name) + 1;
 
 /** Parceiros com as chaves configuradas: são as rotas que podem ser oferecidas. A padrão vem primeiro. */
 export function configuredProviders(): PixProvider[] {
   const main = getPixProvider();
   if (!main) return [];
-  const names = override !== undefined ? overrideOthers.map((p) => p.name) : Object.keys(BUILD);
+  const names = override !== undefined ? overrideOthers.map((p) => p.name) : PROVIDER_NAMES;
   return [main, ...names.filter((n) => n !== main.name).map(pixProviderNamed).filter((p) => p !== null)];
 }

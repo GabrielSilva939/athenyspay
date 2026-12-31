@@ -8,6 +8,7 @@ import { notifyAdmins, notifyMerchantUsers, pushMessages } from './push';
 import { manualPayoutsOn } from './settings';
 import type { MerchantRow, WithdrawalRow } from '../types';
 import { assertFullyApproved } from './users';
+import { withdrawalFee } from './withdrawal-fee';
 import { WITHDRAWAL_FEE_CENTS, WITHDRAWAL_MIN_CENTS } from '../pricing';
 import { formatBRL } from '../util';
 
@@ -77,12 +78,12 @@ export async function requestWithdrawal(merchant: MerchantRow, amountCents: numb
   }
   const key = pixKey.trim();
   if (!key || key.length > 77) throw new AppError('Informe uma chave Pix válida para o saque.');
-  // A taxa de saque é debitada além do valor solicitado.
-  const total = amountCents + WITHDRAWAL_FEE_CENTS;
-  const available = await getAvailableBalanceCents(merchant.id);
+  // A taxa de saque (padrão ou da loja) é debitada além do valor solicitado.
+  const [{ cents: feeCents }, available] = await Promise.all([withdrawalFee(merchant.id), getAvailableBalanceCents(merchant.id)]);
+  const total = amountCents + feeCents;
   if (total > available) {
     throw new AppError(
-      `Saldo disponível insuficiente. Este saque debita ${formatBRL(total)} (valor + taxa de ${formatBRL(WITHDRAWAL_FEE_CENTS)}).`,
+      `Saldo disponível insuficiente. Este saque debita ${formatBRL(total)} (valor + taxa de ${formatBRL(feeCents)}).`,
       409,
       'insufficient_balance',
     );
@@ -96,8 +97,8 @@ export async function requestWithdrawal(merchant: MerchantRow, amountCents: numb
   );
   // O valor e a taxa ficam retidos até a análise. Rejeição devolve os dois.
   await addLedgerEntry(merchant.id, 'withdrawal_hold', id, -amountCents, 'Saque solicitado');
-  await addLedgerEntry(merchant.id, 'fee', `${id}:wfee`, -WITHDRAWAL_FEE_CENTS, 'Taxa de saque');
-  await audit({ merchantId: merchant.id, actorType: 'merchant', action: 'withdrawal.requested', target: id, details: { amountCents, feeCents: WITHDRAWAL_FEE_CENTS } });
+  await addLedgerEntry(merchant.id, 'fee', `${id}:wfee`, -feeCents, 'Taxa de saque');
+  await audit({ merchantId: merchant.id, actorType: 'merchant', action: 'withdrawal.requested', target: id, details: { amountCents, feeCents } });
   await emitEvent(merchant.id, 'withdrawal.updated', { id, status: 'requested', amount_cents: amountCents });
   await notifyMerchantUsers(merchant.id, pushMessages.withdrawalRequested(id, amountCents));
   await notifyAdmins({ title: 'Pedido de saque', body: `${merchant.brand_name}: ${formatBRL(amountCents)}`, url: `/login/hub/saques#${id}`, tag: `saque:${id}` });
@@ -128,7 +129,9 @@ export async function reviewWithdrawal(
   // Lançamento de devolução antes da mudança de status: se a operação for repetida, a unicidade impede duplicar.
   if (action === 'reject') {
     await addLedgerEntry(w.merchant_id, 'withdrawal_release', w.id, w.amount_cents, 'Saque rejeitado (devolvido)');
-    await addLedgerEntry(w.merchant_id, 'withdrawal_release', `${w.id}:wfee`, WITHDRAWAL_FEE_CENTS, 'Taxa de saque devolvida');
+    // Volta o que foi cobrado neste saque, mesmo que a taxa tenha mudado depois.
+    const fee = await db().first<{ amount_cents: number }>(`SELECT amount_cents FROM ledger_entries WHERE type = 'fee' AND ref_id = ?`, [`${w.id}:wfee`]);
+    await addLedgerEntry(w.merchant_id, 'withdrawal_release', `${w.id}:wfee`, fee ? -fee.amount_cents : WITHDRAWAL_FEE_CENTS, 'Taxa de saque devolvida');
   }
 
   const result = await db().run(

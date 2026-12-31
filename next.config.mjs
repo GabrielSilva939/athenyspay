@@ -15,7 +15,9 @@ const nextConfig = {
     return { beforeFiles: [{ source: '/', destination: '/landing.html' }] };
   },
   async redirects() {
-    return [{ source: '/hub', destination: '/login/hub', permanent: false }];
+    // O painel da equipe mora em /login/hub. Os endereços curtos e os nomes antigos das páginas levam para o lugar certo.
+    const to = (source, page) => ({ source, destination: `/login/hub${page}`, permanent: false });
+    return [to('/hub', ''), to('/hub/merchants/:path*', '/sellers/:path*'), to('/hub/transacoes', '/vendas'), to('/hub/:path*', '/:path*')];
   },
   async headers() {
     return [

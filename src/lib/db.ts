@@ -209,4 +209,24 @@ export async function migrate(): Promise<void> {
   await migrateKycKinds();
   const schema = fs.readFileSync(path.join(process.cwd(), 'db', 'schema.sql'), 'utf8');
   await db().exec(schema);
+  await grantExistingRoutes();
+}
+
+/**
+ * Contas que já existiam continuam com as rotas de Pix que usavam. Só roda uma vez; conta nova segue a regra do painel (Rotas).
+ * Fica de fora a conta em que a equipe já escolheu as rotas à mão. Escolha vazia não conta: era um defeito da primeira tela de rotas.
+ */
+async function grantExistingRoutes(): Promise<void> {
+  const d = db();
+  if (await d.first(`SELECT value FROM settings WHERE key = 'pix_grants_v2'`)) return;
+  const now = new Date().toISOString();
+  const names = ['efi', 'eleva', 'medusa', 'asaas', 'eleva2', 'eleva3', 'eleva4'].map((n) => `SELECT '${n}' AS name`).join(' UNION ALL ');
+  await d.run(
+    `INSERT OR IGNORE INTO merchant_pix_grants (merchant_id, provider, created_at)
+     SELECT m.id, r.name, ? FROM merchants m CROSS JOIN (${names}) r
+      WHERE NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.merchant_id = m.id AND a.action = 'pix_route.grants_changed' AND a.details NOT LIKE '%"routes":[]%')
+        ${(await tableExists('merchant_pix_routes_off')) ? 'AND NOT EXISTS (SELECT 1 FROM merchant_pix_routes_off o WHERE o.merchant_id = m.id AND o.provider = r.name)' : ''}`,
+    [now],
+  );
+  await d.run(`INSERT OR IGNORE INTO settings (key, value) VALUES ('pix_grants_migrated', ?), ('pix_grants_v2', ?)`, [now, now]);
 }

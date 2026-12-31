@@ -11,6 +11,9 @@ import { getKycItems } from '@/lib/domain/kyc';
 import { getProfile, missingProfileFields } from '@/lib/domain/profile';
 import { resolveTerms } from '@/lib/domain/terms';
 import { FeeForm } from '@/components/hub-ui';
+import { RouteForm, WithdrawalFeeForm } from '@/components/hub-routes';
+import { merchantRoutes } from '@/lib/domain/pix-route';
+import { withdrawalFee } from '@/lib/domain/withdrawal-fee';
 import { BackToList } from '@/components/hub-list';
 import { KycDocs, KycReview } from '@/components/kyc-review';
 import { CopyButton, SubmitButton } from '@/components/client-ui';
@@ -18,7 +21,7 @@ import { Empty, Flash, MerchantBadge, PageHead, PaymentBadge, WithdrawalBadge } 
 import { supportUrl } from '@/lib/support';
 import { ago, formatBRL, formatDateTime } from '@/lib/util';
 import type { MerchantRow, PaymentRow, WithdrawalRow } from '@/lib/types';
-import { approveMerchantAction, askFixAction, blockSellerAction, closeSellerAction, reopenSellerAction, unblockSellerAction, updateFeesAction } from '../../../actions';
+import { approveMerchantAction, askFixAction, blockSellerAction, closeSellerAction, reopenSellerAction, setMerchantRoutesAction, unblockSellerAction, updateFeesAction, updateWithdrawalFeeAction } from '../../../actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +38,7 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
   const m = await db().first<MerchantRow & { email: string }>('SELECT m.*, u.email FROM merchants m JOIN users u ON u.id = m.user_id WHERE m.id = ?', [id]);
   if (!m) notFound();
   const reviewing = m.status === 'under_review';
-  const [queue, balance, terms, kyc, profile, control, sums, payments, withdrawals] = await Promise.all([
+  const [queue, balance, terms, kyc, profile, control, sums, payments, withdrawals, pix, saque] = await Promise.all([
     reviewing ? reviewQueue() : [],
     getBalanceCents(m.id),
     resolveTerms(m.id),
@@ -49,6 +52,8 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
     ),
     db().all<PaymentRow>('SELECT * FROM payments WHERE merchant_id = ? ORDER BY created_at DESC LIMIT 8', [m.id]),
     db().all<WithdrawalRow>('SELECT * FROM withdrawals WHERE merchant_id = ? ORDER BY created_at DESC LIMIT 5', [m.id]),
+    merchantRoutes(m.id),
+    withdrawalFee(m.id),
   ]);
   const closed = !!control?.closed_at;
   const email = control?.closed_email ?? m.email;
@@ -88,6 +93,18 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
         <div className="hub-line">
           <span><b>Taxa do Pix</b><small>Mude e salve: vale na próxima cobrança</small></span>
           <FeeForm action={updateFeesAction} id={m.id} bps={terms.feeBps} fixedCents={terms.fixedFeeCents} name={m.brand_name} />
+        </div>
+      )}
+      {closed ? null : (
+        <div className="hub-line">
+          <span><b>Taxa de saque</b><small>Vazio usa a padrão, de {formatBRL(saque.standard)}</small></span>
+          <WithdrawalFeeForm action={updateWithdrawalFeeAction} id={m.id} cents={saque.own ? saque.cents : null} standard={saque.standard} name={m.brand_name} />
+        </div>
+      )}
+      {closed || reviewing || !pix.options.length ? null : (
+        <div className="hub-line">
+          <span><b>Rotas do Pix</b><small>Por onde esta conta pode vender. Vale na próxima cobrança</small></span>
+          <RouteForm action={setMerchantRoutesAction} id={m.id} name={m.brand_name} options={pix.options} routes={pix.routes} />
         </div>
       )}
       <div className="hub-cols">
@@ -164,6 +181,7 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
           missing={kyc.filter((i) => i.required && !i.file).map((i) => i.label)}
           blank={missing}
           after={after}
+          routes={pix.options.length ? { options: pix.options, granted: pix.routes.granted, primary: pix.routes.primary } : null}
           approve={approveMerchantAction}
           fix={askFixAction}
           data={([

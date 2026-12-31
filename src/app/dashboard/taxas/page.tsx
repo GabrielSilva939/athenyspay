@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { requireMerchant } from '@/lib/auth';
+import { withdrawalFee } from '@/lib/domain/withdrawal-fee';
 import { listTerms, methodLabel, PAYMENT_METHODS } from '@/lib/domain/terms';
 import { PageHead } from '@/components/ui';
 import { formatBRL } from '@/lib/util';
@@ -8,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function TaxasPage() {
   const { merchant } = await requireMerchant();
-  const terms = await listTerms(merchant.id);
+  const [terms, fee] = await Promise.all([listTerms(merchant.id), withdrawalFee(merchant.id)]);
 
   return (
     <>
@@ -45,6 +46,7 @@ export default async function TaxasPage() {
         </div>
         <p className="small muted" style={{ marginTop: 12 }}>
           O prazo começa quando a cobrança é paga. Enquanto estiver em prazo, o valor aparece em “a liberar” no Financeiro e não pode ser sacado.
+          Cada saque tem taxa de {formatBRL(fee.cents)}, debitada além do valor pedido.
           Para alterar taxas ou prazos, <Link href="/dashboard/suporte?assunto=taxas">fale com o suporte</Link>.
         </p>
       </div>

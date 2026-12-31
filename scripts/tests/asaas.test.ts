@@ -69,6 +69,7 @@ before(async () => {
     route: require('../../src/app/api/webhooks/asaas/route'),
   };
   await d.db.migrate();
+  await d.db.db().run("INSERT INTO settings (key, value) VALUES ('pix_new_accounts', 'all')");
   const r = await d.users.registerMerchant({ name: 'Loja Asaas', email: 'asaas@t.test', password: 'senha12345', personType: 'pj', document: '11222333000181', legalName: 'Loja Asaas Ltda', responsibleName: 'Ana Souza', phone: '31999990000' });
   await d.db.db().run("UPDATE merchants SET status = 'approved' WHERE id = ?", [r.merchantId]);
   merchant = await d.db.db().first('SELECT * FROM merchants WHERE id = ?', [r.merchantId]);

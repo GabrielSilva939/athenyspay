@@ -1088,3 +1088,18 @@ CREATE TABLE IF NOT EXISTS support_messages (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_support_messages ON support_messages(ticket_id, created_at);
+
+-- Taxa de saque própria de uma loja. Sem linha, vale a taxa padrão (settings.withdrawal_fee_cents).
+CREATE TABLE IF NOT EXISTS merchant_withdrawal_fees (
+  merchant_id TEXT PRIMARY KEY REFERENCES merchants(id),
+  fee_cents INTEGER NOT NULL CHECK (fee_cents >= 0),
+  updated_at TEXT NOT NULL
+);
+
+-- Rotas de Pix liberadas pela equipe para cada conta. Conta sem nenhuma não gera Pix.
+CREATE TABLE IF NOT EXISTS merchant_pix_grants (
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  provider TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (merchant_id, provider)
+);

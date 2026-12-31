@@ -135,16 +135,17 @@ export async function getQueues(): Promise<{ review: number; withdrawals: number
   return { review: Number(r?.review ?? 0), withdrawals: Number(r?.withdrawals ?? 0), tickets: Number(r?.tickets ?? 0) };
 }
 
-export interface SellerFeeRow { id: string; brand_name: string; email: string; status: string; fee_bps: number; fixed_fee_cents: number; sold: number; fees: number }
+export interface SellerFeeRow { id: string; brand_name: string; email: string; status: string; fee_bps: number; fixed_fee_cents: number; withdrawal_fee_cents: number | null; sold: number; fees: number }
 
 /** Taxa que está valendo no Pix de cada seller e quanto ela rendeu em 30 dias. */
 export async function listSellerFees(q = ''): Promise<SellerFeeRow[]> {
   const term = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
   return db().all<SellerFeeRow>(
     `SELECT m.id, m.brand_name, u.email, m.status, COALESCE(t.fee_bps, m.fee_bps) AS fee_bps, COALESCE(t.fixed_fee_cents, m.fixed_fee_cents) AS fixed_fee_cents,
-            COALESCE(x.sold, 0) AS sold, COALESCE(x.fees, 0) AS fees
+            w.fee_cents AS withdrawal_fee_cents, COALESCE(x.sold, 0) AS sold, COALESCE(x.fees, 0) AS fees
        FROM merchants m JOIN users u ON u.id = m.user_id
        LEFT JOIN merchant_method_terms t ON t.merchant_id = m.id AND t.method = 'pix'
+       LEFT JOIN merchant_withdrawal_fees w ON w.merchant_id = m.id
        LEFT JOIN merchant_controls c ON c.merchant_id = m.id
        LEFT JOIN (SELECT merchant_id, SUM(amount_cents) AS sold, SUM(fee_cents) AS fees FROM payments WHERE status = 'paid' AND paid_at >= ? GROUP BY merchant_id) x ON x.merchant_id = m.id
       WHERE c.closed_at IS NULL AND (? = '' OR LOWER(m.brand_name) LIKE LOWER(?) ESCAPE '\\' OR LOWER(u.email) LIKE LOWER(?) ESCAPE '\\')

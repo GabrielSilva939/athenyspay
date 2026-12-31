@@ -27,7 +27,7 @@ export default async function AcquirersPage() {
           choose={chooseAcquirerAction}
         />
       ) : (
-        <p className="muted">Nenhuma adquirente está ligada na plataforma neste momento.</p>
+        <p className="muted">{routes.length ? 'As adquirentes da sua conta estão em manutenção. O Pix volta assim que ficarem prontas.' : 'Sua conta ainda não tem adquirente liberada. A equipe da Athenys libera na aprovação do cadastro.'}</p>
       )}
       <p className="small muted" style={{ marginTop: 14 }}>Dúvida sobre rotas ou taxas? <Link href="/dashboard/suporte?assunto=rotas">Fale com o suporte</Link>.</p>
     </>

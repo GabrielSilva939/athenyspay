@@ -43,6 +43,8 @@ before(async () => {
     ledger: require('../../src/lib/domain/ledger'),
   };
   await d.db.migrate();
+  // O parceiro falso não está na lista da plataforma: a liberação dele entra direto no banco, em toda conta criada.
+  await d.db.db().run("CREATE TRIGGER libera AFTER INSERT ON merchants BEGIN INSERT INTO merchant_pix_grants (merchant_id, provider, created_at) VALUES (NEW.id, 'fake', 'x'); END");
   const r = await d.users.registerMerchant({ name: 'Loja Provedor', email: 'prov@t.test', password: 'senha12345', personType: 'pj', document: '11222333000181', legalName: 'Loja Provedor Ltda', responsibleName: 'Ana Souza', phone: '31999990000' });
   await d.db.db().run("UPDATE merchants SET status = 'approved' WHERE id = ?", [r.merchantId]);
   merchant = await d.db.db().first('SELECT * FROM merchants WHERE id = ?', [r.merchantId]);

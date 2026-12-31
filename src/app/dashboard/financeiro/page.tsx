@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { withdrawalFee } from '@/lib/domain/withdrawal-fee';
 import { requireMerchant } from '@/lib/auth';
 import { getAvailableBalanceCents, getBalanceCents, heldCents, ledgerStatement, pendingIncomingCents, type LedgerFilter } from '@/lib/domain/ledger';
 import { db } from '@/lib/db';
@@ -48,12 +49,13 @@ export default async function FinancePage({
   const sp = await searchParams;
   const type = (LEDGER_OPTIONS.map((o) => o.value).find((v) => v && v === sp.tipo) ?? '') as LedgerFilter['type'];
   // Consultas independentes: em paralelo, para não somar a latência de cada ida ao banco.
-  const [balance, held, withdrawals, statement, incoming] = await Promise.all([
+  const [balance, held, withdrawals, statement, incoming, fee] = await Promise.all([
     getAvailableBalanceCents(merchant.id),
     heldCents(merchant.id),
     db().all<WithdrawalRow>('SELECT * FROM withdrawals WHERE merchant_id = ? ORDER BY created_at DESC LIMIT 50', [merchant.id]),
     ledgerStatement({ merchantId: merchant.id, type, ...statementRange(sp.de, sp.ate), limit: 100 }),
     pendingIncomingCents(merchant.id),
+    withdrawalFee(merchant.id),
   ]);
   const inReview = withdrawals.filter((w) => w.status === 'requested' || w.status === 'approved').reduce((a, w) => a + w.amount_cents, 0);
   const filtered = Boolean(type || sp.de || sp.ate);
@@ -74,7 +76,7 @@ export default async function FinancePage({
       <div className="grid grid-2 section">
         <div className="card">
           <h2>Solicitar saque</h2>
-          <p className="small">Saque mínimo de R$ 50,00. Taxa de saque de R$ 10,00, debitada além do valor solicitado. Se o saque for rejeitado, valor e taxa voltam ao saldo.</p>
+          <p className="small">Saque mínimo de R$ 50,00. Taxa de saque de {formatBRL(fee.cents)}, debitada além do valor solicitado. Se o saque for rejeitado, valor e taxa voltam ao saldo.</p>
           <form action={requestWithdrawalAction}>
             <div className="form-row">
               <label>

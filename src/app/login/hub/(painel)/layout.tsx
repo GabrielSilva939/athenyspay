@@ -21,6 +21,7 @@ const groups = (q: { review: number; withdrawals: number; tickets: number }): Na
       { href: HUB, label: 'Visão geral', icon: 'home', exact: true, ready: 'hover' },
       { href: `${HUB}/vendas`, label: 'Vendas', icon: 'receipt', ready: 'hover' },
       { href: `${HUB}/sellers`, label: 'Sellers', icon: 'users', count: q.review, ready: 'hover' },
+      { href: `${HUB}/rotas`, label: 'Rotas', icon: 'route', ready: 'hover' },
       { href: `${HUB}/taxas`, label: 'Taxas', icon: 'tag', ready: 'hover' },
       { href: `${HUB}/saques`, label: 'Saques', icon: 'bank', count: q.withdrawals, ready: 'hover' },
       { href: `${HUB}/suporte`, label: 'Suporte', icon: 'chat', count: q.tickets },

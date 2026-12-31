@@ -3,9 +3,8 @@ import { AppError, timingSafeEqualStr } from '../util';
 import { ProviderNotAvailable, allowWithoutSplit, type ChargeRequest, type ChargeResult, type ChargeStatus, type PixProvider, type ProviderCapabilities } from './types';
 
 /**
- * Adaptador da Eleva Payments (API REST v1, Pix). Credenciais só por variáveis de ambiente:
- *   ELEVA_API_TOKEN, ELEVA_CLIENT_ID.
- * O token também assina os avisos (webhooks) que ela envia.
+ * Adaptador da Eleva Payments (API REST v1, Pix). Credenciais só por variáveis de ambiente, uma dupla por conta:
+ *   ELEVA_API_TOKEN e ELEVA_CLIENT_ID (a original), depois ELEVA2_, ELEVA3_ e ELEVA4_.
  *
  * Só recebe Pix. Saque fica desligado: o automático exige um IP fixo do servidor, que a Vercel não tem.
  */
@@ -21,12 +20,18 @@ const BASE_URL = 'https://elevapayments.live/api/v1';
 const FRESH_MS = 30_000;
 const MAX_CACHED = 500;
 
-export function elevaConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ElevaConfig | null {
-  const token = env.ELEVA_API_TOKEN?.trim();
-  const clientId = env.ELEVA_CLIENT_ID?.trim();
+/**
+ * Cada rota é uma conta da Eleva, com chaves próprias: rota -> começo do nome das variáveis.
+ * O token de cada conta também assina os avisos dela, por isso cada uma tem o seu endereço de aviso.
+ */
+export const ELEVA_ROUTES: Record<string, string> = { eleva: 'ELEVA', eleva2: 'ELEVA2', eleva3: 'ELEVA3', eleva4: 'ELEVA4' };
+
+export function elevaConfigFromEnv(env: NodeJS.ProcessEnv = process.env, route = 'eleva'): ElevaConfig | null {
+  const token = env[`${ELEVA_ROUTES[route]}_API_TOKEN`]?.trim();
+  const clientId = env[`${ELEVA_ROUTES[route]}_CLIENT_ID`]?.trim();
   if (!token || !clientId) return null;
   const site = (env.APP_URL ?? '').trim().replace(/\/$/, '');
-  return { token, clientId, webhookUrl: site.startsWith('https://') ? `${site}/api/webhooks/eleva` : null };
+  return { token, clientId, webhookUrl: site.startsWith('https://') ? `${site}/api/webhooks/eleva${route === 'eleva' ? '' : `/${route}`}` : null };
 }
 
 /** Assinatura do aviso: HMAC-SHA256(token, "t.corpo"), com no máximo 5 minutos de diferença. */
@@ -42,14 +47,13 @@ const cents = (v: unknown) => (typeof v === 'number' || (typeof v === 'string' &
 const unavailable = () => new AppError('Não foi possível gerar o Pix agora. Tente de novo em instantes.', 502, 'provider_error');
 
 export class ElevaProvider implements PixProvider {
-  readonly name = 'eleva';
   readonly capabilities: ProviderCapabilities = { subaccount: false, split: false, payout: false };
   readonly needsPayer = true;
   private readonly seen = new Map<string, { at: number; status: ChargeStatus }>();
   private pausedUntil = 0;
 
   /** `baseUrl` só existe para testes locais. */
-  constructor(private readonly cfg: ElevaConfig, private readonly baseUrl = BASE_URL) {}
+  constructor(private readonly cfg: ElevaConfig, private readonly baseUrl = BASE_URL, readonly name = 'eleva') {}
 
   private async request(method: string, path: string, body?: unknown, idempotencyKey?: string): Promise<Reply> {
     const res = await fetch(`${this.baseUrl}${path}`, {

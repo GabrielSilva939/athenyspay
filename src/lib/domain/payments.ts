@@ -4,7 +4,7 @@ import { seal } from '../vault';
 import { onProductPaymentPaid } from './products';
 import { buildPixCode } from '../pix';
 import { getPixProvider, pixProviderNamed } from '../providers';
-import { pixRouteFor } from './pix-route';
+import { pixRouteOrThrow } from './pix-route';
 import { assertProviderReady, newTxid } from './provider';
 import { isValidDocument, phoneWithArea } from '../document';
 import { AppError, addMinutes, assertAmountCents, isValidEmail, newId, nowIso } from '../util';
@@ -114,7 +114,7 @@ export async function createPayment(
   const phone = phoneWithArea(input.metadata?.phone);
   // Em produção cada consulta ao banco é uma chamada HTTP: o que não depende um do outro vai junto.
   // Sem parceiro: chave Pix estática da plataforma. Com parceiro: cobrança criada na rota que a conta escolheu.
-  const [settings, terms, provider] = await Promise.all([getSettings(), resolveTerms(merchant.id, 'pix'), pixRouteFor(merchant.id, input.keepSale ? { payer: !payerKnown, phone: !phone } : undefined)]);
+  const [settings, terms, provider] = await Promise.all([getSettings(), resolveTerms(merchant.id, 'pix'), pixRouteOrThrow(merchant.id, input.keepSale ? { payer: !payerKnown, phone: !phone } : undefined)]);
   if (provider?.needsPayer) {
     if (!email) throw new AppError('Informe o e-mail do comprador.', 400, 'invalid_customer');
     if (!isValidDocument(customerDocument)) throw new AppError('Informe um CPF ou CNPJ válido do comprador.', 400, 'invalid_customer');
