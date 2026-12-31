@@ -99,11 +99,12 @@ export default async function RastreamentoPage({ searchParams }: { searchParams:
 
   // Atualiza com a Meta sozinho quando os números têm mais de 15 minutos.
   let syncError = conn?.last_error ?? null;
+  let fresh = conn;
   if (conn && (tab === 'resumo' || tab === 'meta') && (!conn.last_sync_at || Date.now() - Date.parse(conn.last_sync_at) > 15 * 60_000)) {
     const r = await syncMeta(merchant.id, syncFrom, toDay);
     syncError = r.ok ? null : (r.error ?? null);
+    fresh = await getMetaConn(merchant.id);
   }
-  const fresh = conn ? await getMetaConn(merchant.id) : undefined;
 
   const filter: ReportFilter = {
     merchantId: merchant.id,

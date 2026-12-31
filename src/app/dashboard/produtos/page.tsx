@@ -17,21 +17,23 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const q = (sp.q ?? '').trim().slice(0, 60);
 
   const order = ordem === 'recentes' ? 'p.created_at DESC' : ordem === 'preco' ? 'p.price_cents DESC' : 'sales DESC, p.created_at DESC';
-  const rows = await db().all<Row>(
-    `SELECT p.*, s.internal_name, s.delivery,
-            (SELECT COUNT(*) FROM payments pay WHERE pay.status = 'paid' AND (pay.payment_link_id = p.link_id
-              OR pay.payment_link_id IN (SELECT link_id FROM product_offers WHERE product_id = p.id))) AS sales
-       FROM products p LEFT JOIN product_settings s ON s.product_id = p.id
-      WHERE p.merchant_id = ?
-        ${status === 'ativo' ? 'AND p.active = 1' : status === 'pausado' ? 'AND p.active = 0' : ''}
-        ${q ? "AND (p.name LIKE ? OR IFNULL(s.internal_name, '') LIKE ?)" : ''}
-      ORDER BY ${order}`,
-    q ? [merchant.id, `%${q}%`, `%${q}%`] : [merchant.id],
-  );
-  const toShip = await db().first<{ n: number }>(
-    `SELECT COUNT(*) AS n FROM order_shipping s JOIN payments p ON p.id = s.payment_id WHERE s.merchant_id = ? AND s.status = 'pending' AND p.status = 'paid'`,
-    [merchant.id],
-  );
+  const [rows, toShip] = await Promise.all([
+    db().all<Row>(
+      `SELECT p.*, s.internal_name, s.delivery,
+              (SELECT COUNT(*) FROM payments pay WHERE pay.status = 'paid' AND (pay.payment_link_id = p.link_id
+                OR pay.payment_link_id IN (SELECT link_id FROM product_offers WHERE product_id = p.id))) AS sales
+         FROM products p LEFT JOIN product_settings s ON s.product_id = p.id
+        WHERE p.merchant_id = ?
+          ${status === 'ativo' ? 'AND p.active = 1' : status === 'pausado' ? 'AND p.active = 0' : ''}
+          ${q ? "AND (p.name LIKE ? OR IFNULL(s.internal_name, '') LIKE ?)" : ''}
+        ORDER BY ${order}`,
+      q ? [merchant.id, `%${q}%`, `%${q}%`] : [merchant.id],
+    ),
+    db().first<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM order_shipping s JOIN payments p ON p.id = s.payment_id WHERE s.merchant_id = ? AND s.status = 'pending' AND p.status = 'paid'`,
+      [merchant.id],
+    ),
+  ]);
 
   return (
     <>

@@ -1,12 +1,12 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { autoSubmitIfComplete } from '@/lib/domain/profile';
+import { autoSubmitIfComplete, missingItems } from '@/lib/domain/profile';
 import type { ReactNode } from 'react';
 import { requireMerchant } from '@/lib/auth';
 import { Flash, MerchantBadge, PageHead } from '@/components/ui';
 import { formatDateTime, maskDocument } from '@/lib/util';
 import { getKycItems, requiredKinds, type KycItem } from '@/lib/domain/kyc';
-import { cadastroProgress, getProfile, resolvePersonType, UF_LIST, type ProfileRow } from '@/lib/domain/profile';
+import { cadastroProgress, getProfile, resolvePersonType, UF_LIST } from '@/lib/domain/profile';
 import { phoneLinkAction } from './kyc-actions';
 import { saveCadastroAction, submitCadastroAction } from './actions';
 import { PasswordForm } from '@/components/password-form';
@@ -42,13 +42,10 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 export default async function CadastroPage({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const { user, merchant } = await requireMerchant();
+  const [sp, account, profile, kyc] = await Promise.all([searchParams, getUserAccount(user.id), getProfile(merchant.id), getKycItems(merchant)]);
   // Conta incompleta que já tem dados e documentos completos vai para análise sem clique.
   // Conta reprovada não é reenviada aqui: só ao salvar uma correção.
-  if (await autoSubmitIfComplete(merchant.id, ['incomplete'])) redirect('/dashboard/cadastro/em-analise');
-  const sp = await searchParams;
-  const account = await getUserAccount(user.id);
-  const profile = (await getProfile(merchant.id)) as ProfileRow | null;
-  const kyc = await getKycItems(merchant);
+  if (merchant.status === 'incomplete' && !missingItems(merchant, profile, kyc).length && (await autoSubmitIfComplete(merchant.id, ['incomplete']))) redirect('/dashboard/cadastro/em-analise');
   const personType = resolvePersonType(merchant, profile);
   const isPJ = personType === 'pj';
   const steps = cadastroProgress(merchant, profile, kyc);

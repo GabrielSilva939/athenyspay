@@ -14,9 +14,7 @@ export default async function EquipePage({ searchParams }: { searchParams: Promi
   const session = await requireAdmin();
   const sp = await searchParams;
   const root = await isRootAdmin(session.id);
-  const admins = root ? await listAdmins() : [];
-  const allowed = root ? await allowedAdminIds() : [];
-  const link = root ? await readOneTimeSecret('hub_invite') : null;
+  const [admins, allowed, link] = root ? await Promise.all([listAdmins(), allowedAdminIds(), readOneTimeSecret('hub_invite')]) : [[], [], null];
   const second = admins.find((a) => !a.is_root && allowed.includes(a.id));
 
   return (

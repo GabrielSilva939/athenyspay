@@ -1,12 +1,16 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { markStale, takeStale } from '@/lib/panel-cache';
 
 type Toast = { key: string; title: string; body: string; href: string };
 type Kind = 'sale_paid' | 'sale_pending' | 'withdrawal_requested' | 'withdrawal_approved' | 'withdrawal_paid' | 'withdrawal_rejected';
 
 const SOUND_KEY = 'ath_som_venda';
 const POLL_MS = 12_000;
+/** Telas que mostram vendas e saldo. */
+const LIVE = new Set(['/dashboard', '/dashboard/cobrancas', '/dashboard/financeiro']);
 const brl = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 /** Mesmo texto das notificações push (src/lib/domain/push.ts). */
@@ -109,6 +113,7 @@ export function playSaleSound() {
  * Venda aprovada, venda pendente e saques, todos com o som de venda. Busca a cada 12 segundos e ouve o service worker.
  */
 export function SaleAlerts() {
+  const router = useRouter();
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [blocked, setBlockedState] = useState(false);
   const seen = useRef(new Set<string>());
@@ -148,6 +153,11 @@ export function SaleAlerts() {
         if (res.ok) {
           const data = (await res.json()) as { now: string; events?: { key: string; kind: Kind; amount_cents: number }[] };
           since.current = data.now;
+          // Venda ou saque novo: os números guardados ficaram velhos. A tela de números já troca agora.
+          if (data.events?.some((e) => !seen.current.has(e.key))) {
+            markStale();
+            if (LIVE.has(location.pathname) && takeStale()) router.refresh();
+          }
           for (const e of data.events ?? []) {
             if (!seen.current.has(e.key)) shown++;
             show(toastFor(e.kind, e.key, e.amount_cents));
@@ -181,7 +191,7 @@ export function SaleAlerts() {
       document.removeEventListener('visibilitychange', onVisible);
       navigator.serviceWorker?.removeEventListener('message', onSw);
     };
-  }, []);
+  }, [router]);
 
   if (!toasts.length && !blocked) return null;
   return (

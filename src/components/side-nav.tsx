@@ -1,9 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import { takeStale, watchActions } from '@/lib/panel-cache';
 
-export type NavItem = { href: string; label: string; icon: IconName; /** Quantos itens esperam uma ação. */ count?: number; /** Só marca na própria página, não nas de dentro. */ exact?: boolean };
+type Router = ReturnType<typeof useRouter>;
+/** Página inteira, com os dados. Sem isto o Next guarda só a moldura. */
+const FULL = { kind: 'full' } as unknown as Parameters<Router['prefetch']>[1];
+
+export type NavItem = {
+  /**
+   * Quando deixar a página pronta antes do clique: 'soon' logo que o painel abre, 'hover' quando o mouse chega no item.
+   * Página que mostra segredo uma vez, grava ao abrir ou busca em outro serviço fica sem isto.
+   */
+  ready?: 'soon' | 'hover'; href: string; label: string; icon: IconName; /** Quantos itens esperam uma ação. */ count?: number; /** Só marca na própria página, não nas de dentro. */ exact?: boolean };
 export type NavGroup = { title?: string; items: NavItem[] };
 
 export type IconName =
@@ -64,15 +75,45 @@ export function Icon({ name }: { name: IconName }) {
 /** Menu lateral com destaque para a página atual. */
 export function SideNav({ groups }: { groups: NavGroup[] }) {
   const pathname = usePathname();
+  const router = useRouter();
+  // O item clicado acende na hora, antes de a página trocar.
+  const [target, setTarget] = useState<string | null>(null);
+  const renewing = useRef(false);
+  const [renewal, renew] = useTransition();
+  const soon = groups.flatMap((g) => g.items).filter((i) => i.ready === 'soon').map((i) => i.href).join(' ');
+
+  /** Página guardada há pouco não é pedida de novo: o Next confere a validade (staleTimes em next.config.mjs). */
+  const warm = useCallback(() => {
+    if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+    for (const href of soon ? soon.split(' ') : []) router.prefetch(href, FULL);
+  }, [router, soon]);
+
+  useEffect(watchActions, []);
+  useEffect(() => {
+    setTarget(null);
+    // Algo mudou desde que as páginas foram guardadas: esta e as próximas vêm do servidor.
+    // Um clique durante a busca cancela a busca, então a página seguinte pede de novo.
+    if (takeStale() || renewing.current) {
+      renewing.current = true;
+      renew(() => router.refresh());
+    }
+    const timer = setTimeout(warm, 1200);
+    return () => clearTimeout(timer);
+  }, [pathname, router, warm]);
+  useEffect(() => { if (!renewal) renewing.current = false; }, [renewal]);
+
+  const at = target ?? pathname;
   return (
-    <nav className="nav" aria-label="Menu principal">
+    <nav className="nav" aria-label="Menu principal" onPointerEnter={warm}>
       {groups.map((group, gi) => (
         <div key={gi} className="nav-group">
           {group.title ? <div className="group">{group.title}</div> : null}
           {group.items.map((item) => {
-            const active = item.exact || item.href === '/dashboard' ? pathname === item.href : pathname.startsWith(item.href);
+            const active = item.exact || item.href === '/dashboard' ? at === item.href : at.startsWith(item.href);
             return (
-              <Link key={item.href} href={item.href} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}>
+              <Link key={item.href} href={item.href} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}
+                onPointerEnter={item.ready ? () => router.prefetch(item.href, FULL) : undefined}
+                onClick={(e) => { if (!e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey && item.href !== pathname) setTarget(item.href); }}>
                 <Icon name={item.icon} />
                 <span>{item.label}</span>
                 {item.count ? <b className="nav-n" aria-label={`${item.count} esperando`}>{item.count > 99 ? '99+' : item.count}</b> : null}

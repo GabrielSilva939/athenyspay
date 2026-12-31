@@ -54,7 +54,7 @@ export function AppShell({ sidebar, children }: { sidebar: ReactNode; children: 
         </span>
       </header>
       <div className="scrim" aria-hidden="true" onClick={() => setOpen(false)} />
-      <div id="app-sidebar" className="sidebar-slot">
+      <div id="app-sidebar" className="sidebar-slot" onClick={(e) => { if ((e.target as Element).closest('a')) setOpen(false); }}>
         {sidebar}
       </div>
       <div className="main">{children}</div>

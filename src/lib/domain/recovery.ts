@@ -21,21 +21,23 @@ export async function listExpiredPayments(merchantId: string, limit = 100): Prom
 }
 
 export async function recoveryStats(merchantId: string) {
-  const row = await db().first<{ attempts: number | null; recovered_paid: number | null; recovered_pending: number | null; recovered_value: number | null }>(
-    `SELECT COUNT(*) AS attempts,
-            SUM(CASE WHEN n.status = 'paid' THEN 1 ELSE 0 END) AS recovered_paid,
-            SUM(CASE WHEN n.status = 'pending' THEN 1 ELSE 0 END) AS recovered_pending,
-            SUM(CASE WHEN n.status = 'paid' THEN n.amount_cents ELSE 0 END) AS recovered_value
-     FROM payment_recoveries r JOIN payments n ON n.id = r.new_payment_id
-     WHERE r.merchant_id = ?`,
-    [merchantId],
-  );
-  const expired = await db().first<{ total: number | null; value: number | null }>(
-    `SELECT COUNT(*) AS total, SUM(amount_cents) AS value FROM payments p
-     WHERE p.merchant_id = ? AND p.status = 'expired'
-       AND NOT EXISTS (SELECT 1 FROM payment_recoveries r WHERE r.original_payment_id = p.id)`,
-    [merchantId],
-  );
+  const [row, expired] = await Promise.all([
+    db().first<{ attempts: number | null; recovered_paid: number | null; recovered_pending: number | null; recovered_value: number | null }>(
+      `SELECT COUNT(*) AS attempts,
+              SUM(CASE WHEN n.status = 'paid' THEN 1 ELSE 0 END) AS recovered_paid,
+              SUM(CASE WHEN n.status = 'pending' THEN 1 ELSE 0 END) AS recovered_pending,
+              SUM(CASE WHEN n.status = 'paid' THEN n.amount_cents ELSE 0 END) AS recovered_value
+       FROM payment_recoveries r JOIN payments n ON n.id = r.new_payment_id
+       WHERE r.merchant_id = ?`,
+      [merchantId],
+    ),
+    db().first<{ total: number | null; value: number | null }>(
+      `SELECT COUNT(*) AS total, SUM(amount_cents) AS value FROM payments p
+       WHERE p.merchant_id = ? AND p.status = 'expired'
+         AND NOT EXISTS (SELECT 1 FROM payment_recoveries r WHERE r.original_payment_id = p.id)`,
+      [merchantId],
+    ),
+  ]);
   return {
     attempts: row?.attempts ?? 0,
     recoveredPaid: row?.recovered_paid ?? 0,
