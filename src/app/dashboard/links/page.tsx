@@ -105,9 +105,9 @@ export default async function LinksPage({ searchParams }: { searchParams: Promis
               </div>
               <div className="lk-actions">
                 {l.active ? <CopyButton text={`${base}/l/${l.id}`} label="Copiar link" /> : null}
-                <Link className="btn btn-sm" href={`/dashboard/checkout/${l.id}`}>Editar checkout</Link>
+                <Link className="btn btn-sm btn-quiet" href={`/dashboard/checkout/${l.id}`}>Editar checkout</Link>
                 {l.product_id ? (
-                  <Link className="btn btn-sm" href={`/dashboard/produtos/${l.product_id}`}>Ver produto</Link>
+                  <Link className="btn btn-sm btn-quiet" href={`/dashboard/produtos/${l.product_id}`}>Ver produto</Link>
                 ) : (
                   <LinkMenu id={l.id} name={l.name} active={!!l.active} canDelete={l.payment_count === 0} aba={tab.id} q={q} />
                 )}

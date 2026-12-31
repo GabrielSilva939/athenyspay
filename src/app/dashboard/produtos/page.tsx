@@ -96,7 +96,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 </div>
                 <div className="pl-price"><Money cents={p.price_cents} /></div>
                 <div className="small muted">{p.sales} {p.sales === 1 ? 'venda' : 'vendas'}</div>
-                <Link className="btn btn-primary btn-block" href={`/dashboard/produtos/${p.id}`}>Editar produto</Link>
+                <Link className="btn btn-primary" href={`/dashboard/produtos/${p.id}`}>Editar produto</Link>
               </div>
             </article>
           ))}

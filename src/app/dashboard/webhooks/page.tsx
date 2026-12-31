@@ -185,7 +185,7 @@ export default async function WebhooksPage({
           </select>
           <input name="payment" defaultValue={paymentId} placeholder="ID da cobrança (pay_...)" aria-label="ID da cobrança" />
           <button type="submit" className="btn-sm">Filtrar</button>
-          {filtered ? <Link className="btn-sm" href="/dashboard/webhooks">Limpar</Link> : null}
+          {filtered ? <Link className="btn-sm btn-quiet" href="/dashboard/webhooks">Limpar</Link> : null}
         </Form>
         {deliveries.length === 0 ? (
           <Empty>{filtered ? 'Nenhuma entrega com estes filtros.' : 'Nenhuma entrega ainda.'}</Empty>

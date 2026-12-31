@@ -45,7 +45,7 @@ export default async function ProductShellLayout({ children, params }: { childre
           </div>
         </div>
         <div className="pd-actions">
-          <div className="pd-link"><span className="mono">{shortUrl}</span><CopyButton text={url} label="Copiar" /></div>
+          <div className="pd-link"><span className="mono">{shortUrl}</span><CopyButton text={url} label="Copiar" className="btn btn-sm btn-quiet" /></div>
           <a className="btn" href={`/l/${product.link_id}`} target="_blank" rel="noreferrer">Ver checkout</a>
         </div>
       </header>

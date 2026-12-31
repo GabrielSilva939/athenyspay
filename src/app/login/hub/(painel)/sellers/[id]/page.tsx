@@ -170,7 +170,7 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
         <PageHead
           title={m.brand_name}
           description={queue.length > 1 ? `Cadastro ${place + 1} de ${queue.length} · esperando ${ago(m.updated_at)}` : `Esperando ${ago(m.updated_at)}`}
-          actions={<>{whats}{after ? <Link className="btn btn-sm" href={`${HUB}/sellers/${after}`} replace>Pular</Link> : null}</>}
+          actions={<>{whats}{after ? <Link className="btn btn-sm btn-quiet" href={`${HUB}/sellers/${after}`} replace>Pular</Link> : null}</>}
         />
         <Flash ok={sp.ok} erro={sp.erro} />
         <KycReview
