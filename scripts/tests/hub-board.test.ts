@@ -7,7 +7,7 @@ import path from 'node:path';
 process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'athenys-board-')), 'board.db');
 
 import { migrate, db } from '../../src/lib/db';
-import { getBoardSeries, getTopProducts, getTopSellers, salesByHour, waitingMessages } from '../../src/lib/domain/hub-board';
+import { beltSellers, getBoardSeries, getTopProducts, getTopSellers, salesByHour, waitingMessages } from '../../src/lib/domain/hub-board';
 import { registerMerchant } from '../../src/lib/domain/users';
 
 // 15 de janeiro de 2027, 12h30 em Brasília.
@@ -93,4 +93,17 @@ test('mensagens trazem a última fala do seller e só as abertas', async () => {
   await insert('support_messages', { id: 'm2', ticket_id: 't1', author: 'merchant', body: 'última', created_at: at(1) });
   const list = await waitingMessages();
   assert.deepEqual(list.map((m) => [m.seller, m.body]), [['Loja um', 'última']]);
+});
+
+test('esteira mostra saque antes de mensagem, mensagem antes de venda e quem ainda não vendeu', async () => {
+  const novo = (await registerMerchant({ name: 'Loja três', email: 'loja@tres.test', password: 'senha12345' })).merchantId;
+  const at = new Date(NOW).toISOString();
+  let list = await beltSellers();
+  assert.deepEqual(list.map((s) => [s.name, s.sold, s.last?.kind ?? null]), [['Loja dois', 102_000, 'sale'], ['Loja um', 15_000, 'message'], ['Loja três', 0, null]]);
+  assert.equal(list[0].last?.cents, 4_000);
+  await insert('withdrawals', { id: 'w1', merchant_id: ids[0], amount_cents: 3_000, status: 'requested', created_at: at, updated_at: at });
+  await db().run("UPDATE merchants SET status = 'suspended' WHERE id = ?", [novo]);
+  list = await beltSellers();
+  assert.equal(list.length, 2);
+  assert.deepEqual([list[1].last?.kind, list[1].last?.cents], ['withdrawal', 3_000]);
 });

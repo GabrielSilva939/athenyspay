@@ -199,3 +199,32 @@ export async function gainTotals(): Promise<{ all: number; today: number; seller
        FROM ledger_entries WHERE type = 'fee'`, [periodStart('hoje')!, periodStart('30')!]);
   return { all: Number(r?.total ?? 0), today: Number(r?.today ?? 0), sellersSelling: Number(r?.selling ?? 0), sellersActive: Number(r?.active ?? 0) };
 }
+
+export interface BeltSeller {
+  id: string; name: string; logo: string | null;
+  /** Tudo que já vendeu, a mesma conta das placas de conquista. */
+  sold: number;
+  /** O que pede atenção primeiro: saque, depois mensagem, depois a última venda. */
+  last: { kind: 'withdrawal' | 'message' | 'sale'; cents: number; at: string } | null;
+}
+
+/** Sellers ativos para a esteira da primeira página, do que mais vendeu para o que menos vendeu. */
+export async function beltSellers(limit = 16): Promise<BeltSeller[]> {
+  const rows = await db().all<{ id: string; name: string; logo: string | null; sold: number | null; sale_at: string | null; sale: number | null; w_at: string | null; w: number | null; msg_at: string | null }>(
+    `SELECT m.id, m.brand_name AS name, m.brand_logo_url AS logo, s.sold, s.sale_at,
+            (SELECT amount_cents FROM payments WHERE merchant_id = m.id AND status = 'paid' AND paid_at = s.sale_at LIMIT 1) AS sale,
+            w.at AS w_at, w.cents AS w, t.at AS msg_at
+       FROM merchants m
+       LEFT JOIN merchant_controls c ON c.merchant_id = m.id
+       LEFT JOIN (SELECT merchant_id, SUM(amount_cents) AS sold, MAX(paid_at) AS sale_at FROM payments WHERE status = 'paid' GROUP BY 1) s ON s.merchant_id = m.id
+       LEFT JOIN (SELECT merchant_id, MAX(created_at) AS at, SUM(amount_cents) AS cents FROM withdrawals WHERE status = 'requested' GROUP BY 1) w ON w.merchant_id = m.id
+       LEFT JOIN (SELECT merchant_id, MAX(updated_at) AS at FROM support_tickets WHERE status = 'open' GROUP BY 1) t ON t.merchant_id = m.id
+      WHERE c.closed_at IS NULL AND m.status NOT IN ('suspended', 'rejected')
+      ORDER BY COALESCE(s.sold, 0) DESC, m.created_at DESC LIMIT ?`, [limit]);
+  return rows.map((r) => ({
+    id: r.id, name: r.name, logo: r.logo, sold: Number(r.sold ?? 0),
+    last: r.w_at ? { kind: 'withdrawal', cents: Number(r.w), at: r.w_at }
+      : r.msg_at ? { kind: 'message', cents: 0, at: r.msg_at }
+      : r.sale_at ? { kind: 'sale', cents: Number(r.sale), at: r.sale_at } : null,
+  }));
+}

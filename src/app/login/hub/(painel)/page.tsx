@@ -2,10 +2,11 @@ import Link from 'next/link';
 import { db } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { ADMIN_PERIODS, getAdminOverview, getHubTotals, getHubVolume, parsePeriod, pendingWithdrawals } from '@/lib/domain/admin-metrics';
-import { gainTotals, getBoardSeries, getTopProducts, getTopSellers, salesByHour, waitingMessages } from '@/lib/domain/hub-board';
+import { beltSellers, gainTotals, getBoardSeries, getTopProducts, getTopSellers, salesByHour, waitingMessages } from '@/lib/domain/hub-board';
 import { HUB } from '@/lib/domain/hub';
 import { acquirerHealth } from '@/lib/domain/pix-route';
 import { HubAcquirersPill } from '@/components/hub-acquirers';
+import { HubBelt } from '@/components/hub-belt';
 import { HubFlow } from '@/components/hub-flow';
 import { Seg } from '@/components/seg';
 import { Empty, Flash, PaymentBadge } from '@/components/ui';
@@ -43,7 +44,7 @@ export default async function HubHome({ searchParams }: { searchParams: Promise<
   await requireAdmin();
   const sp = await searchParams;
   const period = parsePeriod(sp.periodo);
-  const [o, t, v, g, series, sellers, products, hours, waiting, messages, acquirers, recent] = await Promise.all([
+  const [o, t, v, g, series, sellers, products, hours, waiting, messages, acquirers, clients, recent] = await Promise.all([
     getAdminOverview(period),
     getHubTotals(),
     getHubVolume(period),
@@ -55,6 +56,7 @@ export default async function HubHome({ searchParams }: { searchParams: Promise<
     pendingWithdrawals(4),
     waitingMessages(4),
     acquirerHealth(),
+    beltSellers(),
     db().all<PaymentRow & { brand_name: string }>(
       `SELECT p.*, m.brand_name FROM payments p JOIN merchants m ON m.id = p.merchant_id ORDER BY p.created_at DESC LIMIT 6`,
     ),
@@ -114,6 +116,8 @@ export default async function HubHome({ searchParams }: { searchParams: Promise<
           {ADMIN_PERIODS.map((p) => <Link key={p.id} href={`${HUB}?periodo=${p.id}`} className={p.id === period ? 'on' : ''} scroll={false}>{p.label}</Link>)}
         </Seg>
       </HubFlow>
+
+      <HubBelt sellers={clients} ago={ago} />
 
       <dl className="hb-kpis">
         <div><dt>Conversão</dt><dd>{v.created.count ? pct(v.paid.count / v.created.count) : 'Sem dados'}</dd><small>{v.paid.count.toLocaleString('pt-BR')} de {many(v.created.count, 'Pix pago', 'Pix pagos')}</small></div>
