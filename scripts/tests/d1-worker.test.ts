@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import Database from 'better-sqlite3';
-import { createWorkerD1, type Db } from '../../src/lib/db';
+import { checkSameDatabase, createWorkerD1, type Db } from '../../src/lib/db';
 
 /** O Worker de verdade (cloudflare/banco/worker.js) com um D1 de mentira por baixo. */
 const KEY = 'chave-de-teste-com-mais-de-32-letras';
@@ -104,4 +104,12 @@ test('falha de rede repete a leitura uma vez, e nunca a gravação', async () =>
 test('endereço sem https e chave curta não sobem', () => {
   assert.throws(() => createWorkerD1('http://banco.test', KEY), /https/);
   assert.throws(() => createWorkerD1(URL_, 'curta'), /32/);
+});
+
+test('ao publicar, só passa se os dois caminhos chegam ao mesmo banco', async () => {
+  const fake = (rows: unknown[]) => ({ all: async () => rows }) as unknown as Db;
+  assert.ok((await checkSameDatabase(fake([{ id: 'a' }]), fake([{ id: 'a' }]))) >= 0);
+  await assert.rejects(checkSameDatabase(fake([]), fake([{ id: 'a' }])), /mesmo banco/);
+  await assert.rejects(checkSameDatabase(fake([{ id: 'b' }]), fake([{ id: 'a' }])), /mesmo banco/);
+  await assert.rejects(checkSameDatabase(fake([]), fake([])), /mesmo banco/);
 });

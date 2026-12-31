@@ -1,7 +1,8 @@
-import { db, migrate } from '../src/lib/db';
+import { checkDirectPath, db, migrate } from '../src/lib/db';
 import { checkEncryptionKey } from '../src/lib/domain/encryption';
 
 async function main() {
+  await checkDirectPath();
   await migrate();
   await checkEncryptionKey();
   // Leituras juntas (src/lib/db.ts): cada uma tem de receber a própria resposta. Se não, a versão nova não entra no ar.

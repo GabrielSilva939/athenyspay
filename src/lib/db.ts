@@ -210,6 +210,27 @@ export function db(): Db {
   return instance;
 }
 
+/**
+ * Ao publicar, com os dois caminhos configurados: a ligação direta tem de chegar ao mesmo banco da API.
+ * Compara as contas mais antigas, que não mudam com venda nova. Se não bater, a versão nova não entra no ar.
+ */
+export async function checkSameDatabase(direct: Db, api: Db): Promise<number> {
+  const sql = 'SELECT id, created_at FROM merchants ORDER BY created_at, id LIMIT 20';
+  const start = Date.now();
+  const a = await direct.all(sql);
+  const took = Date.now() - start;
+  const b = await api.all(sql);
+  const key = (rows: any[]) => rows.map((r) => `${r.id}|${r.created_at}`).join(',');
+  if (!b.length || key(a) !== key(b)) throw new Error('A ligação direta não chegou ao mesmo banco da API. Nada foi alterado.');
+  return took;
+}
+export async function checkDirectPath(): Promise<void> {
+  const e = process.env;
+  if (!e.DB_WORKER_URL || !e.DB_WORKER_KEY || !e.CLOUDFLARE_ACCOUNT_ID || !e.CLOUDFLARE_D1_DATABASE_ID || !e.CLOUDFLARE_API_TOKEN) return;
+  const took = await checkSameDatabase(createWorkerD1(e.DB_WORKER_URL.trim(), e.DB_WORKER_KEY.trim()), createD1(e.CLOUDFLARE_ACCOUNT_ID, e.CLOUDFLARE_D1_DATABASE_ID, e.CLOUDFLARE_API_TOKEN));
+  console.log(`[migrate] Ligação direta confere com o banco da API (${took} ms na primeira ida).`);
+}
+
 /** Aplica db/schema.sql. Idempotente (usa CREATE ... IF NOT EXISTS). */
 /**
  * Bancos criados antes dos novos tipos de documento têm uma restrição (CHECK) que não aceita
