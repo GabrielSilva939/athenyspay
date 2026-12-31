@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { takeStale, watchActions } from '@/lib/panel-cache';
 
@@ -75,9 +75,12 @@ export function Icon({ name }: { name: IconName }) {
 /** Menu lateral com destaque para a página atual. */
 export function SideNav({ groups }: { groups: NavGroup[] }) {
   const pathname = usePathname();
+  // Filtro e aba também são páginas guardadas.
+  const search = useSearchParams().toString();
   const router = useRouter();
   // O item clicado acende na hora, antes de a página trocar.
   const [target, setTarget] = useState<string | null>(null);
+  const first = useRef(true);
   const renewing = useRef(false);
   const [renewal, renew] = useTransition();
   const soon = groups.flatMap((g) => g.items).filter((i) => i.ready === 'soon').map((i) => i.href).join(' ');
@@ -97,10 +100,21 @@ export function SideNav({ groups }: { groups: NavGroup[] }) {
       renewing.current = true;
       renew(() => router.refresh());
     }
-    const timer = setTimeout(warm, 1200);
+    const timer = setTimeout(() => {
+      if (!first.current || !soon) return warm();
+      // A primeira página aberta fica guardada pela metade no Next. Buscar uma vez a troca pela página inteira.
+      first.current = false;
+      renewing.current = true;
+      renew(() => router.refresh());
+    }, 1200);
     return () => clearTimeout(timer);
-  }, [pathname, router, warm]);
-  useEffect(() => { if (!renewal) renewing.current = false; }, [renewal]);
+  }, [pathname, search, router, warm, soon]);
+  // Buscar de novo esvazia o que estava guardado: prepara outra vez.
+  useEffect(() => {
+    if (renewal || !renewing.current) return;
+    renewing.current = false;
+    warm();
+  }, [renewal, warm]);
 
   const at = target ?? pathname;
   return (
