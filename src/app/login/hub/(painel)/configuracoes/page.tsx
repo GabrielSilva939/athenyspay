@@ -3,6 +3,7 @@ import { requireAdmin } from '@/lib/auth';
 import { getSettings, simulationEnabled } from '@/lib/domain/settings';
 import { acquirerHealth } from '@/lib/domain/pix-route';
 import { emailProviderStatus } from '@/lib/email';
+import { db } from '@/lib/db';
 import { encryptionOn } from '@/lib/vault';
 import { countUnprotected } from '@/lib/domain/encryption';
 import { protectDataAction, saveSettingsAction } from '../../actions';
@@ -50,7 +51,7 @@ export default async function AdminSettings({ searchParams }: { searchParams: Pr
           <table>
             <tbody>
               <tr><th>Simulação de Pix</th><td className="right">{simulationEnabled() ? 'Ativa' : 'Desativada'}</td></tr>
-              <tr><th>Banco</th><td className="right">{process.env.CLOUDFLARE_D1_DATABASE_ID ? 'Cloudflare D1' : 'SQLite (local)'}</td></tr>
+              <tr><th>Banco</th><td className="right">{db().driver === 'd1' ? 'Cloudflare D1' : 'SQLite (local)'}</td></tr>
               <tr><th>Cron de manutenção</th><td className="right">{process.env.CRON_SECRET ? 'Protegido' : 'Sem CRON_SECRET'}</td></tr>
               <tr><th>Envio de e-mails</th><td className="right">{email.configured ? `${email.provider === 'smtp' ? 'SMTP' : 'Resend'} · ${email.from}` : 'Falta configurar'}</td></tr>
               <tr><th>Webhooks locais</th><td className="right">{process.env.ALLOW_LOCAL_WEBHOOKS === 'true' ? 'Permitidos (dev)' : 'Bloqueados'}</td></tr>

@@ -168,7 +168,7 @@ export async function databaseTotals(): Promise<{ engine: string; sellers: numbe
   const r = await db().first<{ sellers: number; payments: number; entries: number }>(
     'SELECT (SELECT COUNT(*) FROM merchants) AS sellers, (SELECT COUNT(*) FROM payments) AS payments, (SELECT COUNT(*) FROM ledger_entries) AS entries',
   );
-  return { engine: process.env.CLOUDFLARE_D1_DATABASE_ID ? 'Cloudflare D1' : 'SQLite (local)', sellers: Number(r?.sellers ?? 0), payments: Number(r?.payments ?? 0), entries: Number(r?.entries ?? 0) };
+  return { engine: db().driver === 'd1' ? 'Cloudflare D1' : 'SQLite (local)', sellers: Number(r?.sellers ?? 0), payments: Number(r?.payments ?? 0), entries: Number(r?.entries ?? 0) };
 }
 
 /** Uma barra do gráfico: Pix gerados naquela hora, dia ou mês, e quantos deles foram pagos. */
