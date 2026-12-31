@@ -22,7 +22,7 @@ function duration(s: number): string {
 }
 
 /** Mostrador da conversão: cada traço vale a mesma fatia de 100%, e acende um atrás do outro até a taxa. */
-function Dial({ rate, name }: { rate: number | null; name: string }) {
+export function Dial({ rate, name }: { rate: number | null; name: string }) {
   const [shown, setShown] = useState(rate);
   useEffect(() => {
     if (rate === null || matchMedia('(prefers-reduced-motion: reduce)').matches) { setShown(rate); return; }

@@ -1,6 +1,7 @@
 import { setPixRouteAction } from '@/app/login/hub/actions';
 import { LOW_RATE, type AcquirerHealth } from '@/lib/domain/pix-route';
 import { formatBRL } from '@/lib/util';
+import { Dial } from './acquirer-picker';
 import { Empty } from './ui';
 
 const pct = (n: number) => `${(n * 100).toFixed(1).replace('.', ',').replace(',0', '')}%`;
@@ -47,22 +48,30 @@ export function HubAcquirers({ list, from }: { list: AcquirerHealth[]; from: 'in
   );
 }
 
-/** Conversão das adquirentes em um botão pequeno, no canto. O resto abre por cima, no clique. */
-export function HubAcquirersPill({ list }: { list: AcquirerHealth[] }) {
+/** Um card pequeno por adquirente, com a conversão dentro do mostrador. O clique abre os detalhes e o botão de desligar. */
+export function HubAcquirerCards({ list }: { list: AcquirerHealth[] }) {
   if (!list.length) return null;
-  const on = list.filter((r) => r.on);
-  const low = on.some((r) => r.low && !r.few);
   return (
-    <div className="hb-aq">
-      <button type="button" popoverTarget="hb-aq" className={low ? 'low' : ''}>
-        {on.map((r) => <span key={r.id} className={r.low && !r.few ? 'low' : ''}>{r.institution}<b>{r.rate === null ? 'sem dados' : `${Math.round(r.rate * 100)}%`}</b></span>)}
-        {list.length > on.length ? <span>{list.length - on.length === 1 ? '1 desligada' : `${list.length - on.length} desligadas`}</span> : null}
-      </button>
+    <section className="hb-acq" aria-label="Adquirentes">
+      {list.map((r) => {
+        const low = r.on && r.low && !r.few;
+        return (
+          <button key={r.id} type="button" popoverTarget="hb-aq" className={!r.on ? 'off' : low ? 'low' : ''}>
+            <Dial rate={r.rate} name={r.institution} />
+            <span>
+              <b>{r.institution}</b>
+              <small>{r.label}{r.isDefault ? ' · padrão' : ''}</small>
+              <small className="state">{!r.on ? (r.isNew ? 'Ainda não ligada' : 'Desligada') : low ? 'Abaixo de 40%' : 'Ligada'}</small>
+              {r.total ? <small>{r.paid.toLocaleString('pt-BR')} de {r.total.toLocaleString('pt-BR')} Pix pagos</small> : null}
+            </span>
+          </button>
+        );
+      })}
       <div id="hb-aq" popover="auto">
         <h2>Adquirentes</h2>
         <p className="small">Quantos Pix de cada uma foram pagos nos últimos 30 dias.</p>
         <HubAcquirers list={list} from="inicio" />
       </div>
-    </div>
+    </section>
   );
 }
