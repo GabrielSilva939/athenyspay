@@ -43,8 +43,8 @@ export function HubAcquirers({ list, from }: { list: AcquirerHealth[]; from: 'in
             ) : <p className="only">É a única ligada. Ligue outra para poder desligar esta.</p>}
             {from === 'rotas' ? (
               <details>
-                <summary>{r.nick ? 'Mudar o apelido' : 'Dar um apelido'}</summary>
-                <form action={nameRouteAction} className="row"><input type="hidden" name="route" value={r.id} /><input name="nick" defaultValue={r.nick} maxLength={30} placeholder="Como está no parceiro" aria-label={`Apelido da ${r.institution}`} /><button type="submit" className="btn-sm">Salvar</button></form>
+                <summary>Mudar o nome</summary>
+                <form action={nameRouteAction} className="row"><input type="hidden" name="route" value={r.id} /><input name="nick" defaultValue={r.nick} maxLength={30} placeholder="Como está no parceiro" aria-label={`Nome da ${r.institution}`} /><button type="submit" className="btn-sm">Salvar</button></form>
               </details>
             ) : null}
           </section>

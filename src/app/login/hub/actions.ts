@@ -161,7 +161,7 @@ export async function nameRouteAction(fd: FormData) {
   } catch (err) {
     fail(`${HUB}/rotas`, err);
   }
-  back(`${HUB}/rotas`, 'Apelido salvo. Só a equipe vê.');
+  back(`${HUB}/rotas`, 'Nome salvo. Só a equipe vê.');
 }
 
 export async function blockSellerAction(fd: FormData) {

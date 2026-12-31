@@ -123,9 +123,9 @@ test('rota ainda escondida não aparece para liberar, e a liberação dela não 
   assert.deepEqual((await account(b)).granted.sort(), ['efi', 'medusa']);
 });
 
-test('apelido da rota só aparece para a equipe', async () => {
+test('nome da rota só aparece para a equipe', async () => {
   await d.routes.nameRoute('5', 'conta B', 'adm');
-  assert.equal((await d.routes.platformPixRoutes()).find((r: any) => r.id === '5').institution, 'Eleva 2 (conta B)');
+  assert.equal((await d.routes.platformPixRoutes()).find((r: any) => r.id === '5').institution, 'conta B');
   assert.doesNotMatch(JSON.stringify(await d.routes.listPixRoutes(a.id)), /conta B|eleva/i);
 });
 
