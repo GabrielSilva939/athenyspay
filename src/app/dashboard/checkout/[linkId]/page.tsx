@@ -45,7 +45,7 @@ export default async function CheckoutEditorPage({ params }: { params: Promise<{
   return (
     <CheckoutEditor
       link={{ id: link.id, name: link.name, active: !!link.active, url: `${appUrl()}/l/${link.id}` }}
-      back={product ? { href: `/dashboard/produtos/${product.id}/checkout`, label: product.name } : { href: '/dashboard/links', label: 'Links de pagamento' }}
+      back={product ? { href: `/dashboard/produtos/${product.id}/checkout`, label: product.name, store: `/dashboard/produtos/${product.id}/loja` } : { href: '/dashboard/links', label: 'Links de pagamento' }}
       canEdit={canOperate(merchant)}
       brand={{ name: merchant.brand_name, logo: merchant.brand_logo_url, color: brandColor }}
       layout={layout}
