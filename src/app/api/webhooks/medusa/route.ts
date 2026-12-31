@@ -6,7 +6,10 @@ export const dynamic = 'force-dynamic';
 /** Avisos da Medusa Payments. O aviso só diz que algo mudou: o pagamento é conferido na API dela antes da baixa. */
 export async function POST(req: Request) {
   const cfg = medusaConfigFromEnv();
-  if (!cfg || !verifyMedusaPostback(cfg.apiKey, new URL(req.url).searchParams)) return new Response(null, { status: 401 });
+  if (!cfg || !verifyMedusaPostback(cfg.apiKey, new URL(req.url).searchParams)) {
+    console.error(`Aviso da Medusa recusado: ${cfg ? 'endereço não confere' : 'sem chave'}`);
+    return new Response(null, { status: 401 });
+  }
   const raw = await req.text();
   if (raw.length > 100_000) return new Response(null, { status: 413 });
   try {

@@ -3,11 +3,11 @@ import { db } from '../db';
 import { seal } from '../vault';
 import { onProductPaymentPaid } from './products';
 import { buildPixCode } from '../pix';
-import { getPixProvider, pixProviderNamed } from '../providers';
+import { getPixProvider, pixProviderNamed, type ChargeStatus } from '../providers';
 import { pixRouteOrThrow } from './pix-route';
 import { assertProviderReady, newTxid } from './provider';
 import { isValidDocument, phoneWithArea } from '../document';
-import { AppError, addMinutes, assertAmountCents, isValidEmail, newId, nowIso } from '../util';
+import { AppError, addMinutes, assertAmountCents, formatBRL, isValidEmail, newId, nowIso } from '../util';
 import { allDone, runAfterResponse } from '../background';
 import { audit } from './audit';
 import { addLedgerEntry, getBalanceCents } from './ledger';
@@ -15,7 +15,7 @@ import { resolveTerms } from './terms';
 import { getSettings } from './settings';
 import { assertSafeWebhookUrl, emitEvent, savePostback } from './webhooks';
 import { sendPurchaseToMeta } from './tracking';
-import { notifyMerchantUsers, pushMessages } from './push';
+import { notifyAdmins, notifyMerchantUsers, pushMessages } from './push';
 import { deliverPurchase } from './delivery';
 import { queueCustomerNotification } from './notifications';
 import { revokeForPayment } from './students';
@@ -271,10 +271,11 @@ async function settleOverdue(paymentId: string): Promise<void> {
       const st = await provider.getCharge(ref.provider_charge_id);
       if (st.state === 'paid') {
         // Valor divergente: revisão manual, nem baixa nem expira sozinha.
-        if (st.amountCents === ref.amount_cents) await markPaid(paymentId, 'provider');
+        await settlePaid({ ...ref, payment_id: paymentId }, st);
         return;
       }
-    } catch {
+    } catch (err) {
+      await checkFailed(ref.provider, paymentId, err);
       if (Date.now() - Date.parse(ref.expires_at) < 2 * 86_400_000) return;
     }
   }
@@ -345,6 +346,44 @@ export async function markPaid(paymentId: string, source: 'simulation' | 'provid
   return true;
 }
 
+type ProviderRef = { payment_id: string; provider: string; provider_charge_id: string; amount_cents: number; status?: string };
+
+/** O parceiro diz que recebeu. Valor igual: dá baixa. Diferente: não dá baixa sozinho, mas a equipe fica sabendo na hora. */
+async function settlePaid(r: ProviderRef, st: ChargeStatus): Promise<boolean> {
+  if (st.amountCents === r.amount_cents) {
+    // Venceu aqui, mas a adquirente recebeu: volta a pendente para receber a baixa.
+    if (r.status === 'expired') await db().run(`UPDATE payments SET status = 'pending', updated_at = ? WHERE id = ? AND status = 'expired'`, [nowIso(), r.payment_id]);
+    return markPaid(r.payment_id, 'provider');
+  }
+  await alertOnce('payment.amount_mismatch', r.payment_id, { provider: r.provider, expected: r.amount_cents, received: st.amountCents ?? null }, {
+    title: 'Pix pago com valor diferente',
+    body: `Cobrança de ${formatBRL(r.amount_cents)}, recebido ${st.amountCents === undefined ? 'sem valor informado' : formatBRL(st.amountCents)}. Confira na adquirente.`,
+  });
+  return false;
+}
+
+/** A consulta ao parceiro falhou. A cobrança segue pendente e é conferida de novo, mas a falha nunca passa em silêncio. */
+async function checkFailed(provider: string, paymentId: string, err: unknown): Promise<void> {
+  const reason = err instanceof Error ? err.message.slice(0, 200) : 'erro desconhecido';
+  console.error(`Conferência do Pix falhou (${provider}, ${paymentId}): ${reason}`);
+  await alertOnce('provider.check_failed', provider, { payment: paymentId, reason }, {
+    title: 'Conferência de Pix com falha',
+    body: 'Uma adquirente não respondeu à conferência dos pagamentos. Veja em Auditoria.',
+  });
+}
+
+/** Registra e avisa a equipe no máximo uma vez por hora para o mesmo alvo. Nunca atrapalha a conferência das outras cobranças. */
+async function alertOnce(action: string, target: string, details: Record<string, unknown>, push: { title: string; body: string }): Promise<void> {
+  try {
+    if (await db().first('SELECT id FROM audit_logs WHERE action = ? AND target = ? AND created_at > ? LIMIT 1', [action, target, addMinutes(-60)])) return;
+    console.error(`${push.title}:`, target, JSON.stringify(details));
+    await audit({ merchantId: null, actorType: 'system', action, target, details });
+    await notifyAdmins({ ...push, url: '/login/hub/auditoria?ver=tudo', tag: `${action}:${target}` });
+  } catch (err) {
+    console.error('Alerta de pagamento não registrado', err instanceof Error ? err.message : '');
+  }
+}
+
 /**
  * Conferência imediata de uma cobrança no parceiro (usada pela página de pagamento enquanto o comprador espera).
  * Não depende do cron nem de webhook. Falha na consulta não quebra a página: o cron confere depois.
@@ -360,10 +399,10 @@ export async function checkProviderPayment(paymentId: string): Promise<boolean> 
   if (!provider || !r || r.status !== 'pending') return false;
   try {
     const st = await provider.getCharge(r.provider_charge_id);
-    if (st.state === 'paid' && st.amountCents === r.amount_cents) return markPaid(paymentId, 'provider');
+    if (st.state === 'paid') return await settlePaid({ ...r, payment_id: paymentId }, st);
     if (st.state === 'expired' || st.state === 'cancelled') await expirePayment(paymentId);
-  } catch {
-    // consulta falhou: segue pendente
+  } catch (err) {
+    await checkFailed(r.provider, paymentId, err);
   }
   return false;
 }
@@ -384,9 +423,8 @@ export async function confirmProviderCharge(providerName: string, chargeId: stri
   const provider = pixProviderNamed(providerName);
   if (!provider) throw new Error(`Parceiro ${providerName} sem configuração`);
   const st = await provider.getCharge(chargeId, true);
-  if (st.state === 'paid' && st.amountCents === r.amount_cents) {
-    if (r.status === 'expired') await db().run(`UPDATE payments SET status = 'pending', updated_at = ? WHERE id = ? AND status = 'expired'`, [nowIso(), r.payment_id]);
-    await markPaid(r.payment_id, 'provider');
+  if (st.state === 'paid') {
+    await settlePaid({ ...r, provider: providerName, provider_charge_id: chargeId }, st);
   } else if (r.status === 'pending' && (st.state === 'expired' || st.state === 'cancelled')) {
     await expirePayment(r.payment_id);
   }
@@ -403,42 +441,56 @@ export async function recordProviderDispute(providerName: string, chargeId: stri
   if (r) await audit({ merchantId: r.merchant_id, actorType: 'system', action: 'payment.dispute', target: r.payment_id, details: { provider: providerName, event } });
 }
 
+/** Consultas ao mesmo tempo: uma adquirente lenta não segura a fila inteira. */
+const AT_ONCE = 6;
+
 /**
  * Confirma no parceiro as cobranças pendentes criadas por ele. Não depende de webhook: consulta a cobrança.
  * Só marca como paga quando o valor recebido é igual ao da cobrança.
- * `sample` sorteia as cobranças: com muitas pendentes, todas são conferidas ao longo das chamadas.
+ * Quem acabou de gerar o Pix costuma pagar em minutos, então dois terços do limite vão para as mais novas.
+ * O resto é sorteado entre as outras: com muitas pendentes, todas são conferidas ao longo das chamadas.
  */
-export async function reconcileProviderPayments(limit = 100, sample = false): Promise<{ checked: number; paid: number; expired: number; failed: number }> {
-  const rows = await db().all<{ payment_id: string; provider: string; provider_charge_id: string; amount_cents: number }>(
-    `SELECT r.payment_id, r.provider, r.provider_charge_id, p.amount_cents
-       FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id
-      WHERE p.status = 'pending'
-      ORDER BY ${sample ? 'RANDOM()' : 'p.created_at'} LIMIT ?`,
-    [limit],
-  );
-  let paid = 0;
-  let expired = 0;
-  let failed = 0;
-  for (const r of rows) {
-    // Uma cobrança com erro na consulta não pode travar as demais.
-    let status;
-    try {
-      const provider = pixProviderNamed(r.provider);
-      if (!provider) throw new Error('Parceiro sem configuração');
-      status = await provider.getCharge(r.provider_charge_id);
-    } catch {
-      failed++;
-      continue;
+export async function reconcileProviderPayments(limit = 100): Promise<{ checked: number; paid: number; expired: number; failed: number }> {
+  const pick = (where: string, order: string, params: unknown[]) =>
+    db().all<ProviderRef>(
+      `SELECT r.payment_id, r.provider, r.provider_charge_id, p.amount_cents, p.status
+         FROM payment_provider_refs r JOIN payments p ON p.id = r.payment_id
+        WHERE ${where} ORDER BY ${order} LIMIT ?`,
+      params,
+    );
+  const [newest, late, others] = await Promise.all([
+    pick(`p.status = 'pending'`, 'p.created_at DESC', [Math.ceil((limit * 2) / 3)]),
+    // A adquirente pode demorar a registrar: as vencidas do último dia ainda são conferidas.
+    pick(`p.status = 'expired' AND p.expires_at > ?`, 'RANDOM()', [addMinutes(-24 * 60), Math.floor(limit / 8)]),
+    pick(`p.status = 'pending'`, 'RANDOM()', [limit]),
+  ]);
+  const queue = [...new Map([...newest, ...late, ...others].map((r) => [r.payment_id, r])).values()].slice(0, limit);
+  const done = { checked: queue.length, paid: 0, expired: 0, failed: 0 };
+  const answers: Record<string, number> = {};
+  const work = async () => {
+    for (let r = queue.shift(); r; r = queue.shift()) {
+      // Uma cobrança com erro na consulta não pode travar as demais.
+      try {
+        const provider = pixProviderNamed(r.provider);
+        if (!provider) throw new Error('Parceiro sem configuração');
+        const st = await provider.getCharge(r.provider_charge_id);
+        const answer = `${r.provider} ${st.state}`;
+        answers[answer] = (answers[answer] ?? 0) + 1;
+        if (st.state === 'paid') {
+          if (await settlePaid(r, st)) done.paid++;
+        } else if (r.status === 'pending' && (st.state === 'expired' || st.state === 'cancelled')) {
+          await expirePayment(r.payment_id);
+          done.expired++;
+        }
+      } catch (err) {
+        done.failed++;
+        await checkFailed(r.provider, r.payment_id, err);
+      }
     }
-    if (status.state === 'paid') {
-      if (status.amountCents !== r.amount_cents) continue; // valor divergente: revisão manual, não baixa automática
-      if (await markPaid(r.payment_id, 'provider')) paid++;
-    } else if (status.state === 'expired' || status.state === 'cancelled') {
-      await expirePayment(r.payment_id);
-      expired++;
-    }
-  }
-  return { checked: rows.length, paid, expired, failed };
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, work));
+  if (done.checked) console.log('Pix conferidos na adquirente:', JSON.stringify({ ...answers, falhas: done.failed }));
+  return done;
 }
 
 export async function refundPayment(merchant: MerchantRow, paymentId: string, actor: { type: 'api' | 'merchant'; id?: string | null }) {
