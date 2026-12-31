@@ -51,6 +51,7 @@ before(async () => {
     routes: require('../../src/lib/domain/pix-route'),
   };
   await d.db.migrate();
+  await d.db.db().run("INSERT INTO settings (key, value) VALUES ('pix_new_accounts', 'all')");
   [a, b] = [await loja(1, '11222333000181'), await loja(2, '11444777000161')];
   d.partners.setPixProviderForTests(efi, [eleva]);
 });
@@ -130,12 +131,12 @@ test('rota desligada pela plataforma aparece em manutenção e volta para a padr
   assert.equal((await pay(a)).pix_code, 'PIX-efi');
   const seen = await d.routes.listPixRoutes(a.id);
   assert.deepEqual([seen.current, seen.paused, seen.routes.map((r: any) => r.on)], ['1', '2', [true, false]]);
-  assert.deepEqual(await d.routes.pausedAcquirer(a.id), { label: 'Adquirente 2', using: 'Adquirente 1' });
-  assert.equal(await d.routes.pausedAcquirer(b.id), null);
+  assert.deepEqual(await d.routes.acquirerNotice(a.id), { label: 'Adquirente 2', using: 'Adquirente 1' });
+  assert.equal(await d.routes.acquirerNotice(b.id), null);
   await assert.rejects(d.routes.choosePixRoute(b.id, '2', 'u'), /não está disponível/);
   await d.routes.setPixRouteOn('2', true, 'adm');
   assert.equal((await pay(a)).pix_code, 'PIX-eleva');
-  assert.deepEqual((await d.routes.platformPixRoutes()).map((r: any) => [r.id, r.on, r.merchants]), [['1', true, 1], ['2', true, 1]]);
+  assert.deepEqual((await d.routes.platformPixRoutes()).map((r: any) => [r.id, r.on, r.merchants]), [['1', true, 2], ['2', true, 2]]);
 });
 
 test('desligar a padrão leva todos para a outra, e a última ligada não pode ser desligada', async () => {
@@ -144,7 +145,7 @@ test('desligar a padrão leva todos para a outra, e a última ligada não pode s
   await d.routes.setPixRouteOn('1', false, 'adm');
   assert.equal((await pay(b)).pix_code, 'PIX-eleva');
   assert.equal((await d.routes.pixNeeds(b.id)).payer, true, 'o checkout passa a pedir CPF e e-mail');
-  assert.deepEqual(await d.routes.pausedAcquirer(b.id), { label: 'Adquirente 1', using: 'Adquirente 2' });
+  assert.deepEqual(await d.routes.acquirerNotice(b.id), { label: 'Adquirente 1', using: 'Adquirente 2' });
   await assert.rejects(pay(b, { keepSale: true, actor: { type: 'api' }, customerDocument: null }), /CPF ou CNPJ/, 'a desligada não recebe nem a venda da API');
   await assert.rejects(d.routes.setPixRouteOn('2', false, 'adm'), /única adquirente ligada/);
   await d.routes.setPixRouteOn('1', true, 'adm');

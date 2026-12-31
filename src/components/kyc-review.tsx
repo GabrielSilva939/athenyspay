@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { findFace } from '@/lib/face';
+import { RoutePick } from './hub-routes';
+import type { RouteOption } from '@/lib/domain/pix-route';
 import { SubmitButton } from './client-ui';
 
 export interface ReviewDoc { id: string; kind: string; label: string; state: string; pdf: boolean; sentAt: string; note: string | null }
@@ -157,11 +159,16 @@ function FixForm({ merchantId, docs, after, action, onClose }: { merchantId: str
 }
 
 /** Conferência do cadastro: todas as fotos, os dados e a decisão na mesma tela. */
-export function KycReview({ merchantId, name, docs, missing, blank, data, after, approve, fix }: {
+export function KycReview({ merchantId, name, docs, missing, blank, data, after, routes, approve, fix }: {
   merchantId: string; name: string; docs: ReviewDoc[]; missing: string[]; blank: string[]; data: string[][];
   /** Próximo da fila, para abrir depois da decisão. */
-  after: string; approve: Action; fix: Action;
+  after: string;
+  /** Rotas do Pix que a conta vai poder usar depois de aprovada. `null` sem adquirente configurada. */
+  routes: { options: RouteOption[]; granted: string[]; primary: string } | null;
+  approve: Action; fix: Action;
 }) {
+  // Conta ainda sem rota: todas as ligadas já vêm marcadas, para a aprovação não deixar o seller sem Pix por esquecimento.
+  const [pix, setPix] = useState(() => ({ granted: routes?.granted.length ? routes.granted : routes?.options.filter((o) => o.on).map((o) => o.provider) ?? [], primary: routes?.primary ?? '' }));
   const [at, setAt] = useState<number | null>(null);
   const [fixing, setFixing] = useState(false);
   const [photos, retry] = usePhotos(docs.filter((d) => !d.pdf).map((d) => d.id).join(' '));
@@ -185,10 +192,16 @@ export function KycReview({ merchantId, name, docs, missing, blank, data, after,
         {front && selfie ? <Faces doc={front} selfie={selfie} /> : null}
         <dl>{data.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       </div>
+      {routes ? (
+        <div className="kr-routes">
+          <span><b>Rotas do Pix</b><small>{pix.granted.length ? 'Por onde esta conta vai poder vender' : 'Sem rota, a conta é aprovada mas não gera Pix'}</small></span>
+          <div className="rt"><RoutePick form="aprovar" options={routes.options} granted={pix.granted} primary={pix.primary} name={name} onChange={(granted, primary) => setPix({ granted, primary })} /></div>
+        </div>
+      ) : null}
       <div className="kr-bar">
         <span className={missing.length ? 'wait' : undefined}><b>{name}</b><small>{missing.length ? `Falta enviar: ${missing.join(', ')}` : 'Aprovar libera a conta e aprova as fotos'}</small></span>
         <button type="button" className="btn" onClick={() => setFixing(true)}>Pedir correção</button>
-        <form action={approve}><input type="hidden" name="id" value={merchantId} /><input type="hidden" name="after" value={after} /><SubmitButton className="btn-primary" pendingLabel="Aprovando…" disabled={missing.length > 0}>Aprovar</SubmitButton></form>
+        <form action={approve} id="aprovar">{routes ? <input type="hidden" name="routes_form" value="1" /> : null}<input type="hidden" name="id" value={merchantId} /><input type="hidden" name="after" value={after} /><SubmitButton className="btn-primary" pendingLabel="Aprovando…" disabled={missing.length > 0}>Aprovar</SubmitButton></form>
       </div>
       {at === null ? null : <PhotoViewer docs={docs} photos={photos} at={at} onAt={setAt} onClose={() => setAt(null)} onRetry={retry} />}
       {fixing ? <FixForm merchantId={merchantId} docs={docs} after={after} action={fix} onClose={() => setFixing(false)} /> : null}

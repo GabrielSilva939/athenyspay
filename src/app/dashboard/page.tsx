@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requireMerchant } from '@/lib/auth';
 import { getMerchantStats, listPayments } from '@/lib/domain/payments';
 import { getAvailableBalanceCents, pendingIncomingCents } from '@/lib/domain/ledger';
-import { pausedAcquirer } from '@/lib/domain/pix-route';
+import { acquirerNotice } from '@/lib/domain/pix-route';
 import { isDemoEmail } from '@/lib/demo';
 import { Empty, Kpi, Money, PageHead, PaymentBadge } from '@/components/ui';
 import { formatDateTime, formatBRL } from '@/lib/util';
@@ -25,7 +25,7 @@ export default async function DashboardHome() {
     getAvailableBalanceCents(merchant.id),
     listPayments({ merchantId: merchant.id, limit: 6 }),
     demo ? pendingIncomingCents(merchant.id) : Promise.resolve(0),
-    pausedAcquirer(merchant.id),
+    acquirerNotice(merchant.id),
     approved ? null : getProfile(merchant.id),
     approved ? null : getKycItems(merchant),
   ]);
@@ -41,7 +41,9 @@ export default async function DashboardHome() {
         </div>
       ) : null}
       {steps ? <AccountTrack status={merchant.status} reason={merchant.status_reason} steps={steps} /> : null}
-      {paused ? (
+      {paused === 'blocked' ? (
+        <div className="notice"><strong>Seu Pix ainda não está liberado.</strong> A equipe da Athenys libera na aprovação do cadastro. <Link href="/dashboard/suporte?assunto=rotas">Falar com o suporte</Link></div>
+      ) : paused ? (
         <div className="notice"><strong>{paused.label} em manutenção.</strong> Estamos arrumando. Enquanto isso, seu Pix sai pela {paused.using}. <Link href="/dashboard/adquirentes">Ver adquirentes</Link></div>
       ) : null}
       <PageHead

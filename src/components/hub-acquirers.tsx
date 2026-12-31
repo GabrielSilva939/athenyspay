@@ -1,4 +1,4 @@
-import { setPixRouteAction } from '@/app/login/hub/actions';
+import { nameRouteAction, setPixRouteAction } from '@/app/login/hub/actions';
 import { LOW_RATE, type AcquirerHealth } from '@/lib/domain/pix-route';
 import { formatBRL } from '@/lib/util';
 import { Dial } from './acquirer-picker';
@@ -15,7 +15,7 @@ function state(r: AcquirerHealth): string {
 }
 
 /** Conversão de cada adquirente nos últimos 30 dias, com o limite de 40% marcado na barra, e o botão de desligar. */
-export function HubAcquirers({ list, from }: { list: AcquirerHealth[]; from: 'inicio' | 'config' }) {
+export function HubAcquirers({ list, from }: { list: AcquirerHealth[]; from: 'inicio' | 'config' | 'rotas' }) {
   if (!list.length) return <Empty>Nenhuma adquirente configurada.</Empty>;
   const next = (id: string) => list.find((r) => r.on && r.id !== id && r.isDefault) ?? list.find((r) => r.on && r.id !== id);
   return (
@@ -26,8 +26,8 @@ export function HubAcquirers({ list, from }: { list: AcquirerHealth[]; from: 'in
         return (
           <section key={r.id} className={!r.on ? 'off' : r.low ? 'low' : ''}>
             <header>
-              <h3>{r.institution}<small>{r.label}{r.isDefault ? ' · padrão' : ''}</small></h3>
-              <b>{r.rate === null ? 'Sem dados' : pct(r.rate)}</b>
+              <h3>{r.institution}<small>{r.label}{r.isDefault ? ' · padrão' : ''}{from === 'rotas' ? ` · ${r.merchants} ${r.merchants === 1 ? 'conta' : 'contas'}` : ''}</small></h3>
+              <b className={r.rate === null ? 'none' : undefined}>{r.rate === null ? 'Sem dados' : pct(r.rate)}</b>
             </header>
             <div className="meter" aria-hidden="true"><i style={{ width: `${(r.rate ?? 0) * 100}%` }} /><u style={{ left: `${LOW_RATE * 100}%` }} /></div>
             <p className="state">{state(r)}</p>
@@ -37,10 +37,16 @@ export function HubAcquirers({ list, from }: { list: AcquirerHealth[]; from: 'in
             ) : other ? (
               <details>
                 <summary className={r.low ? 'strong' : ''}>Desligar para arrumar</summary>
-                <p>Quem usa a {r.institution} passa na hora para a {other.institution} e vê a {r.label} em manutenção.{(other.needsPayer && !r.needsPayer) || (other.needsPhone && !r.needsPhone) ? ` Na ${other.institution}, o comprador precisa informar CPF${other.needsPhone ? ', e-mail e celular' : ' e e-mail'}.` : ''}</p>
+                <p>Quem usa a {r.institution} passa na hora para a próxima rota liberada na conta dele, em geral a {other.institution}, e vê a {r.label} em manutenção. Conta que só tem esta rota fica sem Pix até você ligar de novo.{(other.needsPayer && !r.needsPayer) || (other.needsPhone && !r.needsPhone) ? ` Na ${other.institution}, o comprador precisa informar CPF${other.needsPhone ? ', e-mail e celular' : ' e e-mail'}.` : ''}</p>
                 <form action={setPixRouteAction}>{hidden}<button type="submit" className="btn-sm btn-danger">Desligar agora</button></form>
               </details>
             ) : <p className="only">É a única ligada. Ligue outra para poder desligar esta.</p>}
+            {from === 'rotas' ? (
+              <details>
+                <summary>{r.nick ? 'Mudar o apelido' : 'Dar um apelido'}</summary>
+                <form action={nameRouteAction} className="row"><input type="hidden" name="route" value={r.id} /><input name="nick" defaultValue={r.nick} maxLength={30} placeholder="Como está no parceiro" aria-label={`Apelido da ${r.institution}`} /><button type="submit" className="btn-sm">Salvar</button></form>
+              </details>
+            ) : null}
           </section>
         );
       })}

@@ -3,7 +3,6 @@ import { db } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { HUB } from '@/lib/domain/hub';
 import { manualPayoutsOn } from '@/lib/domain/settings';
-import { WITHDRAWAL_FEE_CENTS } from '@/lib/pricing';
 import { CopyButton, SubmitButton } from '@/components/client-ui';
 import { Seg } from '@/components/seg';
 import { HubConfirm } from '@/components/hub-confirm';
@@ -15,7 +14,7 @@ import { manualPayoutsAction, reviewWithdrawalAction } from '../../actions';
 export const dynamic = 'force-dynamic';
 
 const FILTERS = [['', 'Em aberto'], ['paid', 'Pagos'], ['rejected', 'Recusados']] as const;
-type Row = WithdrawalRow & { brand_name: string; balance: number };
+type Row = WithdrawalRow & { brand_name: string; balance: number; fee: number };
 
 function Act({ id, op, children, className, pendingLabel }: { id: string; op: string; children: React.ReactNode; className: string; pendingLabel: string }) {
   return (
@@ -32,7 +31,8 @@ export default async function HubWithdrawals({ searchParams }: { searchParams: P
   const status = FILTERS.find(([v]) => v === sp.status)?.[0] ?? '';
   const [rows, totals, manual] = await Promise.all([
     db().all<Row>(
-      `SELECT w.*, m.brand_name, (SELECT COALESCE(SUM(amount_cents), 0) FROM ledger_entries l WHERE l.merchant_id = w.merchant_id) AS balance
+      `SELECT w.*, m.brand_name, (SELECT COALESCE(SUM(amount_cents), 0) FROM ledger_entries l WHERE l.merchant_id = w.merchant_id) AS balance,
+              COALESCE((SELECT -f.amount_cents FROM ledger_entries f WHERE f.type = 'fee' AND f.ref_id = w.id || ':wfee'), 0) AS fee
          FROM withdrawals w JOIN merchants m ON m.id = w.merchant_id
         WHERE ${status ? 'w.status = ?' : `w.status IN ('requested', 'approved')`}
         ORDER BY ${status ? 'w.updated_at DESC' : `w.status = 'requested' DESC, w.created_at`} LIMIT 200`,
@@ -65,7 +65,7 @@ export default async function HubWithdrawals({ searchParams }: { searchParams: P
       <div className="hub-tools"><Seg as="nav" aria-label="Situação">{FILTERS.map(([v, label]) => <Link key={v} href={`${HUB}/saques${v ? `?status=${v}` : ''}`} className={v === status ? 'on' : ''}>{label}</Link>)}</Seg></div>
       {rows.length ? rows.map((w) => (
         <article className="hub-wd" key={w.id} id={w.id}>
-          <div><b>{formatBRL(w.amount_cents)}</b><small>taxa {formatBRL(WITHDRAWAL_FEE_CENTS)} já descontada do saldo</small></div>
+          <div><b>{formatBRL(w.amount_cents)}</b><small>taxa {formatBRL(Number(w.fee))} já descontada do saldo</small></div>
           <div><Link href={`${HUB}/sellers/${w.merchant_id}`}>{w.brand_name}</Link><small>{formatDateTime(w.created_at)} · saldo depois do saque {formatBRL(Number(w.balance))}</small></div>
           <div><span className="mono">{w.pix_key}</span> <CopyButton text={w.pix_key} label="Copiar chave" /></div>
           {w.status === 'requested' || w.status === 'approved' ? (
