@@ -54,7 +54,8 @@ export function CheckoutEditor({
   link, back, canEdit, brand, layout, salesCount, productGuarantee, initial, preview, save, addBump, removeBump, upload,
 }: {
   link: { id: string; name: string; active: boolean; url: string };
-  back: { href: string; label: string };
+  /** `store`: página do produto que liga o checkout ao site da loja. */
+  back: { href: string; label: string; store?: string };
   canEdit: boolean;
   brand: { name: string; logo: string | null; color: string };
   /** Layout do construtor. Quando existe, as cores vêm dele. */
@@ -268,6 +269,7 @@ export function CheckoutEditor({
           <Section title="Dados do comprador" hint={required.length ? `Nome, e-mail e ${required.join(' e ')}` : 'Só nome e e-mail obrigatórios'} {...section('campos')}>
             <Toggle label="Celular obrigatório" hint="Necessário para recuperar a venda pelo WhatsApp." checked={v.requirePhone} onChange={(on) => set({ requirePhone: on })} />
             <Toggle label="CPF obrigatório" hint="Peça só se precisar: cada campo a mais reduz as vendas." checked={v.requireDocument} onChange={(on) => set({ requireDocument: on })} />
+            {back.store ? <p className="small muted">Seu site já pede estes dados? <Link href={back.store}>Use os dados da loja própria</Link> e o checkout não pergunta de novo.</p> : null}
           </Section>
 
           <Section title="Order bump" hint={preview.bumps.length ? `${preview.bumps.length} ${preview.bumps.length === 1 ? 'oferta' : 'ofertas'}` : 'Nenhuma oferta extra'} {...section('bump')}>

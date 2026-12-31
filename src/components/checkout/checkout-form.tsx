@@ -5,7 +5,7 @@ import { AddressFields } from '@/components/address-fields';
 import type { BarTimer } from '@/lib/checkout-layout';
 import type { CheckoutItem } from '@/lib/checkout-api';
 import { isValidDocument } from '@/lib/document';
-import { ASK_ALL, type Ask, type Handoff } from '@/lib/handoff';
+import { ASK_ALL, hideDocument, hidePhone, type Ask, type Handoff } from '@/lib/handoff';
 import { maskZip } from '@/lib/viacep';
 import type { CheckoutPerks, OrderChoice, PhysicalOffer, PixOrder } from '@/lib/physical';
 import { PhysicalCheckout } from './physical-checkout';
@@ -101,6 +101,18 @@ function StandardCheckout(props: CheckoutProps) {
   const total = subtotal - discount - storeOff;
   const ask = props.ask ?? ASK_ALL;
   const asks = ask.customer || ask.document;
+  // O que a página da loja já perguntou não é perguntado de novo: aparece resumido, e o comprador só preenche o que faltar.
+  const [editing, setEditing] = useState(false);
+  const from = editing || props.ask ? null : buyer;
+  const has = {
+    name: (from?.name.length ?? 0) >= 2,
+    email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(from?.email ?? ''),
+    phone: !!from && (from.phone.length >= 10 || !(props.requirePhone || askAddress)),
+    document: !!from && (isValidDocument(from.document) || !(props.requireDocument || from.document)),
+    address: !!from && from.zip.length === 8 && !!(from.street && from.number && from.district && from.city && from.state),
+  };
+  const known = has.name || has.email;
+  const showAddress = askAddress && !has.address;
 
   function toggleBump(id: string) {
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
@@ -115,12 +127,14 @@ function StandardCheckout(props: CheckoutProps) {
       const r = await props.pay(fd);
       if (r?.error) {
         setError(r.error);
+        // Um dado que veio da loja pode ser o motivo: os campos abrem para o comprador corrigir.
+        setEditing(true);
         requestAnimationFrame(() => errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
       }
     });
   }
 
-  const steps = useMemo(() => ['Seus dados', ...(askAddress ? ['Entrega'] : []), 'Pagamento'], [askAddress]);
+  const steps = useMemo(() => ['Seus dados', ...(showAddress ? ['Entrega'] : []), 'Pagamento'], [showAddress]);
 
   return (
     <div className="ck-grid">
@@ -188,26 +202,34 @@ function StandardCheckout(props: CheckoutProps) {
         <section className="ck-card">
           <h2 className="ck-h"><span>1</span> Seus dados</h2>
           {asks ? null : <p className="ck-known"><b>{buyer?.name}</b>{[buyer?.email, props.seen?.phone].filter(Boolean).join(' · ')}{props.seen?.document ? <span>{props.seen.document.length > 14 ? 'CNPJ' : 'CPF'} {props.seen.document}</span> : null}</p>}
+          {known ? (
+            <div className="ck-known ck-came">
+              <p><b>{from?.name || from?.email}</b>{[from?.name && has.email ? from.email : '', hidePhone(from?.phone ?? '')].filter(Boolean).join(' · ')}{has.document && from?.document ? <span>{from.document.length > 11 ? 'CNPJ' : 'CPF'} {hideDocument(from.document)}</span> : null}{askAddress && has.address ? <span>{from?.street}, {from?.number}, {from?.city} - {from?.state}</span> : null}</p>
+              <button type="button" onClick={() => setEditing(true)}>Alterar</button>
+            </div>
+          ) : null}
           {ask.customer ? (<>
-          <label>Nome completo<input name="name" required minLength={2} maxLength={120} autoComplete="name" placeholder="Como está no documento" defaultValue={buyer?.name} /></label>
-          <label>E-mail<input name="email" type="email" required autoComplete="email" placeholder="voce@email.com" defaultValue={buyer?.email} /></label>
-          {props.confirmEmail ? (
+          {has.name ? <input type="hidden" name="name" value={from!.name} /> : <label>Nome completo<input name="name" required minLength={2} maxLength={120} autoComplete="name" placeholder="Como está no documento" defaultValue={buyer?.name} /></label>}
+          {has.email ? <><input type="hidden" name="email" value={from!.email} /><input type="hidden" name="emailConfirm" value={from!.email} /></> : <label>E-mail<input name="email" type="email" required autoComplete="email" placeholder="voce@email.com" defaultValue={buyer?.email} /></label>}
+          {props.confirmEmail && !has.email ? (
             <label>Confirme o e-mail<input name="emailConfirm" type="email" required autoComplete="off" placeholder="Digite o e-mail de novo" onPaste={(e) => e.preventDefault()} /></label>
           ) : null}
           </>) : null}
-          {asks ? <div className="form-row">
-            {ask.customer ? <label>
+          {asks ? <div className={has.phone && has.document ? undefined : 'form-row'}>
+            {has.phone ? <input type="hidden" name="phone" value={phone} /> : ask.customer ? <label>
               Celular{props.requirePhone || askAddress ? '' : ' (opcional)'}
               <input name="phone" inputMode="tel" autoComplete="tel" required={props.requirePhone || askAddress} value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} placeholder="(11) 90000-0000" />
             </label> : null}
-            {ask.document ? <label>
+            {has.document ? <input type="hidden" name="document" value={doc} /> : ask.document ? <label>
               CPF{props.requireDocument ? '' : ' (opcional)'}
               <input ref={docRef} name="document" inputMode="numeric" required={props.requireDocument} value={doc} onChange={(e) => setDoc(maskDocument(e.target.value))} placeholder="000.000.000-00" />
             </label> : null}
           </div> : null}
         </section>
 
-        {askAddress ? (
+        {askAddress && has.address ? (
+          <>{(['zip', 'street', 'number', 'complement', 'district', 'city', 'state'] as const).map((k) => <input key={k} type="hidden" name={k} value={from![k]} />)}</>
+        ) : showAddress ? (
           <section className="ck-card">
             <h2 className="ck-h"><span>2</span> Entrega</h2>
             <AddressFields defaults={{ ...buyer, zip: maskZip(buyer?.zip ?? '') }} />

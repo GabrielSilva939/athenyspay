@@ -26,6 +26,7 @@ export function ProductNav({ base, offers, bumps, members, physical }: { base: s
         ...(physical ? [{ href: `${base}/variacoes`, label: 'Variações' }] : []),
         { href: `${base}/pagamento`, label: 'Pagamento' },
         { href: `${base}/entrega`, label: 'Entrega' },
+        { href: `${base}/loja`, label: 'Loja própria' },
         ...(members ? [{ href: `${base}/membros`, label: 'Área de membros' }] : []),
       ],
     },

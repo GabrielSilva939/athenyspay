@@ -8,7 +8,7 @@ export const metadata = { title: 'Personalizar checkout' };
 
 export default async function CheckoutsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { product } = await loadProduct(id);
+  const { product, base } = await loadProduct(id);
   const offers = await listOffers(product);
   return (
     <>
@@ -36,6 +36,7 @@ export default async function CheckoutsPage({ params }: { params: Promise<{ id: 
           </tbody>
         </table>
       </div>
+      <p className="ol-hint muted">Seu site já pede nome, CPF ou endereço? <Link href={`${base}/loja`}>Use os dados da loja própria</Link> e o checkout não pergunta de novo.</p>
     </>
   );
 }

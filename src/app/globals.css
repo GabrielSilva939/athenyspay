@@ -1645,6 +1645,15 @@ img, svg, video { max-width: 100%; }
 .op-links { list-style: none; margin: 12px 0 0; padding: 0; } .op-links li { display: grid; grid-template-columns: minmax(90px, 160px) minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 9px 0; border-top: 1px solid var(--border); font-size: 14px; } .op-links code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 @media (max-width: 560px) { .op-links li { grid-template-columns: minmax(0, 1fr) auto; } .op-links code { display: none; } }
 
+/* Loja própria, dentro do produto: o que o site já pergunta, o código e o teste. */
+.ol-tabs { margin-top: 14px; } .ol .code-block { margin: 14px 0; } .ol .code-block pre { max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ol-names { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 22px; margin: 4px 0 0; padding: 0; list-style: none; } .ol-names li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; } .ol-names span { color: var(--muted); }
+.ol .st-side img { width: 100%; max-height: 110px; margin-bottom: 8px; border-radius: 10px; object-fit: cover; } .ol .st-side small { margin-top: auto; }
+.ol-offer { max-width: 340px; margin: 0 0 22px; } .ol-more { margin-top: 38px; padding-top: 20px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; } .ol-more p { margin: 0; max-width: 62ch; font-size: 14px; } .ol-more b { color: var(--text); }
+@media (min-width: 481px) { .ca.ol fieldset { flex-wrap: nowrap; } .ca.ol .ca-pick { flex: none; } }
+.ol-hint, .ca section > .ol-hint { margin: 16px 0 0; font-size: 14px; } .ca.ol { margin-top: 26px; }
+.pd-main .ca { grid-template-columns: minmax(0, 1fr); gap: 34px; } @media (min-width: 1280px) { .pd-main .ca { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 36px; } }
+
 /* Checkout na sua loja (API): quem pede cada dado, com o exemplo de código ao lado. */
 .ca { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 48px; align-items: start; }
 .ca > * { min-width: 0; }
@@ -1663,6 +1672,8 @@ img, svg, video { max-width: 100%; }
 .ca-path li { counter-increment: ca; display: flex; align-items: center; gap: 9px; font-weight: 550; font-size: 14.5px; }
 .ca-path li::before { content: counter(ca); width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; border: 1px solid var(--orange); color: var(--orange); }
 .ca .code-block { margin: 20px 0 14px; } .ca .code-block pre { max-height: 460px; overflow: auto; }
+.ck-came { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 4px; } .ck-came p { margin: 0; min-width: 0; overflow-wrap: anywhere; } .ck-came button { flex: none; padding: 0; border: 0; background: none; color: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.ck-came ~ label, .ck-came ~ .form-row { margin-top: 14px; }
 .ck-known b { display: block; font-size: 16px; } .ck-known span { display: block; } .ck-known { margin: 0; }
 .st-new { margin-bottom: 20px; }
 .st-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; max-width: 640px; margin-bottom: 26px; } .st-form label { flex: 1 1 260px; margin: 0; } .st-form input { width: 100%; margin-top: 7px; } .st-form p { flex-basis: 100%; margin: 0; }
