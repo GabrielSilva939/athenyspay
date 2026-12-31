@@ -11,19 +11,13 @@ import { HubBelt } from '@/components/hub-belt';
 import { HubFlow } from '@/components/hub-flow';
 import { Seg } from '@/components/seg';
 import { Empty, Flash, PaymentBadge } from '@/components/ui';
-import { formatBRL, formatDateTime } from '@/lib/util';
+import { ago, formatBRL, formatDateTime } from '@/lib/util';
 import type { PaymentRow } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
 const pct = (n: number) => `${(n * 100).toFixed(1).replace('.', ',').replace(',0', '')}%`;
 const many = (n: number, one: string, other: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : other}`;
-
-function ago(iso: string): string {
-  const min = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60_000));
-  if (min < 60) return `há ${Math.max(1, min)} min`;
-  return min < 1440 ? `há ${Math.floor(min / 60)} h` : `há ${many(Math.floor(min / 1440), 'dia', 'dias')}`;
-}
 
 /** Diferença para o período anterior. Sem base para comparar, diz que é novo ou não mostra nada. */
 function Delta({ now, before, than }: { now: number; before: number | null; than?: string }) {

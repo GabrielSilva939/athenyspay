@@ -79,6 +79,14 @@ export async function submitForReview(merchant: MerchantRow): Promise<void> {
   await notifyAdmins({ title: 'Cadastro para aprovar', body: merchant.brand_name, url: `/login/hub/sellers/${merchant.id}`, tag: `cadastro:${merchant.id}` });
 }
 
+/** Fila de cadastros para aprovar, do que espera há mais tempo para o mais novo. */
+export async function reviewQueue(): Promise<{ id: string; brand_name: string }[]> {
+  return db().all<{ id: string; brand_name: string }>(
+    `SELECT m.id, m.brand_name FROM merchants m LEFT JOIN merchant_controls c ON c.merchant_id = m.id
+      WHERE m.status = 'under_review' AND c.closed_at IS NULL ORDER BY m.updated_at, m.id LIMIT 300`,
+  );
+}
+
 export type ReviewAction = 'approve' | 'reject';
 
 const TRANSITIONS: Record<ReviewAction, { from: string; to: string }> = {

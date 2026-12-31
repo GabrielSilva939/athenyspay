@@ -269,3 +269,25 @@ export async function reviewKycFile(fileId: string, op: 'approve' | 'reject', ad
     }
   }
 }
+
+/**
+ * Pedido de correção da equipe: devolve o cadastro com o motivo. `wrong` traz as fotos a refazer e, se for o caso, "dados".
+ * O seller corrige e o cadastro volta sozinho para a fila.
+ */
+export async function askForFix(merchantId: string, wrong: string[], note: string, adminId: string): Promise<void> {
+  const reason = note.trim();
+  if (reason.length < 3) throw new AppError('Escreva o motivo. O seller vê esse texto.', 400, 'reason_required');
+  const merchant = await db().first<Pick<MerchantRow, 'id' | 'document' | 'status'>>('SELECT id, document, status FROM merchants WHERE id = ?', [merchantId]);
+  if (!merchant) throw new AppError('Loja não encontrada.', 404, 'not_found');
+  if (merchant.status !== 'under_review') throw new AppError('Este cadastro já foi analisado.', 409, 'invalid_state');
+  // Só fotos desta loja que ainda esperam análise: o resto do que vier no pedido é ignorado.
+  const photos = (await getKycItems(merchant)).filter((i) => i.file && i.state === 'pending' && wrong.includes(i.file.id));
+  const labels = [...photos.map((i) => i.label), ...(wrong.includes('dados') ? ['Dados do cadastro'] : [])];
+  if (!labels.length) throw new AppError('Marque o que precisa corrigir.', 400, 'nothing_selected');
+  for (const item of photos) await reviewKycFile(item.file!.id, 'reject', adminId, reason);
+  await db().run(
+    "UPDATE merchants SET status = 'rejected', status_reason = ?, updated_at = ? WHERE id = ? AND status IN ('under_review', 'rejected')",
+    [`Corrigir (${labels.join(', ')}): ${reason}`, nowIso(), merchantId],
+  );
+  await audit({ merchantId, actorType: 'admin', actorId: adminId, action: 'merchant.fix_requested', target: merchantId, details: { items: labels, note: reason } });
+}

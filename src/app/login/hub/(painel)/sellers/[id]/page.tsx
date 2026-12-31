@@ -6,22 +6,21 @@ import { requireAdmin } from '@/lib/auth';
 import { periodStart } from '@/lib/domain/admin-metrics';
 import { HUB } from '@/lib/domain/hub';
 import { getBalanceCents } from '@/lib/domain/ledger';
-import { getControls } from '@/lib/domain/merchants';
+import { getControls, reviewQueue } from '@/lib/domain/merchants';
 import { getKycItems } from '@/lib/domain/kyc';
 import { getProfile, missingProfileFields } from '@/lib/domain/profile';
 import { resolveTerms } from '@/lib/domain/terms';
 import { FeeForm } from '@/components/hub-ui';
-import { KycReview } from '@/components/kyc-review';
+import { BackToList } from '@/components/hub-list';
+import { KycDocs, KycReview } from '@/components/kyc-review';
 import { CopyButton, SubmitButton } from '@/components/client-ui';
 import { Empty, Flash, MerchantBadge, PageHead, PaymentBadge, WithdrawalBadge } from '@/components/ui';
 import { supportUrl } from '@/lib/support';
-import { formatBRL, formatDateTime } from '@/lib/util';
+import { ago, formatBRL, formatDateTime } from '@/lib/util';
 import type { MerchantRow, PaymentRow, WithdrawalRow } from '@/lib/types';
-import { blockSellerAction, closeSellerAction, reopenSellerAction, reviewKycAction, reviewMerchantAction, unblockSellerAction, updateFeesAction } from '../../../actions';
+import { approveMerchantAction, askFixAction, blockSellerAction, closeSellerAction, reopenSellerAction, unblockSellerAction, updateFeesAction } from '../../../actions';
 
 export const dynamic = 'force-dynamic';
-
-const KYC = { missing: ['', 'Não enviado'], pending: ['badge-warn', 'Aguardando análise'], approved: ['badge-success', 'Aprovado'], rejected: ['badge-danger', 'Rejeitado'] } as const;
 
 function fullDoc(d: string | null): string {
   const v = (d ?? '').replace(/\D/g, '');
@@ -35,7 +34,9 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const m = await db().first<MerchantRow & { email: string }>('SELECT m.*, u.email FROM merchants m JOIN users u ON u.id = m.user_id WHERE m.id = ?', [id]);
   if (!m) notFound();
-  const [balance, terms, kyc, profile, control, sums, payments, withdrawals] = await Promise.all([
+  const reviewing = m.status === 'under_review';
+  const [queue, balance, terms, kyc, profile, control, sums, payments, withdrawals] = await Promise.all([
+    reviewing ? reviewQueue() : [],
     getBalanceCents(m.id),
     resolveTerms(m.id),
     getKycItems(m),
@@ -52,7 +53,10 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
   const closed = !!control?.closed_at;
   const email = control?.closed_email ?? m.email;
   const missing = missingProfileFields(m, profile);
-  const blocking = kyc.filter((i) => i.required && (i.state === 'missing' || i.state === 'rejected'));
+  const docs = kyc.flatMap((i) => (i.file ? [{ id: i.file.id, kind: i.kind, label: i.label, state: i.state, pdf: i.file.mime === 'application/pdf', sentAt: formatDateTime(i.file.createdAt), note: i.file.reviewNote }] : []));
+  const absent = kyc.filter((i) => !i.file);
+  const place = queue.findIndex((x) => x.id === m.id);
+  const after = queue.length > 1 ? queue[(place + 1) % queue.length].id : '';
   const phone = (m.phone ?? '').replace(/\D/g, '');
   const address = profile && [profile.street, profile.number, profile.complement, profile.district, profile.city && `${profile.city}${profile.state ? ` - ${profile.state}` : ''}`, profile.zip && `CEP ${profile.zip}`].filter(Boolean).join(', ');
   const data: [string, string | null | undefined][] = [
@@ -69,32 +73,10 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
     ['Conta criada em', formatDateTime(m.created_at)],
   ];
 
-  return (
+  const back = <BackToList href={`${HUB}/sellers`}>Sellers</BackToList>;
+  const whats = phone.length >= 10 ? <a className="btn btn-sm" href={supportUrl(phone.length <= 11 ? `55${phone}` : phone, `Olá! Aqui é da Athenys Pay, sobre a loja ${m.brand_name}.`)} target="_blank" rel="noopener noreferrer">WhatsApp</a> : null;
+  const rest = (
     <>
-      <PageHead
-        title={m.brand_name}
-        description={email}
-        actions={
-          <>
-            {closed ? <span className="badge">Conta excluída</span> : <MerchantBadge status={m.status} />}
-            {phone.length >= 10 ? <a className="btn btn-sm" href={supportUrl(phone.length <= 11 ? `55${phone}` : phone, `Olá! Aqui é da Athenys Pay, sobre a loja ${m.brand_name}.`)} target="_blank" rel="noopener noreferrer">WhatsApp</a> : null}
-            <Link className="btn btn-sm" href={`${HUB}/sellers`}>Voltar</Link>
-          </>
-        }
-      />
-      <Flash ok={sp.ok} erro={sp.erro} />
-      {closed ? (
-        <div className="hub-line">
-          <span><b>Conta excluída em {formatDateTime(control!.closed_at)}</b><small>Ninguém entra e os checkouts estão parados. As vendas continuam guardadas.</small></span>
-          <form action={reopenSellerAction}><input type="hidden" name="id" value={m.id} /><SubmitButton className="btn-sm btn-primary" pendingLabel="Restaurando…">Restaurar conta</SubmitButton></form>
-        </div>
-      ) : m.status === 'suspended' ? (
-        <div className="hub-line">
-          <span><b>Conta bloqueada</b><small>{m.status_reason ?? 'Sem motivo registrado'}</small></span>
-          <form action={unblockSellerAction}><input type="hidden" name="id" value={m.id} /><SubmitButton className="btn-sm btn-primary" pendingLabel="Liberando…">Liberar conta</SubmitButton></form>
-        </div>
-      ) : null}
-
       <dl className="hub-nums">
         <div><dt>Vendeu no total</dt><dd>{formatBRL(Number(sums?.sold ?? 0))}</dd><small>{Number(sums?.n ?? 0)} vendas pagas</small></div>
         <div><dt>Últimos 30 dias</dt><dd>{formatBRL(Number(sums?.month ?? 0))}</dd></div>
@@ -108,47 +90,17 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
           <FeeForm action={updateFeesAction} id={m.id} bps={terms.feeBps} fixedCents={terms.fixedFeeCents} name={m.brand_name} />
         </div>
       )}
-
-      {m.status === 'under_review' ? (
-        <section className="hub-sec">
-          <h2>Cadastro para aprovar</h2>
-          <p>{blocking.length ? `Ainda falta: ${blocking.map((i) => i.label).join(', ')}.` : 'Compare as fotos com os dados. Ao aprovar o cadastro, as fotos em análise são aprovadas juntas.'}{missing.length ? ` Dados em branco: ${missing.join(', ')}.` : ''}</p>
-          <KycReview
-            merchantId={m.id}
-            review={reviewKycAction}
-            docs={kyc.flatMap((i) => (i.file ? [{ id: i.file.id, kind: i.kind, label: i.label, state: i.state, pdf: i.file.mime === 'application/pdf', sentAt: formatDateTime(i.file.createdAt), note: i.file.reviewNote }] : []))}
-            data={([
-              [profile?.person_type === 'pj' ? 'Responsável' : 'Nome', profile?.responsible_name || m.legal_name],
-              ...(profile?.person_type === 'pj' ? [['Razão social', m.legal_name]] : []),
-              [profile?.person_type === 'pj' ? 'CNPJ' : 'CPF', fullDoc(m.document)],
-              ['Nascimento', profile?.birth_date?.split('-').reverse().join('/')],
-              ...(profile?.person_type === 'pj' ? [] : [['Nome da mãe', profile?.mother_name]]),
-            ] as [string, string | null | undefined][]).map(([label, value]) => [label, value || 'Não informado'])}
-          />
-          <div className="row">
-            <form action={reviewMerchantAction.bind(null, 'approve')}><input type="hidden" name="id" value={m.id} /><SubmitButton className="btn-primary" pendingLabel="Aprovando…" disabled={blocking.length > 0}>Aprovar cadastro</SubmitButton></form>
-            <form action={reviewMerchantAction.bind(null, 'reject')} className="row"><input type="hidden" name="id" value={m.id} /><input name="reason" required minLength={3} maxLength={300} placeholder="Motivo da recusa" aria-label="Motivo da recusa" /><SubmitButton className="btn-danger" pendingLabel="Recusando…">Recusar</SubmitButton></form>
-          </div>
-        </section>
-      ) : null}
-
       <div className="hub-cols">
         <section>
           <h2>Dados</h2>
           {data.map(([label, value]) => <div className="list-item hub-data" key={label}><span>{label}</span><span>{value || 'Não informado'}{label === 'Chave Pix de saque' && value ? <> <CopyButton text={value} /></> : null}</span></div>)}
         </section>
-        <section>
-          <h2>Documentos</h2>
-          {kyc.map((item) => (
-            <div className="list-item hub-row" key={item.kind}>
-              <span>
-                <b>{item.label}</b>
-                <small>{item.file ? <a href={`/api/internal/kyc/${item.file.id}`} target="_blank" rel="noopener">Abrir {item.file.filename}</a> : item.required ? 'Obrigatório' : 'Opcional'}{item.file?.reviewNote ? ` · ${item.file.reviewNote}` : ''}</small>
-              </span>
-              <span className={`badge ${KYC[item.state][0]}`}>{KYC[item.state][1]}</span>
-            </div>
-          ))}
-        </section>
+        {reviewing ? null : (
+          <section>
+            <h2>Documentos</h2>
+            <KycDocs docs={docs} missing={absent.map((i) => ({ kind: i.kind, label: i.label, required: i.required }))} />
+          </section>
+        )}
         <section>
           <h2>Últimas vendas</h2>
           {payments.length ? payments.map((p) => (
@@ -189,6 +141,62 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
           </div>
         </section>
       )}
+    </>
+  );
+
+  // Na fila, a página é só a conferência: fotos, dados e decisão. O resto fica recolhido embaixo.
+  if (reviewing && !closed) {
+    const pj = profile?.person_type === 'pj';
+    return (
+      <>
+        {back}
+        <PageHead
+          title={m.brand_name}
+          description={queue.length > 1 ? `Cadastro ${place + 1} de ${queue.length} · esperando ${ago(m.updated_at)}` : `Esperando ${ago(m.updated_at)}`}
+          actions={<>{whats}{after ? <Link className="btn btn-sm" href={`${HUB}/sellers/${after}`} replace>Pular</Link> : null}</>}
+        />
+        <Flash ok={sp.ok} erro={sp.erro} />
+        <KycReview
+          key={m.id}
+          merchantId={m.id}
+          name={m.brand_name}
+          docs={docs}
+          missing={kyc.filter((i) => i.required && !i.file).map((i) => i.label)}
+          blank={missing}
+          after={after}
+          approve={approveMerchantAction}
+          fix={askFixAction}
+          data={([
+            [pj ? 'Responsável' : 'Nome', profile?.responsible_name || m.legal_name],
+            ...(pj ? [['Razão social', m.legal_name]] : []),
+            [pj ? 'CNPJ' : 'CPF', fullDoc(m.document)],
+            ['Nascimento', profile?.birth_date?.split('-').reverse().join('/')],
+            ...(pj ? [] : [['Nome da mãe', profile?.mother_name]]),
+          ] as [string, string | null | undefined][]).map(([label, value]) => [label, value || 'Não informado'])}
+        />
+        <details className="hub-rest"><summary>Taxa, contato, vendas e bloqueio</summary>{rest}</details>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {back}
+      <PageHead title={m.brand_name} description={email} actions={<>{closed ? <span className="badge">Conta excluída</span> : <MerchantBadge status={m.status} />}{whats}</>} />
+      <Flash ok={sp.ok} erro={sp.erro} />
+      {closed ? (
+        <div className="hub-line">
+          <span><b>Conta excluída em {formatDateTime(control!.closed_at)}</b><small>Ninguém entra e os checkouts estão parados. As vendas continuam guardadas.</small></span>
+          <form action={reopenSellerAction}><input type="hidden" name="id" value={m.id} /><SubmitButton className="btn-sm btn-primary" pendingLabel="Restaurando…">Restaurar conta</SubmitButton></form>
+        </div>
+      ) : m.status === 'suspended' ? (
+        <div className="hub-line">
+          <span><b>Conta bloqueada</b><small>{m.status_reason ?? 'Sem motivo registrado'}</small></span>
+          <form action={unblockSellerAction}><input type="hidden" name="id" value={m.id} /><SubmitButton className="btn-sm btn-primary" pendingLabel="Liberando…">Liberar conta</SubmitButton></form>
+        </div>
+      ) : null}
+
+      {rest}
     </>
   );
 }

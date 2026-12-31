@@ -157,3 +157,34 @@ test('ações de KYC ficam na auditoria', async () => {
   const rows = await d.db.db().all("SELECT DISTINCT action FROM audit_logs WHERE action LIKE 'kyc.%' ORDER BY action");
   assert.deepEqual(rows.map((r: any) => r.action), ['kyc.approved', 'kyc.rejected', 'kyc.uploaded']);
 });
+
+test('pedido de correção devolve o cadastro com o motivo e só mexe nas fotos marcadas', async () => {
+  const { registerMerchant } = d.users;
+  const { merchantId: id } = await registerMerchant({ name: 'Loja Correção', email: 'correcao@chacalpay.test', password: 'senha12345' });
+  await d.merchants.updateProfile(id, { brandName: 'Loja Correção', legalName: 'Ana Souza', document: '52998224725', website: '', phone: '', withdrawalPixKey: 'c@chacalpay.test' });
+  const m = await merchantRow(id);
+  for (const kind of ['doc_frente', 'doc_verso', 'selfie_documento']) await k.uploadKycFile(m, kind, `${kind}.jpg`, jpg(40), null);
+  const review = () => d.db.db().run("UPDATE merchants SET status = 'under_review' WHERE id = ?", [id]);
+  const status = () => d.db.db().first('SELECT status, status_reason FROM merchants WHERE id = ?', [id]);
+  const files = async () => Object.fromEntries((await k.getKycItems(m)).map((i: any) => [i.kind, i]));
+
+  await assert.rejects(k.askForFix(id, ['dados'], 'Dados diferentes', adminId), /já foi analisado/);
+  await review();
+  assert.ok((await d.merchants.reviewQueue()).some((q: any) => q.id === id), 'está na fila');
+  const before = await files();
+  await assert.rejects(k.askForFix(id, [before.doc_frente.file.id], ' ', adminId), /motivo/);
+  await assert.rejects(k.askForFix(id, ['kyc_de_outra_loja'], 'Foto escura', adminId), /Marque/);
+  assert.equal((await status()).status, 'under_review', 'pedido inválido não muda nada');
+
+  await k.askForFix(id, [before.doc_frente.file.id, before.selfie_documento.file.id], 'Foto escura', adminId);
+  const after = await files();
+  assert.deepEqual([after.doc_frente.state, after.doc_verso.state, after.selfie_documento.state], ['rejected', 'pending', 'rejected']);
+  assert.equal((await status()).status, 'rejected');
+  assert.match((await status()).status_reason, /Foto escura/);
+  assert.ok(!(await d.merchants.reviewQueue()).some((q: any) => q.id === id), 'saiu da fila');
+
+  await review();
+  await k.askForFix(id, ['dados'], 'CPF diferente do documento', adminId);
+  assert.equal((await files()).doc_verso.state, 'pending', 'só os dados foram apontados');
+  assert.match((await status()).status_reason, /Dados do cadastro.*CPF diferente/);
+});

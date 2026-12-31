@@ -8,6 +8,7 @@ import { logoutAdminAction } from '@/app/actions/auth';
 import { AppShell } from '@/components/app-shell';
 import { ThemeToggle } from '@/components/client-ui';
 import { HubToasts, LiveRefresh } from '@/components/hub-ui';
+import { HubInside } from '@/components/hub-return';
 import { HubWatch } from '@/components/hub-visits';
 import { SideNav, type NavGroup } from '@/components/side-nav';
 
@@ -71,6 +72,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       </header>
       <main className="content">{children}</main>
       <HubToasts notices={notices} />
+      <HubInside />
     </AppShell>
   );
 }
