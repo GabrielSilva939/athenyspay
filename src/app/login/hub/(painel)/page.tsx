@@ -2,11 +2,10 @@ import Link from 'next/link';
 import { db } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { ADMIN_PERIODS, getAdminOverview, getHubTotals, getHubVolume, parsePeriod, pendingWithdrawals } from '@/lib/domain/admin-metrics';
-import { beltSellers, gainTotals, getBoardSeries, getTopProducts, getTopSellers, salesByHour, waitingMessages } from '@/lib/domain/hub-board';
+import { gainTotals, getBoardSeries, getTopProducts, getTopSellers, salesByHour, waitingMessages } from '@/lib/domain/hub-board';
 import { HUB } from '@/lib/domain/hub';
 import { acquirerHealth } from '@/lib/domain/pix-route';
-import { HubAcquirersPill } from '@/components/hub-acquirers';
-import { HubBelt } from '@/components/hub-belt';
+import { HubAcquirersBelt } from '@/components/hub-acquirers';
 import { HubFlow } from '@/components/hub-flow';
 import { Seg } from '@/components/seg';
 import { Empty, Flash, PaymentBadge } from '@/components/ui';
@@ -44,7 +43,7 @@ export default async function HubHome({ searchParams }: { searchParams: Promise<
   await requireAdmin();
   const sp = await searchParams;
   const period = parsePeriod(sp.periodo);
-  const [o, t, v, g, series, sellers, products, hours, waiting, messages, acquirers, clients, recent] = await Promise.all([
+  const [o, t, v, g, series, sellers, products, hours, waiting, messages, acquirers, recent] = await Promise.all([
     getAdminOverview(period),
     getHubTotals(),
     getHubVolume(period),
@@ -56,7 +55,6 @@ export default async function HubHome({ searchParams }: { searchParams: Promise<
     pendingWithdrawals(4),
     waitingMessages(4),
     acquirerHealth(),
-    beltSellers(),
     db().all<PaymentRow & { brand_name: string }>(
       `SELECT p.*, m.brand_name FROM payments p JOIN merchants m ON m.id = p.merchant_id ORDER BY p.created_at DESC LIMIT 6`,
     ),
@@ -108,7 +106,6 @@ export default async function HubHome({ searchParams }: { searchParams: Promise<
           <p className="hb-line"><b>{formatBRL(g.today)}</b> hoje</p>
           <p className="hb-line">{t.soldCents ? `${pct(g.all / t.soldCents)} de tudo que foi vendido` : 'Taxas de Pix e de saque'}</p>
         </div>
-        <HubAcquirersPill list={acquirers} />
       </header>
 
       <HubFlow series={series} than={than}>
@@ -117,7 +114,7 @@ export default async function HubHome({ searchParams }: { searchParams: Promise<
         </Seg>
       </HubFlow>
 
-      <HubBelt sellers={clients} ago={ago} />
+      <HubAcquirersBelt list={acquirers} />
 
       <dl className="hb-kpis">
         <div><dt>Conversão</dt><dd>{v.created.count ? pct(v.paid.count / v.created.count) : 'Sem dados'}</dd><small>{v.paid.count.toLocaleString('pt-BR')} de {many(v.created.count, 'Pix pago', 'Pix pagos')}</small></div>

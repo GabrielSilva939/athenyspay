@@ -47,22 +47,35 @@ export function HubAcquirers({ list, from }: { list: AcquirerHealth[]; from: 'in
   );
 }
 
-/** Conversão das adquirentes em um botão pequeno, no canto. O resto abre por cima, no clique. */
-export function HubAcquirersPill({ list }: { list: AcquirerHealth[] }) {
+/** Esteira das adquirentes embaixo do gráfico. Para com o mouse em cima, e o clique abre a conversão e o botão de desligar. */
+export function HubAcquirersBelt({ list }: { list: AcquirerHealth[] }) {
   if (!list.length) return null;
-  const on = list.filter((r) => r.on);
-  const low = on.some((r) => r.low && !r.few);
+  // Poucas adquirentes não enchem a tela: a lista se repete até ficar comprida o bastante para correr.
+  const row = Array.from({ length: Math.ceil(6 / list.length) }, () => list).flat();
   return (
-    <div className="hb-aq">
-      <button type="button" popoverTarget="hb-aq" className={low ? 'low' : ''}>
-        {on.map((r) => <span key={r.id} className={r.low && !r.few ? 'low' : ''}>{r.institution}<b>{r.rate === null ? 'sem dados' : `${Math.round(r.rate * 100)}%`}</b></span>)}
-        {list.length > on.length ? <span>{list.length - on.length === 1 ? '1 desligada' : `${list.length - on.length} desligadas`}</span> : null}
-      </button>
+    <section className="hb-belt" aria-label="Adquirentes">
+      <div className="hb-track" style={{ animationDuration: `${row.length * 6}s` }}>
+        {[0, 1].map((half) => (
+          <div key={half} aria-hidden={half > 0 || undefined}>
+            {row.map((r, i) => {
+              const copy = half > 0 || i >= list.length;
+              const low = r.on && r.low && !r.few;
+              return (
+                <button key={i} type="button" popoverTarget="hb-aq" className={!r.on ? 'off' : low ? 'low' : ''} tabIndex={copy ? -1 : undefined} aria-hidden={copy || undefined}>
+                  <span><b>{r.institution}</b><small>{r.label}</small></span>
+                  <span><strong className={r.rate === null ? 'none' : ''}>{r.rate === null ? 'Sem vendas' : `${Math.round(r.rate * 100)}%`}</strong><small>{!r.on ? (r.isNew ? 'Ainda não ligada' : 'Desligada') : low ? 'Abaixo de 40%' : r.rate === null ? 'em 30 dias' : 'de conversão'}</small></span>
+                  {r.total ? <span className="more"><b>{formatBRL(r.cents)}</b><small>{r.paid.toLocaleString('pt-BR')} de {r.total.toLocaleString('pt-BR')} Pix em 30 dias</small></span> : null}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
       <div id="hb-aq" popover="auto">
         <h2>Adquirentes</h2>
         <p className="small">Quantos Pix de cada uma foram pagos nos últimos 30 dias.</p>
         <HubAcquirers list={list} from="inicio" />
       </div>
-    </div>
+    </section>
   );
 }
