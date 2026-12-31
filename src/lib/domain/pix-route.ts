@@ -14,7 +14,7 @@ import { setSetting } from './settings';
 const OFF_KEY = 'pix_routes_off';
 /** Nome da instituição, só para o painel do administrador. */
 const INSTITUTIONS: Record<string, string> = { efi: 'Efí', eleva: 'Eleva', medusa: 'Medusa', asaas: 'Asaas', eleva2: 'Eleva 2', eleva3: 'Eleva 3', eleva4: 'Eleva 4' };
-/** Apelidos que a equipe dá às rotas no painel, para diferenciar as contas da mesma instituição. */
+/** Nomes que a equipe dá às rotas no painel, como estão no parceiro. Aparecem no lugar do nome da instituição. */
 const NAMES_KEY = 'pix_route_names';
 /** 'all': a conta criada agora já nasce com todas as rotas. Sem isso, nasce sem nenhuma e a equipe libera na aprovação. */
 const NEW_ACCOUNTS_KEY = 'pix_new_accounts';
@@ -240,7 +240,7 @@ export async function platformPixRoutes(): Promise<PlatformRoute[]> {
     ...r,
     isNew: !r.on && isNew(r.provider, list),
     nick: names[r.provider] ?? '',
-    institution: names[r.provider] ? `${INSTITUTIONS[r.provider] ?? r.provider} (${names[r.provider]})` : INSTITUTIONS[r.provider] ?? r.provider,
+    institution: names[r.provider] || (INSTITUTIONS[r.provider] ?? r.provider),
     merchants: counts.find((c) => c.provider === r.provider)?.n ?? 0,
   }));
 }
@@ -282,7 +282,7 @@ export async function setPixRouteOn(id: string, on: boolean, adminId: string): P
   return target.institution;
 }
 
-/** Apelido de uma rota, só para a equipe. Vazio volta para o nome da instituição. */
+/** Nome de uma rota, só para a equipe. Vazio volta para o nome da instituição. */
 export async function nameRoute(id: string, nick: string, adminId: string): Promise<void> {
   const routes = await platformPixRoutes();
   const target = routes.find((r) => r.id === id);
