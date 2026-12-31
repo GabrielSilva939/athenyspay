@@ -1,26 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-
-type Plaque = {
-  roman: string;
-  name: string;
-  title: string;
-  goalCents: number;
-  goal: string;
-  finish: string;
-  size: string;
-  img: string;
-};
-
-const PLAQUES: Plaque[] = [
-  { roman: 'I', name: 'Hermes', title: 'Mensageiro do comércio', goalCents: 1_000_000, goal: 'R$ 10 mil', finish: 'Moldura em bronze', size: '30 × 42 cm', img: '/img/placas/p1.webp' },
-  { roman: 'II', name: 'Apolo', title: 'Senhor da luz', goalCents: 10_000_000, goal: 'R$ 100 mil', finish: 'Moldura em prata', size: '30 × 42 cm', img: '/img/placas/p2.webp' },
-  { roman: 'III', name: 'Atena', title: 'Deusa da estratégia', goalCents: 50_000_000, goal: 'R$ 500 mil', finish: 'Moldura em ouro', size: '40 × 56 cm', img: '/img/placas/p3.webp' },
-  { roman: 'IV', name: 'Poseidon', title: 'Senhor dos mares', goalCents: 100_000_000, goal: 'R$ 1 milhão', finish: 'Ônix e ouro', size: '40 × 56 cm', img: '/img/placas/p4.webp' },
-  { roman: 'V', name: 'Hades', title: 'Guardião das riquezas', goalCents: 500_000_000, goal: 'R$ 5 milhões', finish: 'Obsidiana e ouro', size: '50 × 70 cm', img: '/img/placas/p5.webp' },
-  { roman: 'VI', name: 'Zeus', title: 'Rei do Olimpo', goalCents: 1_000_000_000, goal: 'R$ 10 milhões', finish: 'Mármore e ouro', size: '50 × 70 cm', img: '/img/placas/p6.webp' },
-];
+import { nextPlaque, PLAQUES } from '@/lib/plaques';
 
 const brl = (cents: number) =>
   (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
@@ -30,10 +11,7 @@ const brl = (cents: number) =>
  * trocando sozinha a cada poucos segundos, e a fila das seis correndo ao lado.
  */
 export function PlaquesBelt({ paidCents }: { paidCents: number }) {
-  const [i, setI] = useState(() => {
-    const next = PLAQUES.findIndex((p) => paidCents < p.goalCents);
-    return next === -1 ? PLAQUES.length - 1 : next;
-  });
+  const [i, setI] = useState(() => nextPlaque(paidCents));
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {

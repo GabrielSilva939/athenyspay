@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { weekOfSales } from '../../src/lib/domain/payments';
-import { niceTop, smoothPath } from '../../src/components/week-chart';
+import { niceTop, smoothPath } from '../../src/lib/curve';
 
 // Quarta-feira, 30/12/2026, 13:00 em Brasília.
 const now = Date.parse('2026-12-30T16:00:00Z');
