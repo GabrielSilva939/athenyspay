@@ -11,6 +11,7 @@ import { AccountCard } from '@/components/account-card';
 import { SideNav, type NavGroup } from '@/components/side-nav';
 import { DemoPopup } from '@/components/demo-popup';
 import { isDemoEmail } from '@/lib/demo';
+import { runAfterResponse } from '@/lib/background';
 import { maskDocument } from '@/lib/util';
 import { autoSubmitIfComplete } from '@/lib/domain/profile';
 
@@ -19,16 +20,16 @@ export const dynamic = 'force-dynamic';
 const GROUPS: NavGroup[] = [
   {
     items: [
-      { href: '/dashboard', label: 'Visão geral', icon: 'home' },
-      { href: '/dashboard/cobrancas', label: 'Cobranças', icon: 'receipt' },
-      { href: '/dashboard/produtos', label: 'Produtos', icon: 'box' },
-      { href: '/dashboard/links', label: 'Links de pagamento', icon: 'link' },
-      { href: '/dashboard/clientes', label: 'Clientes', icon: 'users' },
-      { href: '/dashboard/cupons', label: 'Cupons', icon: 'tag' },
-      { href: '/dashboard/financeiro', label: 'Financeiro', icon: 'wallet' },
-      { href: '/dashboard/taxas', label: 'Taxas e prazos', icon: 'receipt' },
-      { href: '/dashboard/adquirentes', label: 'Adquirentes', icon: 'route' },
-      { href: '/dashboard/recuperacao', label: 'Recuperação', icon: 'chart' },
+      { href: '/dashboard', label: 'Visão geral', icon: 'home', ready: 'soon' },
+      { href: '/dashboard/cobrancas', label: 'Cobranças', icon: 'receipt', ready: 'soon' },
+      { href: '/dashboard/produtos', label: 'Produtos', icon: 'box', ready: 'soon' },
+      { href: '/dashboard/links', label: 'Links de pagamento', icon: 'link', ready: 'soon' },
+      { href: '/dashboard/clientes', label: 'Clientes', icon: 'users', ready: 'soon' },
+      { href: '/dashboard/cupons', label: 'Cupons', icon: 'tag', ready: 'soon' },
+      { href: '/dashboard/financeiro', label: 'Financeiro', icon: 'wallet', ready: 'soon' },
+      { href: '/dashboard/taxas', label: 'Taxas e prazos', icon: 'receipt', ready: 'soon' },
+      { href: '/dashboard/adquirentes', label: 'Adquirentes', icon: 'route', ready: 'soon' },
+      { href: '/dashboard/recuperacao', label: 'Recuperação', icon: 'chart', ready: 'soon' },
       { href: '/dashboard/rastreamento', label: 'AthenysTracker', icon: 'target' },
     ],
   },
@@ -39,25 +40,24 @@ const GROUPS: NavGroup[] = [
       { href: '/dashboard/webhooks', label: 'Webhooks', icon: 'webhook' },
       { href: '/dashboard/api-keys', label: 'Athenys API', icon: 'key' },
       { href: '/dashboard/checkout-api', label: 'Lojas conectadas', icon: 'box' },
-      { href: '/dashboard/docs', label: 'Documentação da API', icon: 'book' },
+      { href: '/dashboard/docs', label: 'Documentação da API', icon: 'book', ready: 'hover' },
     ],
   },
   {
     title: 'Conta',
     items: [
-      { href: '/dashboard/notificacoes', label: 'Notificações', icon: 'list' },
+      { href: '/dashboard/notificacoes', label: 'Notificações', icon: 'list', ready: 'hover' },
       { href: '/dashboard/cadastro', label: 'Minha conta', icon: 'id' },
-      { href: '/dashboard/configuracoes', label: 'Marca e checkout', icon: 'palette' },
-      { href: '/dashboard/suporte', label: 'Suporte', icon: 'chat' },
+      { href: '/dashboard/configuracoes', label: 'Marca e checkout', icon: 'palette', ready: 'hover' },
+      { href: '/dashboard/suporte', label: 'Suporte', icon: 'chat', ready: 'hover' },
     ],
   },
 ];
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { user, merchant: loaded, merchants } = await requireMerchant();
-  // Cadastro incompleto que já está completo passa para análise ao abrir qualquer página do painel.
-  const sentNow = await autoSubmitIfComplete(loaded.id, ['incomplete']).catch(() => false);
-  const merchant = sentNow ? { ...loaded, status: 'under_review' as const } : loaded;
+  const { user, merchant, merchants } = await requireMerchant();
+  // Cadastro incompleto que já está completo passa para análise ao abrir qualquer página do painel, sem segurar a tela.
+  if (merchant.status === 'incomplete') await runAfterResponse(() => autoSubmitIfComplete(merchant.id, ['incomplete']));
 
   // O documento do cadastro já diz o tipo, sem outra ida ao banco.
   const docSize = (merchant.document ?? '').replace(/\D/g, '').length;

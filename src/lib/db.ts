@@ -33,15 +33,21 @@ function createSqlite(file: string): Db {
   const conn = new Database(file);
   conn.pragma('journal_mode = WAL');
   conn.pragma('foreign_keys = ON');
+  // Só no banco local: imita a distância do banco de produção, para medir a velocidade das páginas.
+  const delay = Number(process.env.DB_DELAY_MS) || 0;
+  const far = async () => { if (delay) await new Promise((done) => setTimeout(done, delay)); };
   return {
     driver: 'sqlite',
     async all(sql, params = []) {
+      await far();
       return conn.prepare(sql).all(...params.map(normalize)) as any[];
     },
     async first(sql, params = []) {
+      await far();
       return conn.prepare(sql).get(...params.map(normalize)) as any;
     },
     async run(sql, params = []) {
+      await far();
       const result = conn.prepare(sql).run(...params.map(normalize));
       return { changes: result.changes };
     },
@@ -54,7 +60,10 @@ function createSqlite(file: string): Db {
 function createD1(accountId: string, databaseId: string, token: string): Db {
   const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
 
+  let measured = false;
+
   async function query(sql: string, params: Params = []): Promise<any> {
+    const start = Date.now();
     const res = await fetch(url, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -64,6 +73,12 @@ function createD1(accountId: string, databaseId: string, token: string): Db {
     const json: any = await res.json().catch(() => null);
     if (!res.ok || !json?.success) {
       throw new Error(`Falha no D1 (${res.status}): ${JSON.stringify(json?.errors ?? null)}`);
+    }
+    if (!measured) {
+      // Uma vez por instância: de onde o banco responde e quanto demora a ida e volta.
+      measured = true;
+      const meta = json.result?.[0]?.meta;
+      console.info(`Banco: região ${meta?.served_by_region ?? '?'}, ${Date.now() - start} ms no total, ${meta?.duration ?? '?'} ms na consulta`);
     }
     return json.result?.[0] ?? {};
   }

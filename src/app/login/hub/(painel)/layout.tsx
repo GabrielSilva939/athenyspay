@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth';
-import { submitAllComplete } from '@/lib/domain/profile';
+import { submitCompleteSoon } from '@/lib/domain/profile';
 import { getQueues, latestNotices } from '@/lib/domain/admin-metrics';
 import { listVisits } from '@/lib/domain/hub-visits';
 import { HUB } from '@/lib/domain/hub';
@@ -17,13 +17,13 @@ export const metadata = { title: 'Painel', robots: { index: false, follow: false
 const groups = (q: { review: number; withdrawals: number; tickets: number }): NavGroup[] => [
   {
     items: [
-      { href: HUB, label: 'Visão geral', icon: 'home', exact: true },
-      { href: `${HUB}/vendas`, label: 'Vendas', icon: 'receipt' },
-      { href: `${HUB}/sellers`, label: 'Sellers', icon: 'users', count: q.review },
-      { href: `${HUB}/taxas`, label: 'Taxas', icon: 'tag' },
-      { href: `${HUB}/saques`, label: 'Saques', icon: 'bank', count: q.withdrawals },
+      { href: HUB, label: 'Visão geral', icon: 'home', exact: true, ready: 'hover' },
+      { href: `${HUB}/vendas`, label: 'Vendas', icon: 'receipt', ready: 'hover' },
+      { href: `${HUB}/sellers`, label: 'Sellers', icon: 'users', count: q.review, ready: 'hover' },
+      { href: `${HUB}/taxas`, label: 'Taxas', icon: 'tag', ready: 'hover' },
+      { href: `${HUB}/saques`, label: 'Saques', icon: 'bank', count: q.withdrawals, ready: 'hover' },
       { href: `${HUB}/suporte`, label: 'Suporte', icon: 'chat', count: q.tickets },
-      { href: `${HUB}/relatorios`, label: 'Relatórios', icon: 'chart' },
+      { href: `${HUB}/relatorios`, label: 'Relatórios', icon: 'chart', ready: 'hover' },
     ],
   },
   {
@@ -31,8 +31,8 @@ const groups = (q: { review: number; withdrawals: number; tickets: number }): Na
     items: [
       { href: `${HUB}/seguranca`, label: 'Segurança', icon: 'shield' },
       { href: `${HUB}/equipe`, label: 'Quem tem acesso', icon: 'key' },
-      { href: `${HUB}/auditoria`, label: 'Histórico', icon: 'list' },
-      { href: `${HUB}/configuracoes`, label: 'Configurações', icon: 'settings' },
+      { href: `${HUB}/auditoria`, label: 'Histórico', icon: 'list', ready: 'hover' },
+      { href: `${HUB}/configuracoes`, label: 'Configurações', icon: 'settings', ready: 'hover' },
       { href: `${HUB}/conta`, label: 'Minha conta', icon: 'id' },
     ],
   },
@@ -41,7 +41,7 @@ const groups = (q: { review: number; withdrawals: number; tickets: number }): Na
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await requireAdmin();
   // Cadastros completos que ainda estavam incompletos vão para "Cadastros para aprovar".
-  await submitAllComplete().catch(() => 0);
+  await submitCompleteSoon();
   const [queues, notices, visits] = await Promise.all([getQueues(), latestNotices(), listVisits(10)]);
   return (
     <AppShell

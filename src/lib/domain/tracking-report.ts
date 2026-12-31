@@ -188,7 +188,21 @@ export type Summary = {
 const ratio = (a: number, b: number) => (b > 0 ? a / b : null);
 
 export async function summaryReport(f: ReportFilter): Promise<Summary> {
-  const [{ sales, visits, taxBps }, spend] = await Promise.all([loadData(f), spendTotal(f)]);
+  const [{ sales, visits, taxBps }, spend, dayOf, spendDays] = await Promise.all([
+    loadData(f),
+    spendTotal(f),
+    db().all<{ id: string; day: string }>(
+      `SELECT id, substr(datetime(paid_at, '-3 hours'), 1, 10) AS day FROM payments WHERE merchant_id = ? AND status = 'paid' AND created_at >= ? AND created_at <= ?`,
+      [f.merchantId, f.from, f.to],
+    ),
+    db().all<{ day: string; s: number }>(
+      `SELECT day, SUM(s) AS s FROM (
+         SELECT day, spend_cents AS s FROM meta_ads_insights WHERE merchant_id = ? AND level = 'campaign' AND day >= ? AND day <= ?${f.accountId ? ' AND account_id = ?' : ''}
+         UNION ALL SELECT day, amount_cents AS s FROM ad_spend WHERE merchant_id = ? AND day >= ? AND day <= ?
+       ) GROUP BY day`,
+      [f.merchantId, f.fromDay, f.toDay, ...(f.accountId ? [f.accountId] : []), f.merchantId, f.fromDay, f.toDay],
+    ),
+  ]);
   const paid = sales.filter((s) => s.status === 'paid');
   const refunded = sales.filter((s) => s.status === 'refunded');
   const pending = sales.filter((s) => s.status === 'pending');
@@ -212,10 +226,6 @@ export async function summaryReport(f: ReportFilter): Promise<Summary> {
   }
 
   // Faturamento líquido e gasto por dia (para o gráfico).
-  const dayOf = await db().all<{ id: string; day: string }>(
-    `SELECT id, substr(datetime(paid_at, '-3 hours'), 1, 10) AS day FROM payments WHERE merchant_id = ? AND status = 'paid' AND created_at >= ? AND created_at <= ?`,
-    [f.merchantId, f.from, f.to],
-  );
   const paidIds = new Map(paid.map((s) => [s.id, s.amount_cents - s.fee_cents]));
   const days = new Map<string, { netCents: number; spendCents: number }>();
   for (let d = f.fromDay; d <= f.toDay; d = new Date(Date.parse(`${d}T12:00:00Z`) + 86400_000).toISOString().slice(0, 10)) days.set(d, { netCents: 0, spendCents: 0 });
@@ -224,13 +234,6 @@ export async function summaryReport(f: ReportFilter): Promise<Summary> {
     const slot = days.get(r.day);
     if (v !== undefined && slot) slot.netCents += v;
   }
-  const spendDays = await db().all<{ day: string; s: number }>(
-    `SELECT day, SUM(s) AS s FROM (
-       SELECT day, spend_cents AS s FROM meta_ads_insights WHERE merchant_id = ? AND level = 'campaign' AND day >= ? AND day <= ?${f.accountId ? ' AND account_id = ?' : ''}
-       UNION ALL SELECT day, amount_cents AS s FROM ad_spend WHERE merchant_id = ? AND day >= ? AND day <= ?
-     ) GROUP BY day`,
-    [f.merchantId, f.fromDay, f.toDay, ...(f.accountId ? [f.accountId] : []), f.merchantId, f.fromDay, f.toDay],
-  );
   if (!f.platform || f.platform === 'meta') for (const r of spendDays) if (days.has(r.day)) days.get(r.day)!.spendCents += r.s;
 
   return {

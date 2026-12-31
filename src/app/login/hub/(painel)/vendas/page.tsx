@@ -17,17 +17,20 @@ export default async function AdminTransactions({ searchParams }: { searchParams
   const status = statuses.includes(sp.status ?? '') ? (sp.status as string) : '';
   const q = (sp.q ?? '').trim().slice(0, 80);
   const term = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
-  const rows = await db().all<PaymentRow & { brand_name: string; provider: string | null }>(
-    `SELECT p.*, m.brand_name, r.provider FROM payments p JOIN merchants m ON m.id = p.merchant_id LEFT JOIN payment_provider_refs r ON r.payment_id = p.id
-      WHERE (? = '' OR p.status = ?) AND (? = '' OR p.id = ? OR LOWER(m.brand_name) LIKE LOWER(?) ESCAPE '\\' OR LOWER(p.customer_name) LIKE LOWER(?) ESCAPE '\\' OR LOWER(COALESCE(p.customer_email, '')) LIKE LOWER(?) ESCAPE '\\')
-      ORDER BY p.created_at DESC LIMIT 200`,
-    [status, status, q, q, term, term, term],
-  );
-  const routes = new Map((await platformPixRoutes()).map((r) => [r.provider, r.label]));
-  const totals = await db().first<{ paid: number; fees: number }>(
-    `SELECT COALESCE(SUM(CASE WHEN status IN ('paid','refunded') THEN amount_cents END),0) AS paid,
-            COALESCE(SUM(CASE WHEN status IN ('paid','refunded') THEN fee_cents END),0) AS fees FROM payments`,
-  );
+  const [rows, platform, totals] = await Promise.all([
+    db().all<PaymentRow & { brand_name: string; provider: string | null }>(
+      `SELECT p.*, m.brand_name, r.provider FROM payments p JOIN merchants m ON m.id = p.merchant_id LEFT JOIN payment_provider_refs r ON r.payment_id = p.id
+        WHERE (? = '' OR p.status = ?) AND (? = '' OR p.id = ? OR LOWER(m.brand_name) LIKE LOWER(?) ESCAPE '\\' OR LOWER(p.customer_name) LIKE LOWER(?) ESCAPE '\\' OR LOWER(COALESCE(p.customer_email, '')) LIKE LOWER(?) ESCAPE '\\')
+        ORDER BY p.created_at DESC LIMIT 200`,
+      [status, status, q, q, term, term, term],
+    ),
+    platformPixRoutes(),
+    db().first<{ paid: number; fees: number }>(
+      `SELECT COALESCE(SUM(CASE WHEN status IN ('paid','refunded') THEN amount_cents END),0) AS paid,
+              COALESCE(SUM(CASE WHEN status IN ('paid','refunded') THEN fee_cents END),0) AS fees FROM payments`,
+    ),
+  ]);
+  const routes = new Map(platform.map((r) => [r.provider, r.label]));
 
   return (
     <>

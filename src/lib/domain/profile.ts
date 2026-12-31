@@ -2,6 +2,7 @@ import { UF_LIST } from '../uf';
 import { db } from '../db';
 import { seal } from '../vault';
 import { AppError, isValidCnpj, isValidCpf, nowIso } from '../util';
+import { runAfterResponse } from '../background';
 import { audit } from './audit';
 import { getKycItems, personTypeFrom, type KycItem } from './kyc';
 import { submitForReview } from './merchants';
@@ -234,13 +235,16 @@ export function cadastroProgress(merchant: MerchantRow, profile: ProfileRow | nu
  * Chamado pelo botão "Salvar e enviar para análise"; nunca automaticamente.
  */
 /** Lista o que falta para o cadastro ir para análise (dados, endereço, documentos). */
+/** O que falta para o cadastro ir para análise, com os dados já lidos do banco. */
+export function missingItems(merchant: MerchantRow, profile: ProfileRow | null, items: KycItem[]): string[] {
+  return [...missingProfileFields(merchant, profile), ...missingDocuments(items).map((d) => `documento: ${d}`)];
+}
+
 async function missingForReview(merchantId: string): Promise<{ merchant: MerchantRow; missing: string[] }> {
   const merchant = await db().first<MerchantRow>('SELECT * FROM merchants WHERE id = ?', [merchantId]);
   if (!merchant) throw new AppError('Loja não encontrada.', 404, 'not_found');
-  const profile = await getProfile(merchantId);
-  const items = await getKycItems(merchant);
-  const missing = [...missingProfileFields(merchant, profile), ...missingDocuments(items).map((d) => `documento: ${d}`)];
-  return { merchant, missing };
+  const [profile, items] = await Promise.all([getProfile(merchantId), getKycItems(merchant)]);
+  return { merchant, missing: missingItems(merchant, profile, items) };
 }
 
 export async function sendForReview(merchantId: string): Promise<void> {
@@ -281,6 +285,14 @@ export async function submitAllComplete(): Promise<number> {
     }
   }
   return sent;
+}
+
+let lastSweep = 0;
+/** A mesma varredura, depois da resposta e no máximo uma vez por minuto por instância: a página não espera por ela. */
+export async function submitCompleteSoon(): Promise<void> {
+  if (Date.now() - lastSweep < 60_000) return;
+  lastSweep = Date.now();
+  await runAfterResponse(submitAllComplete);
 }
 
 /** Campos da loja editados junto com o cadastro: marca, site e chave Pix para saques. */

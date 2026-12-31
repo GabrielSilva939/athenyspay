@@ -10,7 +10,7 @@ import { PlaquesBelt } from '@/components/plaques-belt';
 import { WeekChart } from '@/components/week-chart';
 import { CardTilt } from '@/components/card-tilt';
 import { AccountTrack } from '@/components/account-track';
-import { cadastroProgress, getProfile, type ProfileRow } from '@/lib/domain/profile';
+import { cadastroProgress, getProfile } from '@/lib/domain/profile';
 import { getKycItems } from '@/lib/domain/kyc';
 import { approvalRequired } from '@/lib/domain/users';
 
@@ -19,18 +19,18 @@ export const dynamic = 'force-dynamic';
 export default async function DashboardHome() {
   const { user, merchant } = await requireMerchant();
   const demo = isDemoEmail(user.email);
-  const [stats, balance, recent, demoPending, paused] = await Promise.all([
+  const approved = merchant.status === 'approved';
+  const [stats, balance, recent, demoPending, paused, profile, kyc] = await Promise.all([
     getMerchantStats(merchant.id),
     getAvailableBalanceCents(merchant.id),
     listPayments({ merchantId: merchant.id, limit: 6 }),
     demo ? pendingIncomingCents(merchant.id) : Promise.resolve(0),
     pausedAcquirer(merchant.id),
+    approved ? null : getProfile(merchant.id),
+    approved ? null : getKycItems(merchant),
   ]);
 
-  const steps =
-    merchant.status === 'approved'
-      ? null
-      : cadastroProgress(merchant, (await getProfile(merchant.id)) as ProfileRow | null, await getKycItems(merchant));
+  const steps = kyc ? cadastroProgress(merchant, profile, kyc) : null;
 
   return (
     <CardTilt className="home">

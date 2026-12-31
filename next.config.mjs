@@ -6,6 +6,8 @@ const nextConfig = {
   experimental: {
     // Margem para formulários com imagens (o limite da Vercel é 4,5 MB).
     serverActions: { bodySizeLimit: '4mb' },
+    // Página deixada pronta pelo menu (src/components/side-nav.tsx) vale 90 segundos no navegador. Venda nova ou ação do lojista descarta antes.
+    staleTimes: { static: 90 },
   },
   async rewrites() {
     // A página inicial é o site institucional Athenys (estático, em public/).

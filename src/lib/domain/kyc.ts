@@ -78,13 +78,15 @@ interface FileRow {
 
 /** Último arquivo de cada tipo define o estado daquele item. Mostra os pedidos e, se existirem, os antigos já enviados. */
 export async function getKycItems(merchant: Pick<MerchantRow, 'id' | 'document'>): Promise<KycItem[]> {
-  const profile = await db().first<{ person_type: 'pf' | 'pj' }>('SELECT person_type FROM merchant_profiles WHERE merchant_id = ?', [merchant.id]);
+  const [profile, rows] = await Promise.all([
+    db().first<{ person_type: 'pf' | 'pj' }>('SELECT person_type FROM merchant_profiles WHERE merchant_id = ?', [merchant.id]),
+    db().all<FileRow>(
+      `SELECT id, kind, filename, status, review_note, created_at, size_bytes, mime FROM kyc_files
+       WHERE merchant_id = ? ORDER BY created_at DESC, rowid DESC`,
+      [merchant.id],
+    ),
+  ]);
   const required = requiredKinds(merchant, profile?.person_type ?? null);
-  const rows = await db().all<FileRow>(
-    `SELECT id, kind, filename, status, review_note, created_at, size_bytes, mime FROM kyc_files
-     WHERE merchant_id = ? ORDER BY created_at DESC, rowid DESC`,
-    [merchant.id],
-  );
   return KYC_KIND_IDS.filter((kind) => required.includes(kind) || rows.some((r) => r.kind === kind)).map((kind) => {
     const latest = rows.find((r) => r.kind === kind) ?? null;
     return {

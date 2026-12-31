@@ -5,6 +5,7 @@ import { matchTotp, newTotpSecret } from '../totp';
 import { seal } from '../vault';
 import { AppError, addMinutes, appUrl, formatDateTime, hashPassword, newId, nowIso, randomToken, sha256, verifyPassword } from '../util';
 import { allowedAdminIds, isRootAdmin } from './admins';
+import { runAfterResponse } from '../background';
 import { audit } from './audit';
 import { notifyAdmins } from './push';
 
@@ -243,7 +244,7 @@ export async function readHubSession(sessionId: string, userAgent: string | null
     await alertAdmins('Sessão do painel encerrada', `A sessão de ${r.email} apareceu em outro navegador e foi encerrada.`, 'entrada');
     return null;
   }
-  if (Date.now() - Date.parse(r.last_seen_at) > 60_000) await db().run('UPDATE admin_sessions SET last_seen_at = ? WHERE session_id = ?', [nowIso(), sessionId]);
+  if (Date.now() - Date.parse(r.last_seen_at) > 60_000) await runAfterResponse(() => db().run('UPDATE admin_sessions SET last_seen_at = ? WHERE session_id = ?', [nowIso(), sessionId]));
   return { id: r.id, email: r.email, name: r.name, role: 'admin', sessionId };
 }
 

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { requireMerchant } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { FormSwitch } from '@/components/link-switch';
 import { CopyButton } from '@/components/client-ui';
@@ -11,12 +12,17 @@ export const dynamic = 'force-dynamic';
 
 export default async function ProductShellLayout({ children, params }: { children: React.ReactNode; params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { product, settings, base } = await loadProduct(id);
-  const counts = await db().first<{ offers: number; bumps: number }>(
-    `SELECT (SELECT COUNT(*) FROM product_offers WHERE product_id = ?) + 1 AS offers,
-            (SELECT COUNT(*) FROM order_bumps WHERE active = 1 AND (link_id = ? OR link_id IN (SELECT link_id FROM product_offers WHERE product_id = ?))) AS bumps`,
-    [product.id, product.link_id, product.id],
-  );
+  const { merchant } = await requireMerchant();
+  // As contagens saem junto com o produto, e só valem para um produto desta loja.
+  const [{ product, settings, base }, counts] = await Promise.all([
+    loadProduct(id),
+    db().first<{ offers: number; bumps: number }>(
+      `SELECT (SELECT COUNT(*) FROM product_offers WHERE product_id = p.id) + 1 AS offers,
+              (SELECT COUNT(*) FROM order_bumps WHERE active = 1 AND (link_id = p.link_id OR link_id IN (SELECT link_id FROM product_offers WHERE product_id = p.id))) AS bumps
+         FROM products p WHERE p.id = ? AND p.merchant_id = ?`,
+      [id, merchant.id],
+    ),
+  ]);
   const url = `${appUrl()}/l/${product.link_id}`;
   const shortUrl = url.replace(/^https?:\/\//, '');
 
