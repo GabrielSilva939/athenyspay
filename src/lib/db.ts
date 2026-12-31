@@ -25,6 +25,12 @@ function normalize(value: unknown): unknown {
   return value;
 }
 
+/** O D1 aceita no máximo 5 SELECTs juntos por UNION. O SQLite local aceita 500, então o erro só apareceria ao publicar. */
+export function withinD1Limits(sql: string): string {
+  if ((sql.match(/\b(UNION|INTERSECT|EXCEPT)\b/g) ?? []).length > 4) throw new Error('Consulta com mais de 5 SELECTs juntos: o D1 recusa. Use json_each para listas.');
+  return sql;
+}
+
 function createSqlite(file: string): Db {
   // Carregado sob demanda: em produção (D1) o módulo nativo nunca é aberto.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -40,15 +46,15 @@ function createSqlite(file: string): Db {
     driver: 'sqlite',
     async all(sql, params = []) {
       await far();
-      return conn.prepare(sql).all(...params.map(normalize)) as any[];
+      return conn.prepare(withinD1Limits(sql)).all(...params.map(normalize)) as any[];
     },
     async first(sql, params = []) {
       await far();
-      return conn.prepare(sql).get(...params.map(normalize)) as any;
+      return conn.prepare(withinD1Limits(sql)).get(...params.map(normalize)) as any;
     },
     async run(sql, params = []) {
       await far();
-      const result = conn.prepare(sql).run(...params.map(normalize));
+      const result = conn.prepare(withinD1Limits(sql)).run(...params.map(normalize));
       return { changes: result.changes };
     },
     async exec(sql) {
@@ -220,13 +226,13 @@ async function grantExistingRoutes(): Promise<void> {
   const d = db();
   if (await d.first(`SELECT value FROM settings WHERE key = 'pix_grants_v2'`)) return;
   const now = new Date().toISOString();
-  const names = ['efi', 'eleva', 'medusa', 'asaas', 'eleva2', 'eleva3', 'eleva4'].map((n) => `SELECT '${n}' AS name`).join(' UNION ALL ');
+  const names = JSON.stringify(['efi', 'eleva', 'medusa', 'asaas', 'eleva2', 'eleva3', 'eleva4']);
   await d.run(
     `INSERT OR IGNORE INTO merchant_pix_grants (merchant_id, provider, created_at)
-     SELECT m.id, r.name, ? FROM merchants m CROSS JOIN (${names}) r
+     SELECT m.id, r.name, ? FROM merchants m CROSS JOIN (SELECT value AS name FROM json_each(?)) r
       WHERE NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.merchant_id = m.id AND a.action = 'pix_route.grants_changed' AND a.details NOT LIKE '%"routes":[]%')
         ${(await tableExists('merchant_pix_routes_off')) ? 'AND NOT EXISTS (SELECT 1 FROM merchant_pix_routes_off o WHERE o.merchant_id = m.id AND o.provider = r.name)' : ''}`,
-    [now],
+    [now, names],
   );
   await d.run(`INSERT OR IGNORE INTO settings (key, value) VALUES ('pix_grants_migrated', ?), ('pix_grants_v2', ?)`, [now, now]);
 }

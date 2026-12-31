@@ -170,3 +170,10 @@ test('cada conta da Eleva tem chaves, endereço de aviso e assinatura próprios'
   assert.equal((await send('eleva2', 'um')).status, 401);
   assert.equal((await send('constructor', 'um')).status, 404);
 });
+
+test('o banco local recusa a consulta que o D1 recusaria', () => {
+  const parts = (n: number) => Array.from({ length: n }, (_, i) => `SELECT ${i}`).join(' UNION ALL ');
+  const { withinD1Limits } = d.db;
+  assert.equal(withinD1Limits(parts(5)), parts(5));
+  assert.throws(() => withinD1Limits(parts(6)), /D1/);
+});
