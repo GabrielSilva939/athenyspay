@@ -4,8 +4,9 @@ import { requireAdmin } from '@/lib/auth';
 import { HUB } from '@/lib/domain/hub';
 import { periodStart } from '@/lib/domain/admin-metrics';
 import { Seg } from '@/components/seg';
-import { Empty, MerchantBadge, PageHead } from '@/components/ui';
-import { formatBRL, formatDateTime } from '@/lib/util';
+import { RememberList, RowLink } from '@/components/hub-list';
+import { Empty, Flash, MerchantBadge, PageHead } from '@/components/ui';
+import { ago, formatBRL, formatDateTime } from '@/lib/util';
 import type { MerchantRow } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -22,7 +23,7 @@ const FILTERS = [
 
 type Row = MerchantRow & { email: string; balance: number; sold: number; person_name: string | null; closed_at: string | null; closed_email: string | null };
 
-export default async function HubSellers({ searchParams }: { searchParams: Promise<{ status?: string; q?: string }> }) {
+export default async function HubSellers({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; ok?: string; erro?: string }> }) {
   await requireAdmin();
   const sp = await searchParams;
   const status = FILTERS.find(([v]) => v === sp.status)?.[0] ?? '';
@@ -51,7 +52,7 @@ export default async function HubSellers({ searchParams }: { searchParams: Promi
        LEFT JOIN (SELECT merchant_id, SUM(amount_cents) AS balance FROM ledger_entries GROUP BY merchant_id) l ON l.merchant_id = m.id
        LEFT JOIN (SELECT merchant_id, SUM(amount_cents) AS sold FROM payments WHERE status = 'paid' AND paid_at >= ? GROUP BY merchant_id) s ON s.merchant_id = m.id
       WHERE ${where.join(' AND ')}
-      ORDER BY m.status = 'under_review' DESC, sold DESC, m.updated_at DESC LIMIT 300`,
+      ORDER BY sold DESC, m.updated_at DESC LIMIT 300`,
     [periodStart('30'), ...params],
   );
   const href = (v: string) => {
@@ -59,9 +60,15 @@ export default async function HubSellers({ searchParams }: { searchParams: Promi
     return `${HUB}/sellers${s ? `?${s}` : ''}`;
   };
 
+  // Quem espera aprovação fica em cima, do mais antigo para o mais novo. A tabela mostra o resto.
+  const queue = closed ? [] : rows.filter((m) => m.status === 'under_review').sort((a, b) => a.updated_at.localeCompare(b.updated_at));
+  const rest = closed ? rows : rows.filter((m) => m.status !== 'under_review');
+
   return (
     <>
+      <RememberList />
       <PageHead title="Sellers" description="Aprove cadastros, mude taxas, bloqueie ou exclua contas." />
+      <Flash ok={sp.ok} erro={sp.erro} />
       <div className="hub-tools">
         <Seg as="nav" aria-label="Situação">{FILTERS.map(([v, label]) => <Link key={v} href={href(v)} className={v === status ? 'on' : ''}>{label}</Link>)}</Seg>
         <form method="get" className="hub-find">
@@ -70,25 +77,37 @@ export default async function HubSellers({ searchParams }: { searchParams: Promi
           <button className="btn btn-sm" type="submit">Buscar</button>
         </form>
       </div>
-      {rows.length ? (
+      {queue.length ? (
+        <section className="hub-queue">
+          <h2>{queue.length === 1 ? '1 cadastro para aprovar' : `${queue.length} cadastros para aprovar`}</h2>
+          {queue.map((m) => (
+            <Link key={m.id} href={`${HUB}/sellers/${m.id}`}>
+              <span><b>{m.brand_name}</b><small>{m.person_name ?? m.legal_name ?? m.email}</small></span>
+              <time dateTime={m.updated_at}>Esperando {ago(m.updated_at)}</time>
+              <span className="btn btn-sm">Conferir</span>
+            </Link>
+          ))}
+        </section>
+      ) : null}
+      {rest.length ? (
         <div className="table-wrap">
-          <table className="hub-table">
+          <table className="hub-table hub-sellers">
             <thead><tr><th>Loja</th><th>Responsável</th><th>Situação</th><th className="right">Taxa</th><th className="right">Vendeu em 30 dias</th><th className="right">Saldo</th></tr></thead>
             <tbody>
-              {rows.map((m) => (
-                <tr key={m.id}>
+              {rest.map((m) => (
+                <RowLink key={m.id} href={`${HUB}/sellers/${m.id}`}>
                   <td><Link href={`${HUB}/sellers/${m.id}`}><b>{m.brand_name}</b></Link><small>{m.closed_email ?? m.email}</small></td>
                   <td>{m.person_name ?? m.legal_name ?? 'Não informado'}</td>
                   <td>{m.closed_at ? <span className="badge">Excluída em {formatDateTime(m.closed_at).slice(0, 10)}</span> : <MerchantBadge status={m.status} />}</td>
-                  <td className="right">{(m.fee_bps / 100).toFixed(2).replace('.', ',')}% + {formatBRL(m.fixed_fee_cents)}</td>
-                  <td className="right">{formatBRL(Number(m.sold))}</td>
-                  <td className="right">{formatBRL(Number(m.balance))}</td>
-                </tr>
+                  <td className="right" data-l="Taxa">{(m.fee_bps / 100).toFixed(2).replace('.', ',')}% + {formatBRL(m.fixed_fee_cents)}</td>
+                  <td className="right" data-l="30 dias">{formatBRL(Number(m.sold))}</td>
+                  <td className="right" data-l="Saldo">{formatBRL(Number(m.balance))}</td>
+                </RowLink>
               ))}
             </tbody>
           </table>
         </div>
-      ) : <Empty>{q ? `Nenhum seller encontrado para "${q}".` : 'Nenhum seller nesta situação.'}</Empty>}
+      ) : queue.length ? null : <Empty>{q ? `Nenhum seller encontrado para "${q}".` : status === 'under_review' ? 'Nenhum cadastro esperando aprovação.' : 'Nenhum seller nesta situação.'}</Empty>}
     </>
   );
 }

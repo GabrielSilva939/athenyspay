@@ -1,20 +1,20 @@
 'use server';
 
-import { redirect } from 'next/navigation';
+import { redirect, RedirectType } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { requireAdmin, setOneTimeSecret } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { AppError, errorMessage, parseBRL } from '@/lib/util';
 import { confirmWithCode, endHubSession, HUB, issueBackupCodes, resetApp } from '@/lib/domain/hub';
 import { blockVisit, unblockVisit } from '@/lib/domain/hub-visits';
-import { blockMerchant, closeMerchant, reopenMerchant, reviewMerchant, unblockMerchant, updateMerchantFees, type ReviewAction } from '@/lib/domain/merchants';
+import { blockMerchant, closeMerchant, reopenMerchant, reviewMerchant, reviewQueue, unblockMerchant, updateMerchantFees } from '@/lib/domain/merchants';
 import { adminReply, setTicketClosed } from '@/lib/domain/support-tickets';
 import { reviewWithdrawal, type WithdrawalAction } from '@/lib/domain/ledger';
 import { setPixRouteOn } from '@/lib/domain/pix-route';
 import { getSettings, setSetting } from '@/lib/domain/settings';
 import { protectExisting } from '@/lib/domain/encryption';
 import { audit } from '@/lib/domain/audit';
-import { approvePendingKyc, assertKycApproved, reviewKycFile } from '@/lib/domain/kyc';
+import { approvePendingKyc, askForFix, assertKycApproved } from '@/lib/domain/kyc';
 import { provisionApprovedMerchant } from '@/lib/domain/provider';
 
 const str = (fd: FormData, key: string) => String(fd.get(key) ?? '').trim();
@@ -25,42 +25,46 @@ function back(path: string, ok: string): never {
   redirect(`${path}?ok=${encodeURIComponent(ok)}`);
 }
 
-export async function reviewMerchantAction(op: ReviewAction, fd: FormData) {
-  const id = str(fd, 'id');
-  const path = `/login/hub/sellers/${id}`;
-  try {
-    const admin = await requireAdmin();
-    if (op === 'approve') {
-      // Um clique: aprova os documentos pendentes e depois confere se todos os obrigatórios ficaram aprovados.
-      await approvePendingKyc(id, admin.id);
-      await assertKycApproved(id);
-      // Taxa definida na própria aprovação: aplicada antes de liberar a conta.
-      if (str(fd, 'fee_percent')) {
-        const { bps, fixed } = parseFee(fd);
-        await updateMerchantFees(id, bps, fixed, admin.id);
-      }
-    }
-    await reviewMerchant(id, op, admin.id, str(fd, 'reason'));
-    // Com parceiro configurado, cria a conta de recebimento. Falha aqui não desfaz a aprovação (fica pendente).
-    if (op === 'approve') await provisionApprovedMerchant(id).catch(() => undefined);
-  } catch (err) {
-    fail(path, err);
-  }
-  back(path, 'Status do cadastro atualizado.');
+/** Depois da decisão: abre o próximo da fila ou, se acabou, volta para a lista. A tela já decidida sai do histórico. */
+async function toNext(id: string, after: string, done: string): Promise<never> {
+  const queue = (await reviewQueue()).filter((m) => m.id !== id);
+  const next = queue.find((m) => m.id === after) ?? queue[0];
+  const message = next ? `${done} Este é o próximo da fila.` : `${done} Não há mais cadastros esperando.`;
+  redirect(`${HUB}/sellers${next ? `/${next.id}` : ''}?ok=${encodeURIComponent(message)}`, RedirectType.replace);
 }
 
-export async function reviewKycAction(fd: FormData) {
-  const id = str(fd, 'merchant_id');
-  const path = `/login/hub/sellers/${id}`;
+export async function approveMerchantAction(fd: FormData) {
+  const id = str(fd, 'id');
+  let name = '';
   try {
     const admin = await requireAdmin();
-    const op = str(fd, 'op') === 'approve' ? 'approve' : 'reject';
-    await reviewKycFile(str(fd, 'file_id'), op, admin.id, str(fd, 'note'));
+    // Um clique: aprova os documentos pendentes e depois confere se todos os obrigatórios ficaram aprovados.
+    await approvePendingKyc(id, admin.id);
+    await assertKycApproved(id);
+    await reviewMerchant(id, 'approve', admin.id);
+    // Com parceiro configurado, cria a conta de recebimento. Falha aqui não desfaz a aprovação (fica pendente).
+    await provisionApprovedMerchant(id).catch(() => undefined);
+    name = await brandName(id);
   } catch (err) {
-    fail(path, err);
+    fail(`${HUB}/sellers/${id}`, err);
   }
-  back(path, 'Documento analisado.');
+  await toNext(id, str(fd, 'after'), `${name} foi aprovada.`);
 }
+
+export async function askFixAction(fd: FormData) {
+  const id = str(fd, 'id');
+  let name = '';
+  try {
+    const admin = await requireAdmin();
+    await askForFix(id, fd.getAll('wrong').map(String), str(fd, 'note').slice(0, 300), admin.id);
+    name = await brandName(id);
+  } catch (err) {
+    fail(`${HUB}/sellers/${id}`, err);
+  }
+  await toNext(id, str(fd, 'after'), `Pedido enviado para ${name}.`);
+}
+
+const brandName = async (id: string) => (await db().first<{ brand_name: string }>('SELECT brand_name FROM merchants WHERE id = ?', [id]))?.brand_name ?? 'A loja';
 
 export type FormResult = { ok?: string; erro?: string };
 

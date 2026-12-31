@@ -56,6 +56,14 @@ export function formatDateTime(iso: string | null | undefined): string {
   return new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 }
 
+/** "há 5 min", "há 3 h", "há 2 dias". */
+export function ago(iso: string): string {
+  const min = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60_000));
+  if (min < 60) return `há ${Math.max(1, min)} min`;
+  const days = Math.floor(min / 1440);
+  return min < 1440 ? `há ${Math.floor(min / 60)} h` : `há ${days} ${days === 1 ? 'dia' : 'dias'}`;
+}
+
 /** Aceita "10,50", "1.250,00", "10.5", "R$ 99". Retorna centavos. */
 export function parseBRL(input: string): number {
   let s = input.trim().replace(/\s/g, '').replace(/^R\$/i, '');

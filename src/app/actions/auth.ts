@@ -1,9 +1,10 @@
 'use server';
 
-import { redirect } from 'next/navigation';
+import { redirect, RedirectType } from 'next/navigation';
 import { assertNotBlocked, challengeToken, createHubSession, createSession, destroyHubSession, destroySession, entryContext, setChallenge, setOneTimeSecret } from '@/lib/auth';
 import { finishHubLogin, HUB, startHubLogin } from '@/lib/domain/hub';
 import { acceptInvite } from '@/lib/domain/hub-invite';
+import { hubReturn, returnQuery } from '@/lib/hub-return';
 import { loginUser, registerMerchant } from '@/lib/domain/users';
 import { errorMessage } from '@/lib/util';
 
@@ -23,17 +24,19 @@ export async function loginAction(formData: FormData) {
 /** Painel da Athenys, etapa 1: e-mail e senha. */
 export async function loginAdminAction(formData: FormData) {
   await assertNotBlocked();
+  // As telas de entrada não ficam no histórico: o voltar do navegador não passa por elas.
+  const to = hubReturn(str(formData, 'volta'));
   let next: string;
   try {
     const ctx = await entryContext();
     const { token, userId } = await startHubLogin(str(formData, 'email'), str(formData, 'password'), ctx);
     if (token) await setChallenge(token);
     else await createHubSession(userId, ctx);
-    next = token ? `${HUB}/codigo` : HUB;
+    next = token ? `${HUB}/codigo${returnQuery(to)}` : to;
   } catch (err) {
-    redirect(`${HUB}/entrar?erro=${encodeURIComponent(errorMessage(err))}`);
+    redirect(`${HUB}/entrar?erro=${encodeURIComponent(errorMessage(err))}${returnQuery(to, '&')}`, RedirectType.replace);
   }
-  redirect(next);
+  redirect(next, RedirectType.replace);
 }
 
 /** Convite: a pessoa cria a própria conta e já entra. */
@@ -53,6 +56,7 @@ export async function acceptInviteAction(formData: FormData) {
 /** Etapa 2: código do celular. Na primeira vez, liga o aplicativo e mostra os códigos reserva. */
 export async function hubCodeAction(formData: FormData) {
   await assertNotBlocked();
+  const to = hubReturn(str(formData, 'volta'));
   let firstTime = false;
   try {
     const ctx = await entryContext();
@@ -64,9 +68,9 @@ export async function hubCodeAction(formData: FormData) {
       await setOneTimeSecret('backup_codes', backupCodes.join(' '), HUB);
     }
   } catch (err) {
-    redirect(`${HUB}/codigo?erro=${encodeURIComponent(errorMessage(err))}`);
+    redirect(`${HUB}/codigo?erro=${encodeURIComponent(errorMessage(err))}${returnQuery(to, '&')}`, RedirectType.replace);
   }
-  redirect(firstTime ? `${HUB}/seguranca` : HUB);
+  redirect(firstTime ? `${HUB}/seguranca` : to, RedirectType.replace);
 }
 
 export async function logoutAdminAction() {

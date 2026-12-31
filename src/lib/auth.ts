@@ -1,7 +1,8 @@
 import 'server-only';
 import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
-import { notFound, redirect } from 'next/navigation';
+import { notFound, redirect, RedirectType } from 'next/navigation';
+import { HUB_PATH_HEADER, returnQuery } from './hub-return';
 import { db } from './db';
 import { AppError, newId, nowIso, randomToken, sha256 } from './util';
 import { audit } from './domain/audit';
@@ -193,7 +194,7 @@ export const requireAdmin = cache(async (): Promise<HubUser> => {
   const user = await getAdminSession();
   if (!user) {
     await assertNotBlocked();
-    redirect(`${HUB}/entrar`);
+    redirect(`${HUB}/entrar${returnQuery((await headers()).get(HUB_PATH_HEADER))}`, RedirectType.replace);
   }
   return user;
 });

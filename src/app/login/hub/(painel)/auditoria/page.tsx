@@ -12,7 +12,7 @@ interface Row { id: string; merchant_id: string | null; actor_type: string; acto
 
 const ACTIONS: Record<string, string> = {
   'merchant.registered': 'Conta criada', 'merchant.submitted_for_review': 'Cadastro enviado para análise', 'merchant.approve': 'Cadastro aprovado', 'merchant.reject': 'Cadastro recusado',
-  'merchant.rejected_by_document': 'Cadastro recusado por documento', 'merchant.suspend': 'Conta bloqueada', 'merchant.reactivate': 'Conta liberada', 'merchant.closed': 'Conta excluída', 'merchant.reopened': 'Conta restaurada',
+  'merchant.fix_requested': 'Correção pedida ao seller', 'merchant.rejected_by_document': 'Cadastro recusado por documento', 'merchant.suspend': 'Conta bloqueada', 'merchant.reactivate': 'Conta liberada', 'merchant.closed': 'Conta excluída', 'merchant.reopened': 'Conta restaurada',
   'merchant.fees_updated': 'Taxa alterada', 'merchant.terms_updated': 'Taxa alterada', 'merchant.profile_updated': 'Dados alterados', 'merchant.branding_updated': 'Marca alterada', 'settings.default_fee': 'Taxa das contas novas alterada', 'settings.updated': 'Configurações alteradas',
   'kyc.uploaded': 'Documento enviado', 'kyc.link_created': 'QR Code para fotos gerado', 'kyc.approve': 'Documento aprovado', 'kyc.reject': 'Documento recusado', 'kyc.approved': 'Documento aprovado', 'kyc.rejected': 'Documento recusado',
   'withdrawal.requested': 'Saque pedido', 'withdrawal.approved': 'Saque aprovado', 'withdrawal.paid': 'Saque pago', 'withdrawal.rejected': 'Saque recusado', 'payouts.manual_on': 'Pedidos de saque liberados', 'payouts.manual_off': 'Pedidos de saque pausados',
