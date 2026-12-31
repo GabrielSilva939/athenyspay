@@ -63,7 +63,7 @@ export function ApiKeysView(p: Props) {
         </p>
         <div className="api-head-actions">
           <CopyButton text={p.resumoParaIA} label="Copiar para IA" className="api-btn-outline" />
-          <Link className="api-btn-outline" href="/dashboard/docs">
+          <Link className="api-btn-outline btn-quiet" href="/dashboard/docs">
             {Icon.book}
             <span>Documentação</span>
           </Link>

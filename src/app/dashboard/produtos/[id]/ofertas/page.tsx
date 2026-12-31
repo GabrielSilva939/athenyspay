@@ -29,12 +29,12 @@ export default async function OffersPage({ params, searchParams }: { params: Pro
       <h2 className="pd-h" style={{ marginTop: 26 }}>Ofertas</h2>
       <p className="small muted">Venda o mesmo produto por outro preço, com checkout e link próprios (ex.: oferta de lançamento, preço para lista VIP).</p>
       <div className="card">
-        <form action={createOfferAction} className="form-row" style={{ alignItems: 'end' }}>
+        <form action={createOfferAction} className="form-row form-line">
           <input type="hidden" name="productId" value={product.id} />
           <input type="hidden" name="back" value={`${base}/ofertas`} />
           <label>Nome da oferta<input name="name" required minLength={2} maxLength={100} placeholder="Oferta de lançamento" /></label>
           <label>Valor (R$)<input name="price" required inputMode="decimal" placeholder="97,00" /></label>
-          <button className="btn-primary" type="submit" disabled={!canOperate(merchant)} style={{ marginBottom: 14 }}>Adicionar oferta</button>
+          <button className="btn-primary" type="submit" disabled={!canOperate(merchant)}>Adicionar oferta</button>
         </form>
         <table className="pd-table">
           <thead><tr><th>Nome</th><th>Valor</th><th>Status</th><th>Link</th><th /></tr></thead>

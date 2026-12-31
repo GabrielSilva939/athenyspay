@@ -135,7 +135,7 @@ export default async function FinancePage({
           <input type="date" name="de" defaultValue={sp.de ?? ''} aria-label="Data inicial" />
           <input type="date" name="ate" defaultValue={sp.ate ?? ''} aria-label="Data final" />
           <button type="submit" className="btn-sm">Filtrar</button>
-          {filtered ? <Link className="btn-sm" href="/dashboard/financeiro">Limpar</Link> : null}
+          {filtered ? <Link className="btn-sm btn-quiet" href="/dashboard/financeiro">Limpar</Link> : null}
         </Form>
         {statement.rows.length === 0 ? (
           <Empty>{filtered ? 'Nenhuma movimentação com estes filtros.' : 'Sem movimentações ainda.'}</Empty>

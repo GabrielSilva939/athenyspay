@@ -103,7 +103,7 @@ function PhotoViewer({ docs, photos, at, onAt, onClose, onRetry }: { docs: Revie
       </div>
       <footer>
         {docs.length > 1 ? <button type="button" className="btn-sm" onClick={() => go(at - 1)}>Anterior</button> : <span />}
-        {doc.pdf ? null : <span className="row"><button type="button" className="btn-sm" onClick={() => setTurn(turn + 90)}>Girar</button><button type="button" className="btn-sm" onClick={() => setZoom(!zoom)}>{zoom ? 'Reduzir' : 'Ampliar'}</button></span>}
+        {doc.pdf ? null : <span className="row"><button type="button" className="btn-sm btn-quiet" onClick={() => setTurn(turn + 90)}>Girar</button><button type="button" className="btn-sm" onClick={() => setZoom(!zoom)}>{zoom ? 'Reduzir' : 'Ampliar'}</button></span>}
         {docs.length > 1 ? <button type="button" className="btn-sm" onClick={() => go(at + 1)}>Próxima</button> : <span />}
       </footer>
     </dialog>
@@ -200,7 +200,7 @@ export function KycReview({ merchantId, name, docs, missing, blank, data, after,
       ) : null}
       <div className="kr-bar">
         <span className={missing.length ? 'wait' : undefined}><b>{name}</b><small>{missing.length ? `Falta enviar: ${missing.join(', ')}` : 'Aprovar libera a conta e aprova as fotos'}</small></span>
-        <button type="button" className="btn" onClick={() => setFixing(true)}>Pedir correção</button>
+        <button type="button" className="btn btn-quiet" onClick={() => setFixing(true)}>Pedir correção</button>
         <form action={approve} id="aprovar">{routes ? <input type="hidden" name="routes_form" value="1" /> : null}<input type="hidden" name="id" value={merchantId} /><input type="hidden" name="after" value={after} /><SubmitButton className="btn-primary" pendingLabel="Aprovando…" disabled={missing.length > 0}>Aprovar</SubmitButton></form>
       </div>
       {at === null ? null : <PhotoViewer docs={docs} photos={photos} at={at} onAt={setAt} onClose={() => setAt(null)} onRetry={retry} />}

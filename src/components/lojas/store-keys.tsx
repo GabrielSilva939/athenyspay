@@ -38,7 +38,7 @@ export function StoreKeys({ keys, create, revoke }: {
             <li key={k.id}>
               <span><code>{k.prefix}…</code><small className="muted">{k.text}</small></span>
               {asking === k.id ? (
-                <span className="row"><button type="button" className="btn-sm btn-danger" disabled={pending} onClick={() => drop(k.id)}>Apagar mesmo</button><button type="button" className="btn-sm" onClick={() => setAsking(null)}>Cancelar</button></span>
+                <span className="row"><button type="button" className="btn-sm btn-danger" disabled={pending} onClick={() => drop(k.id)}>Apagar mesmo</button><button type="button" className="btn-sm btn-quiet" onClick={() => setAsking(null)}>Cancelar</button></span>
               ) : <button type="button" className="btn-sm" onClick={() => setAsking(k.id)}>Apagar</button>}
             </li>
           ))}
