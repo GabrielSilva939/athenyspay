@@ -1,6 +1,7 @@
 import { setPixRouteAction } from '@/app/login/hub/actions';
 import { LOW_RATE, type AcquirerHealth } from '@/lib/domain/pix-route';
 import { formatBRL } from '@/lib/util';
+import { Dial } from './acquirer-picker';
 import { Empty } from './ui';
 
 const pct = (n: number) => `${(n * 100).toFixed(1).replace('.', ',').replace(',0', '')}%`;
@@ -47,30 +48,25 @@ export function HubAcquirers({ list, from }: { list: AcquirerHealth[]; from: 'in
   );
 }
 
-/** Esteira das adquirentes embaixo do gráfico. Para com o mouse em cima, e o clique abre a conversão e o botão de desligar. */
-export function HubAcquirersBelt({ list }: { list: AcquirerHealth[] }) {
+/** Um card pequeno por adquirente, com a conversão dentro do mostrador. O clique abre os detalhes e o botão de desligar. */
+export function HubAcquirerCards({ list }: { list: AcquirerHealth[] }) {
   if (!list.length) return null;
-  // Poucas adquirentes não enchem a tela: a lista se repete até ficar comprida o bastante para correr.
-  const row = Array.from({ length: Math.ceil(6 / list.length) }, () => list).flat();
   return (
-    <section className="hb-belt" aria-label="Adquirentes">
-      <div className="hb-track" style={{ animationDuration: `${row.length * 6}s` }}>
-        {[0, 1].map((half) => (
-          <div key={half} aria-hidden={half > 0 || undefined}>
-            {row.map((r, i) => {
-              const copy = half > 0 || i >= list.length;
-              const low = r.on && r.low && !r.few;
-              return (
-                <button key={i} type="button" popoverTarget="hb-aq" className={!r.on ? 'off' : low ? 'low' : ''} tabIndex={copy ? -1 : undefined} aria-hidden={copy || undefined}>
-                  <span><b>{r.institution}</b><small>{r.label}</small></span>
-                  <span><strong className={r.rate === null ? 'none' : ''}>{r.rate === null ? 'Sem vendas' : `${Math.round(r.rate * 100)}%`}</strong><small>{!r.on ? (r.isNew ? 'Ainda não ligada' : 'Desligada') : low ? 'Abaixo de 40%' : r.rate === null ? 'em 30 dias' : 'de conversão'}</small></span>
-                  {r.total ? <span className="more"><b>{formatBRL(r.cents)}</b><small>{r.paid.toLocaleString('pt-BR')} de {r.total.toLocaleString('pt-BR')} Pix em 30 dias</small></span> : null}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
+    <section className="hb-acq" aria-label="Adquirentes">
+      {list.map((r) => {
+        const low = r.on && r.low && !r.few;
+        return (
+          <button key={r.id} type="button" popoverTarget="hb-aq" className={!r.on ? 'off' : low ? 'low' : ''}>
+            <Dial rate={r.rate} name={r.institution} />
+            <span>
+              <b>{r.institution}</b>
+              <small>{r.label}{r.isDefault ? ' · padrão' : ''}</small>
+              <small className="state">{!r.on ? (r.isNew ? 'Ainda não ligada' : 'Desligada') : low ? 'Abaixo de 40%' : 'Ligada'}</small>
+              {r.total ? <small>{r.paid.toLocaleString('pt-BR')} de {r.total.toLocaleString('pt-BR')} Pix pagos</small> : null}
+            </span>
+          </button>
+        );
+      })}
       <div id="hb-aq" popover="auto">
         <h2>Adquirentes</h2>
         <p className="small">Quantos Pix de cada uma foram pagos nos últimos 30 dias.</p>

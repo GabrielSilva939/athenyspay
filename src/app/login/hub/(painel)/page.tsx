@@ -3,9 +3,11 @@ import { db } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { ADMIN_PERIODS, getAdminOverview, getHubTotals, getHubVolume, parsePeriod, pendingWithdrawals } from '@/lib/domain/admin-metrics';
 import { gainTotals, getBoardSeries, getTopProducts, getTopSellers, salesByHour, waitingMessages } from '@/lib/domain/hub-board';
+import { buyerSources, findLeaks, getNumbers, productRates, salesByWeekday, sellerGaps, topSellersNow, type Leak, type Slice } from '@/lib/domain/hub-data';
 import { HUB } from '@/lib/domain/hub';
 import { acquirerHealth } from '@/lib/domain/pix-route';
-import { HubAcquirersBelt } from '@/components/hub-acquirers';
+import { HubAcquirerCards } from '@/components/hub-acquirers';
+import { HubBelt } from '@/components/hub-belt';
 import { HubFlow } from '@/components/hub-flow';
 import { Seg } from '@/components/seg';
 import { Empty, Flash, PaymentBadge } from '@/components/ui';
@@ -37,13 +39,77 @@ function Trend({ values }: { values: number[] }) {
   return <span className="hb-trend" aria-hidden="true">{values.map((v, i) => <i key={i} style={{ height: v ? `max(3px, ${(v / max) * 100}%)` : '1px' }} />)}</span>;
 }
 
+const WEEK = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+
+function duration(s: number | null): string {
+  if (s === null) return 'Sem vendas';
+  if (s < 60) return `${Math.round(s)} s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+/** Colunas simples de vendas por hora ou por dia, com a maior em destaque e o detalhe no mouse. */
+function Bars({ items }: { items: { key: number; tick: string; title: string; count: number; cents: number }[] }) {
+  const max = Math.max(...items.map((i) => i.count));
+  const top = items.findIndex((i) => i.count === max);
+  return (
+    <>
+      <div className={`hb-hours${items.length < 10 ? ' few' : ''}`}>
+        {items.map((h, i) => (
+          <span key={h.key} tabIndex={0} className={`${i === top ? 'peak' : ''}${i > items.length * 0.6 ? ' r' : ''}`} aria-label={`${h.title}: ${many(h.count, 'venda', 'vendas')}, ${formatBRL(h.cents)}`}>
+            <i style={{ height: h.count ? `max(3px, ${(h.count / max) * 100}%)` : '1px' }} />
+            <em aria-hidden="true">{h.title}<b>{many(h.count, 'venda', 'vendas')}</b>{formatBRL(h.cents)}</em>
+          </span>
+        ))}
+      </div>
+      <p className={`hb-x${items.length < 10 ? ' few' : ''}`} aria-hidden="true">{items.map((h) => <span key={h.key}>{h.tick}</span>)}</p>
+    </>
+  );
+}
+
+type Num = [label: string, value: string, now?: number, before?: number | null, less?: boolean];
+
+/** Um grupo de números: rótulo, valor e a diferença para o período anterior. `less` marca o que é bom quando cai. */
+function Nums({ title, rows }: { title: string; rows: Num[] }) {
+  return (
+    <section>
+      <h3>{title}</h3>
+      <dl>
+        {rows.map(([label, value, now, before, less]) => {
+          const d = now !== undefined && before ? Math.round((now / before - 1) * 100) : 0;
+          return <div key={label}><dt>{label}</dt><dd>{value}{d ? <i className={(d > 0) !== !!less ? 'up' : 'down'}>{d > 0 ? '+' : '−'}{Math.abs(d)}%</i> : null}</dd></div>;
+        })}
+      </dl>
+    </section>
+  );
+}
+
+function leakRow(l: Leak): { key: string; href: string; title: string; detail: string; value: string } {
+  switch (l.kind) {
+    case 'expired': return { key: 'expired', href: `${HUB}/vendas?status=expired`, title: 'Pix que venceram sem pagar', detail: `${l.count.toLocaleString('pt-BR')} de ${many(l.of, 'Pix gerado', 'Pix gerados')}`, value: formatBRL(l.cents) };
+    case 'visits': return { key: 'visits', href: `${HUB}/relatorios`, title: 'Abriram o checkout e não geraram o Pix', detail: `${l.lost.toLocaleString('pt-BR')} de ${many(l.of, 'visita', 'visitas')}`, value: pct(l.lost / l.of) };
+    case 'acquirer': return { key: l.id, href: `${HUB}/configuracoes`, title: `${l.name} converte abaixo de 40%`, detail: `${many(l.total, 'Pix', 'Pix')} em 30 dias. Desligue até arrumar`, value: pct(l.rate) };
+    case 'product': return { key: l.product.id, href: `${HUB}/sellers/${l.product.sellerId}`, title: `${l.product.name} converte ${pct(l.product.rate)}`, detail: `${l.product.seller} · a média dos produtos é ${pct(l.average)}`, value: `${formatBRL(l.product.lostCents)} sem pagar` };
+    case 'refunds': return { key: 'refunds', href: `${HUB}/vendas?status=refunded`, title: 'Dinheiro devolvido', detail: many(l.count, 'reembolso', 'reembolsos'), value: formatBRL(l.cents) };
+  }
+}
+
+function Slices({ rows, head, name }: { rows: Slice[]; head: string; name: (key: string) => string }) {
+  return (
+    <table className="hb-slices">
+      <thead><tr><th>{head}</th><th>Visitas</th><th>Pix pagos</th><th>Vendeu</th></tr></thead>
+      <tbody>{rows.map((r) => <tr key={r.key}><td>{name(r.key)}</td><td>{r.visits.toLocaleString('pt-BR')}</td><td>{r.paid.toLocaleString('pt-BR')}{r.created ? <small>{pct(r.paid / r.created)}</small> : null}</td><td>{formatBRL(r.cents)}</td></tr>)}</tbody>
+    </table>
+  );
+}
+
 const Face = ({ name, src }: { name: string; src?: string | null }) => <span className="hb-face" aria-hidden="true">{src ? <img src={src} alt="" /> : name.trim().slice(0, 1).toUpperCase()}</span>;
 
 export default async function HubHome({ searchParams }: { searchParams: Promise<{ periodo?: string; ok?: string; erro?: string }> }) {
   await requireAdmin();
   const sp = await searchParams;
   const period = parsePeriod(sp.periodo);
-  const [o, t, v, g, series, sellers, products, hours, waiting, messages, acquirers, recent] = await Promise.all([
+  const [o, t, v, g, series, sellers, products, hours, waiting, messages, acquirers, numbers, nowSellers, gaps, rates, from, week, recent] = await Promise.all([
     getAdminOverview(period),
     getHubTotals(),
     getHubVolume(period),
@@ -55,6 +121,12 @@ export default async function HubHome({ searchParams }: { searchParams: Promise<
     pendingWithdrawals(4),
     waitingMessages(4),
     acquirerHealth(),
+    getNumbers(period),
+    topSellersNow(),
+    sellerGaps(),
+    productRates(period),
+    buyerSources(period),
+    salesByWeekday(period),
     db().all<PaymentRow & { brand_name: string }>(
       `SELECT p.*, m.brand_name FROM payments p JOIN merchants m ON m.id = p.merchant_id ORDER BY p.created_at DESC LIMIT 6`,
     ),
@@ -69,26 +141,18 @@ export default async function HubHome({ searchParams }: { searchParams: Promise<
     { label: 'Pagaram', n: v.funnel.paid },
   ];
   const widest = Math.max(1, ...steps.map((x) => x.n));
-  const busiest = Math.max(...hours.map((h) => h.count));
-  const peak = hours.find((h) => h.count === busiest && busiest > 0);
+  const { now: n, before: b } = numbers;
+  const peak = [...hours].sort((x, y) => y.count - x.count)[0];
+  const bestDay = [...week].sort((x, y) => y.count - x.count)[0];
+  const each = (cents: number, count: number) => (count ? Math.round(cents / count) : 0);
+  const leaks = findLeaks(n, v.funnel, acquirers, rates).map(leakRow);
+  const missing = [
+    ...(o.sellers.pendingReview ? [{ key: 'review', href: `${HUB}/sellers?status=under_review`, title: many(o.sellers.pendingReview, 'cadastro espera a sua aprovação', 'cadastros esperam a sua aprovação'), detail: 'Sem aprovar, o seller não consegue sacar', value: 'Analisar' }] : []),
+    ...gaps.stopped.map((x) => ({ key: x.id, href: `${HUB}/sellers/${x.id}`, title: `${x.name} parou de vender`, detail: `Última venda ${ago(x.last)}. Antes disso vendeu ${formatBRL(x.cents)}`, value: 'Ver perfil' })),
+    ...(gaps.neverSold ? [{ key: 'never', href: `${HUB}/sellers`, title: many(gaps.neverSold, 'seller nunca vendeu', 'sellers nunca venderam'), detail: 'Conta criada, nenhum Pix pago até hoje', value: 'Ver sellers' }] : []),
+    ...(o.sellers.incomplete ? [{ key: 'incomplete', href: `${HUB}/sellers?status=incomplete`, title: many(o.sellers.incomplete, 'seller não terminou o cadastro', 'sellers não terminaram o cadastro'), detail: 'Faltam dados ou documentos', value: 'Ver sellers' }] : []),
+  ];
   const best = Math.max(1, ...products.map((p) => p.sold));
-
-  // Fica na coluna que tem mais espaço livre.
-  const funnel = (
-    <>
-      <h2 className="hb-gap">Do clique ao pagamento</h2>
-      <ol className="hub-fun">
-        {steps.map((x, i) => (
-          <li key={x.label}>
-            <span>{x.label}<b>{x.n.toLocaleString('pt-BR')}</b></span>
-            <i style={{ width: `${(x.n / widest) * 100}%` }} />
-            {i && steps[i - 1].n >= x.n && steps[i - 1].n ? <small>{pct(x.n / steps[i - 1].n)} da etapa anterior</small> : null}
-          </li>
-        ))}
-      </ol>
-      <p className="small">Só os checkouts abertos por link, no período escolhido.</p>
-    </>
-  );
 
   return (
     <div className="hub hb">
@@ -114,18 +178,59 @@ export default async function HubHome({ searchParams }: { searchParams: Promise<
         </Seg>
       </HubFlow>
 
-      <HubAcquirersBelt list={acquirers} />
+      <HubAcquirerCards list={acquirers} />
 
-      <dl className="hb-kpis">
-        <div><dt>Conversão</dt><dd>{v.created.count ? pct(v.paid.count / v.created.count) : 'Sem dados'}</dd><small>{v.paid.count.toLocaleString('pt-BR')} de {many(v.created.count, 'Pix pago', 'Pix pagos')}</small></div>
-        <div><dt>Ticket médio</dt><dd>{formatBRL(s.salesCount ? Math.round(s.sales / s.salesCount) : 0)}</dd><small>por venda paga</small></div>
-        <div><dt>Esperando pagamento</dt><dd>{formatBRL(v.waiting.cents)}</dd><small>{many(v.waiting.count, 'Pix aberto', 'Pix abertos')}</small></div>
-        <div><dt>Venceu sem pagar</dt><dd>{formatBRL(v.expired.cents)}</dd><small>{many(v.expired.count, 'Pix', 'Pix')}{v.refunded.count ? ` · ${many(v.refunded.count, 'reembolso', 'reembolsos')}` : ''}</small></div>
-        <div><dt>Saldo dos sellers</dt><dd>{formatBRL(t.owedCents)}</dd><small>guardado agora</small></div>
-        <div><dt>Sellers vendendo</dt><dd>{g.sellersSelling} <i>de {g.sellersActive}</i></dd><small>nos últimos 30 dias</small></div>
-      </dl>
+      <HubBelt sellers={nowSellers} />
 
-      <div className="hb-two">
+      <section className="hub-block">
+        <h2>Todos os números {inPeriod}</h2>
+        {than ? <p className="small">A porcentagem ao lado compara com {period === 'hoje' ? 'ontem até esta hora' : `os ${period} dias anteriores`}.</p> : null}
+        <div className="hb-nums">
+          <Nums title="Vendas" rows={[
+            ['Valor vendido', formatBRL(n.paidCents), n.paidCents, b?.paidCents],
+            ['Vendas pagas', n.paid.toLocaleString('pt-BR'), n.paid, b?.paid],
+            ['Valor médio por venda', formatBRL(each(n.paidCents, n.paid)), each(n.paidCents, n.paid), b ? each(b.paidCents, b.paid) : null],
+            ['Maior venda', formatBRL(n.biggest), n.biggest, b?.biggest],
+            ['Compradores diferentes', n.buyers.toLocaleString('pt-BR'), n.buyers, b?.buyers],
+          ]} />
+          <Nums title="Pix" rows={[
+            ['Gerados', `${n.created.toLocaleString('pt-BR')}`, n.created, b?.created],
+            ['Conversão', n.created ? pct(n.converted / n.created) : 'Sem dados', n.created ? n.converted / n.created : 0, b?.created ? b.converted / b.created : null],
+            ['Tempo até pagar', duration(n.seconds), n.seconds ?? undefined, b?.seconds, true],
+            ['Esperando pagamento', formatBRL(n.waitingCents)],
+            ['Venceram sem pagar', formatBRL(n.expiredCents), n.expiredCents, b?.expiredCents, true],
+          ]} />
+          <Nums title="Dinheiro" rows={[
+            ['Ganho da Athenys', formatBRL(s.gain), s.gain, series.before?.gain],
+            ['Ganho por venda', formatBRL(each(n.feeCents, n.paid)), each(n.feeCents, n.paid), b ? each(b.feeCents, b.paid) : null],
+            ['Taxa média cobrada', n.paidCents ? pct(n.feeCents / n.paidCents) : 'Sem dados'],
+            ['Saques pagos', formatBRL(n.withdrawnCents), n.withdrawnCents, b?.withdrawnCents],
+            ['Reembolsos', formatBRL(n.refundedCents), n.refundedCents, b?.refundedCents, true],
+          ]} />
+          <Nums title="Sellers" rows={[
+            ['Cadastros novos', n.newSellers.toLocaleString('pt-BR'), n.newSellers, b?.newSellers],
+            ['Fizeram a primeira venda', n.firstSales.toLocaleString('pt-BR'), n.firstSales, b?.firstSales],
+            ['Venderam em 30 dias', `${g.sellersSelling} de ${g.sellersActive}`],
+            ['Nunca venderam', gaps.neverSold.toLocaleString('pt-BR')],
+            ['Saldo guardado agora', formatBRL(t.owedCents)],
+          ]} />
+        </div>
+      </section>
+
+      <div className="hb-two hub-block">
+        <section className="hb-find">
+          <h2>Onde está perdendo venda</h2>
+          {leaks.map((l) => <Link key={l.key} href={l.href}><span><b>{l.title}</b><small>{l.detail}</small></span><strong>{l.value}</strong></Link>)}
+          {leaks.length ? null : <p>Nada encontrado {inPeriod}. Aparece aqui o Pix que vence, o checkout abandonado e o produto que converte pouco.</p>}
+        </section>
+        <section className="hb-find">
+          <h2>O que está faltando</h2>
+          {missing.map((l) => <Link key={l.key} href={l.href}><span><b>{l.title}</b><small>{l.detail}</small></span><em>{l.value}</em></Link>)}
+          {missing.length ? null : <p>Nada pendente. Aparece aqui o seller que parou de vender e o cadastro que espera você.</p>}
+        </section>
+      </div>
+
+      <div className="hb-two hub-block">
         <section className="hub-ask">
           <div className="spread"><h2>Pediram saque{openCount ? <span className="nav-n">{openCount}</span> : null}</h2>{openCount ? <Link href={`${HUB}/saques`}>Ver todos, {formatBRL(o.withdrawalsPending.cents + o.withdrawalsApproved.cents)}</Link> : null}</div>
           {/* <a> comum: a navegação do Next não aciona o :target que destaca o pedido. */}
@@ -151,7 +256,6 @@ export default async function HubHome({ searchParams }: { searchParams: Promise<
           {messages.length ? null : <p>Nenhuma mensagem sem resposta.</p>}
         </section>
       </div>
-      {o.sellers.pendingReview ? <p className="hb-note"><b>{many(o.sellers.pendingReview, 'cadastro espera', 'cadastros esperam')}</b> a sua aprovação. <Link href={`${HUB}/sellers?status=under_review`}>Analisar</Link></p> : null}
 
       <section className="hub-block">
         <div className="spread"><h2>Quem mais vende {inPeriod}</h2><Link href={`${HUB}/sellers`}>Ver todos os sellers</Link></div>
@@ -186,27 +290,49 @@ export default async function HubHome({ searchParams }: { searchParams: Promise<
               <span className="right"><b>{formatBRL(p.sold)}</b><small>{formatBRL(p.gain)} para a Athenys</small><Delta now={p.sold} before={p.before} /></span>
             </Link>
           )) : <Empty>Nenhum produto vendido neste período.</Empty>}
-          {products.length < 3 ? funnel : null}
         </section>
         <section>
-          <h2>Horários que mais vendem</h2>
-          <p className="small">{peak ? `O melhor é das ${peak.hour}h às ${peak.hour + 1}h, com ${many(peak.count, 'venda', 'vendas')}.` : 'Aparece com a primeira venda do período.'}</p>
-          {peak ? (
-            <>
-              <div className="hb-hours">
-                {hours.map((h) => (
-                  <span key={h.hour} tabIndex={0} className={`${h === peak ? 'peak' : ''}${h.hour > 15 ? ' r' : ''}`} aria-label={`${h.hour}h: ${many(h.count, 'venda', 'vendas')}, ${formatBRL(h.cents)}`}>
-                    <i style={{ height: h.count ? `max(3px, ${(h.count / busiest) * 100}%)` : '1px' }} />
-                    <em aria-hidden="true">{h.hour}h às {h.hour + 1}h<b>{many(h.count, 'venda', 'vendas')}</b>{formatBRL(h.cents)}</em>
-                  </span>
-                ))}
-              </div>
-              <p className="hb-x" aria-hidden="true">{hours.map((h) => <span key={h.hour}>{h.hour % 4 === 0 ? `${h.hour}h` : ''}</span>)}</p>
-            </>
-          ) : null}
-          {products.length < 3 ? null : funnel}
+          <h2>Do clique ao pagamento</h2>
+          <ol className="hub-fun">
+            {steps.map((x, i) => (
+              <li key={x.label}>
+                <span>{x.label}<b>{x.n.toLocaleString('pt-BR')}</b></span>
+                <i style={{ width: `${(x.n / widest) * 100}%` }} />
+                {i && steps[i - 1].n >= x.n && steps[i - 1].n ? <small>{pct(x.n / steps[i - 1].n)} da etapa anterior</small> : null}
+              </li>
+            ))}
+          </ol>
+          <p className="small">Só os checkouts abertos por link, no período escolhido.</p>
         </section>
       </div>
+
+      {n.paid ? (
+        <div className="hb-two hub-block">
+          <section>
+            <h2>Horários que mais vendem</h2>
+            <p className="small">O melhor é das {peak.hour}h às {peak.hour + 1}h, com {many(peak.count, 'venda', 'vendas')}.</p>
+            <Bars items={hours.map((h) => ({ key: h.hour, tick: h.hour % 4 === 0 ? `${h.hour}h` : '', title: `${h.hour}h às ${h.hour + 1}h`, count: h.count, cents: h.cents }))} />
+          </section>
+          <section>
+            <h2>Dias que mais vendem</h2>
+            <p className="small">{WEEK[bestDay.day]} é o melhor dia, com {many(bestDay.count, 'venda', 'vendas')}.</p>
+            <Bars items={week.map((d) => ({ key: d.day, tick: WEEK[d.day].slice(0, 3), title: WEEK[d.day], count: d.count, cents: d.cents }))} />
+          </section>
+        </div>
+      ) : null}
+
+      {from.sources.length ? (
+        <div className="hb-two hub-block">
+          <section>
+            <h2>De onde vêm os compradores</h2>
+            <Slices rows={from.sources} head="Origem" name={(k) => (k ? k[0].toUpperCase() + k.slice(1) : 'Sem origem marcada')} />
+          </section>
+          <section>
+            <h2>Celular ou computador</h2>
+            <Slices rows={from.devices} head="Aparelho" name={(k) => (k === 'mobile' ? 'Celular' : k === 'desktop' ? 'Computador' : 'Não identificado')} />
+          </section>
+        </div>
+      ) : null}
 
       <section className="hub-block">
         <div className="spread"><h2>Últimas transações</h2><Link href={`${HUB}/vendas`}>Ver todas</Link></div>

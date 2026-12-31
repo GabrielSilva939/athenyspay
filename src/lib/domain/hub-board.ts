@@ -102,7 +102,7 @@ export interface TopSeller {
 }
 
 /** Produto de uma cobrança: o link do próprio produto ou o de uma oferta dele. */
-const PRODUCT_JOIN = `LEFT JOIN product_offers po ON po.link_id = p.payment_link_id LEFT JOIN products d ON d.link_id = p.payment_link_id OR d.id = po.product_id`;
+export const PRODUCT_JOIN = `LEFT JOIN product_offers po ON po.link_id = p.payment_link_id LEFT JOIN products d ON d.link_id = p.payment_link_id OR d.id = po.product_id`;
 
 /** Quem mais vende no período, e quanto as vendas renderam para a Athenys. */
 export async function getTopSellers(period: AdminPeriod, limit = 6, now = Date.now()): Promise<TopSeller[]> {
