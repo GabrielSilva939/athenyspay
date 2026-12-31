@@ -135,6 +135,15 @@ export async function getQueues(): Promise<{ review: number; withdrawals: number
   return { review: Number(r?.review ?? 0), withdrawals: Number(r?.withdrawals ?? 0), tickets: Number(r?.tickets ?? 0) };
 }
 
+/** Muda quando entra venda, dinheiro, saque, mensagem, cadastro, documento ou ação da equipe. Uma consulta leve, só para saber se vale buscar tudo. */
+export async function hubPulse(): Promise<string> {
+  const r = await db().first<Record<string, unknown>>(
+    `SELECT (SELECT MAX(rowid) FROM payments) AS a, (SELECT MAX(rowid) FROM ledger_entries) AS b, (SELECT MAX(rowid) FROM audit_logs) AS c,
+            (SELECT MAX(rowid) FROM kyc_files) AS d, (SELECT MAX(updated_at) FROM withdrawals) AS e, (SELECT MAX(updated_at) FROM support_tickets) AS f, (SELECT MAX(updated_at) FROM merchants) AS g`,
+  );
+  return Object.values(r ?? {}).map((v) => v ?? '').join('|');
+}
+
 export interface SellerFeeRow { id: string; brand_name: string; email: string; status: string; fee_bps: number; fixed_fee_cents: number; withdrawal_fee_cents: number | null; sold: number; fees: number }
 
 /** Taxa que está valendo no Pix de cada seller e quanto ela rendeu em 30 dias. */

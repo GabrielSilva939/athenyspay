@@ -8,6 +8,7 @@ import { AppShell } from '@/components/app-shell';
 import { ThemeToggle } from '@/components/client-ui';
 import { MerchantBadge, SELLER_STATUS_LABELS } from '@/components/ui';
 import { AccountCard } from '@/components/account-card';
+import { PanelTouch } from '@/components/panel-touch';
 import { SideNav, type NavGroup } from '@/components/side-nav';
 import { DemoPopup } from '@/components/demo-popup';
 import { isDemoEmail } from '@/lib/demo';
@@ -30,26 +31,26 @@ const GROUPS: NavGroup[] = [
       { href: '/dashboard/taxas', label: 'Taxas e prazos', icon: 'receipt', ready: 'soon' },
       { href: '/dashboard/adquirentes', label: 'Adquirentes', icon: 'route', ready: 'soon' },
       { href: '/dashboard/recuperacao', label: 'Recuperação', icon: 'chart', ready: 'soon' },
-      { href: '/dashboard/rastreamento', label: 'AthenysTracker', icon: 'target' },
+      { href: '/dashboard/rastreamento', label: 'AthenysTracker', icon: 'target', ready: 'soon' },
     ],
   },
   {
     title: 'Integrações',
     items: [
-      { href: '/dashboard/integracoes', label: 'Apps', icon: 'plug' },
-      { href: '/dashboard/webhooks', label: 'Webhooks', icon: 'webhook' },
-      { href: '/dashboard/api-keys', label: 'Athenys API', icon: 'key' },
-      { href: '/dashboard/checkout-api', label: 'Lojas conectadas', icon: 'box' },
-      { href: '/dashboard/docs', label: 'Documentação da API', icon: 'book', ready: 'hover' },
+      { href: '/dashboard/integracoes', label: 'Apps', icon: 'plug', ready: 'soon' },
+      { href: '/dashboard/webhooks', label: 'Webhooks', icon: 'webhook', ready: 'soon' },
+      { href: '/dashboard/api-keys', label: 'Athenys API', icon: 'key', ready: 'soon' },
+      { href: '/dashboard/checkout-api', label: 'Lojas conectadas', icon: 'box', ready: 'soon' },
+      { href: '/dashboard/docs', label: 'Documentação da API', icon: 'book', ready: 'soon' },
     ],
   },
   {
     title: 'Conta',
     items: [
-      { href: '/dashboard/notificacoes', label: 'Notificações', icon: 'list', ready: 'hover' },
-      { href: '/dashboard/cadastro', label: 'Minha conta', icon: 'id' },
-      { href: '/dashboard/configuracoes', label: 'Marca e checkout', icon: 'palette', ready: 'hover' },
-      { href: '/dashboard/suporte', label: 'Suporte', icon: 'chat', ready: 'hover' },
+      { href: '/dashboard/notificacoes', label: 'Notificações', icon: 'list', ready: 'soon' },
+      { href: '/dashboard/cadastro', label: 'Minha conta', icon: 'id', ready: 'soon' },
+      { href: '/dashboard/configuracoes', label: 'Marca e checkout', icon: 'palette', ready: 'soon' },
+      { href: '/dashboard/suporte', label: 'Suporte', icon: 'chat', ready: 'soon' },
     ],
   },
 ];
@@ -120,6 +121,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           {children}
           {isDemoEmail(user.email) ? <DemoPopup /> : null}
           <SaleAlerts />
+          <PanelTouch />
         </main>
     </AppShell>
   );

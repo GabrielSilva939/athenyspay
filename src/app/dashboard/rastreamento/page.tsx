@@ -1,10 +1,12 @@
+import Form from 'next/form';
 import Link from 'next/link';
+import { AutoSync } from '@/components/auto-sync';
 import { Seg } from '@/components/seg';
 import { requireMerchant } from '@/lib/auth';
 import { hasPermission } from '@/lib/permissions';
 import { listProducts } from '@/lib/domain/products';
 import { LEVELS, getCapiConfig, listAdSpend, listCapiEvents, recentTrackedSales, trackingReport, utmLabel, type Level } from '@/lib/domain/tracking';
-import { connAccounts, getMetaConn, syncMeta, type AdLevel } from '@/lib/domain/meta-ads';
+import { connAccounts, getMetaConn, type AdLevel } from '@/lib/domain/meta-ads';
 import { PLATFORMS, adsReport, getTaxBps, lastAdVisits, summaryReport, type Platform, type ReportFilter } from '@/lib/domain/tracking-report';
 import { CopyButton } from '@/components/client-ui';
 import { AdCodes } from '@/components/ad-codes';
@@ -24,6 +26,7 @@ import {
   saveCapiAction,
   setTaxAction,
   syncMetaAction,
+  autoSyncMetaAction,
 } from './actions';
 
 export const dynamic = 'force-dynamic';
@@ -98,13 +101,10 @@ export default async function RastreamentoPage({ searchParams }: { searchParams:
   const platform = (PLATFORMS.find((p) => p.id === sp.plataforma)?.id ?? '') as Platform | '';
 
   // Atualiza com a Meta sozinho quando os números têm mais de 15 minutos.
-  let syncError = conn?.last_error ?? null;
-  let fresh = conn;
-  if (conn && (tab === 'resumo' || tab === 'meta') && (!conn.last_sync_at || Date.now() - Date.parse(conn.last_sync_at) > 15 * 60_000)) {
-    const r = await syncMeta(merchant.id, syncFrom, toDay);
-    syncError = r.ok ? null : (r.error ?? null);
-    fresh = await getMetaConn(merchant.id);
-  }
+  // Quem busca é a página já aberta (AutoSync): os números guardados aparecem na hora e trocam em seguida.
+  const syncError = conn?.last_error ?? null;
+  const fresh = conn;
+  const due = Boolean(conn && (tab === 'resumo' || tab === 'meta') && (!conn.last_sync_at || Date.now() - Date.parse(conn.last_sync_at) > 15 * 60_000));
 
   const filter: ReportFilter = {
     merchantId: merchant.id,
@@ -133,7 +133,7 @@ export default async function RastreamentoPage({ searchParams }: { searchParams:
   const canSettings = hasPermission(role, 'settings.manage');
 
   const filters = (extra?: React.ReactNode, showPlatform = true) => (
-    <form className="utm-filters" action={PATH}>
+    <Form key={JSON.stringify(keep)} className="utm-filters" action={PATH}>
       <input type="hidden" name="aba" value={tab} />
       {extra}
       <label>
@@ -188,7 +188,7 @@ export default async function RastreamentoPage({ searchParams }: { searchParams:
         </AutoSelect>
       </label>
       <button className="btn-sm utm-apply" type="submit">Aplicar</button>
-    </form>
+    </Form>
   );
 
   const refresh = (back: string) => (
@@ -207,6 +207,7 @@ export default async function RastreamentoPage({ searchParams }: { searchParams:
     <>
       <PageHead title="AthenysTracker" description="Todas as métricas das suas campanhas num só lugar. Grátis para quem vende na Athenys." />
       <Flash ok={sp.ok} erro={sp.erro} />
+      {due ? <AutoSync action={autoSyncMetaAction} from={syncFrom} to={toDay} /> : null}
 
       <Seg as="nav" line className="utm-tabs">
         {TABS.map((t) => (

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
-import { takeStale, watchActions } from '@/lib/panel-cache';
+import { onRenew, RENEW_MS, SECRET, takeStale, watchActions } from '@/lib/panel-cache';
 
 type Router = ReturnType<typeof useRouter>;
 /** Página inteira, com os dados. Sem isto o Next guarda só a moldura. */
@@ -12,7 +12,7 @@ const FULL = { kind: 'full' } as unknown as Parameters<Router['prefetch']>[1];
 export type NavItem = {
   /**
    * Quando deixar a página pronta antes do clique: 'soon' logo que o painel abre, 'hover' quando o mouse chega no item.
-   * Página que mostra segredo uma vez, grava ao abrir ou busca em outro serviço fica sem isto.
+   * Página que grava ao abrir ou busca em outro serviço fica sem isto. A que mostra segredo uma vez (SECRET) não é guardada enquanto está aberta.
    */
   ready?: 'soon' | 'hover'; href: string; label: string; icon: IconName; /** Quantos itens esperam uma ação. */ count?: number; /** Só marca na própria página, não nas de dentro. */ exact?: boolean };
 export type NavGroup = { title?: string; items: NavItem[] };
@@ -83,20 +83,28 @@ export function SideNav({ groups }: { groups: NavGroup[] }) {
   const first = useRef(true);
   const renewing = useRef(false);
   const [renewal, renew] = useTransition();
+  /** Quando as páginas guardadas foram buscadas. */
+  const born = useRef(0);
   const soon = groups.flatMap((g) => g.items).filter((i) => i.ready === 'soon').map((i) => i.href).join(' ');
 
-  /** Página guardada há pouco não é pedida de novo: o Next confere a validade (staleTimes em next.config.mjs). */
+  /** Página ainda guardada não é pedida de novo: o Next confere a validade (staleTimes em next.config.mjs). */
   const warm = useCallback(() => {
     if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
-    for (const href of soon ? soon.split(' ') : []) router.prefetch(href, FULL);
+    for (const href of soon ? soon.split(' ') : []) if (!SECRET.has(href) || href !== location.pathname) router.prefetch(href, FULL);
   }, [router, soon]);
 
   useEffect(watchActions, []);
+  useEffect(() => onRenew(() => {
+    renewing.current = true;
+    renew(() => router.refresh());
+  }), [router]);
   useEffect(() => {
     setTarget(null);
     // Algo mudou desde que as páginas foram guardadas: esta e as próximas vêm do servidor.
     // Um clique durante a busca cancela a busca, então a página seguinte pede de novo.
-    if (takeStale() || renewing.current) {
+    // Página guardada há mais de um minuto e meio abre na hora e se atualiza em seguida.
+    const old = born.current > 0 && Date.now() - born.current > RENEW_MS;
+    if (takeStale() || renewing.current || old) {
       renewing.current = true;
       renew(() => router.refresh());
     }
@@ -106,13 +114,14 @@ export function SideNav({ groups }: { groups: NavGroup[] }) {
       first.current = false;
       renewing.current = true;
       renew(() => router.refresh());
-    }, 1200);
+    }, first.current ? 300 : 1200);
     return () => clearTimeout(timer);
   }, [pathname, search, router, warm, soon]);
   // Buscar de novo esvazia o que estava guardado: prepara outra vez.
   useEffect(() => {
     if (renewal || !renewing.current) return;
     renewing.current = false;
+    born.current = Date.now();
     warm();
   }, [renewal, warm]);
 

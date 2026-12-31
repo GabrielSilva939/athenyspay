@@ -1,3 +1,4 @@
+import Form from 'next/form';
 import Link from 'next/link';
 import { requireMerchant } from '@/lib/auth';
 import { listCustomers } from '@/lib/domain/customers';
@@ -16,11 +17,11 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
     <>
       <PageHead title="Clientes" description="Compradores agrupados por e-mail. Quem não informou e-mail aparece pelo nome." />
       <div className="card">
-        <form className="inline-form" action="/dashboard/clientes" style={{ marginBottom: 12 }}>
+        <Form key={q} className="inline-form" action="/dashboard/clientes" style={{ marginBottom: 12 }}>
           <input name="q" defaultValue={q} placeholder="Buscar por nome ou e-mail" aria-label="Buscar cliente" />
           <button type="submit" className="btn-sm">Buscar</button>
           {q ? <Link className="btn-sm" href="/dashboard/clientes">Limpar</Link> : null}
-        </form>
+        </Form>
         {customers.length === 0 ? (
           <Empty>{q ? 'Nenhum cliente encontrado para esta busca.' : 'Nenhum cliente ainda. Eles aparecem automaticamente após a primeira cobrança.'}</Empty>
         ) : (

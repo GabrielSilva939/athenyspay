@@ -1,3 +1,4 @@
+import Form from 'next/form';
 import Link from 'next/link';
 import { requireMerchant } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -49,7 +50,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
       />
       <Flash ok={sp.ok} erro={sp.erro} />
 
-      <form className="pl-filters" method="get">
+      <Form key={`${q}|${ordem}|${status}`} className="pl-filters" action="/dashboard/produtos">
         <input name="q" defaultValue={q} placeholder="Pesquisar" aria-label="Pesquisar produtos" />
         <label>Ordenar por
           <select name="ordem" defaultValue={ordem}>
@@ -66,7 +67,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           </select>
         </label>
         <button className="btn" type="submit">Filtrar</button>
-      </form>
+      </Form>
 
       {rows.length === 0 ? (
         <div className="pl-empty">

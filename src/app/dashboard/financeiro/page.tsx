@@ -1,3 +1,4 @@
+import Form from 'next/form';
 import Link from 'next/link';
 import { withdrawalFee } from '@/lib/domain/withdrawal-fee';
 import { requireMerchant } from '@/lib/auth';
@@ -125,7 +126,7 @@ export default async function FinancePage({
             Entradas <span style={{ color: 'var(--success)' }}>{formatBRL(statement.credits)}</span> · Saídas {formatBRL(Math.abs(statement.debits))} · {statement.count} lançamento(s)
           </div>
         </div>
-        <form className="inline-form" action="/dashboard/financeiro" style={{ marginBottom: 12 }}>
+        <Form key={`${type}|${sp.de}|${sp.ate}`} className="inline-form" action="/dashboard/financeiro" style={{ marginBottom: 12 }}>
           <select name="tipo" defaultValue={type ?? ''} aria-label="Tipo de movimentação">
             {LEDGER_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
@@ -134,8 +135,8 @@ export default async function FinancePage({
           <input type="date" name="de" defaultValue={sp.de ?? ''} aria-label="Data inicial" />
           <input type="date" name="ate" defaultValue={sp.ate ?? ''} aria-label="Data final" />
           <button type="submit" className="btn-sm">Filtrar</button>
-          {filtered ? <a className="btn-sm" href="/dashboard/financeiro">Limpar</a> : null}
-        </form>
+          {filtered ? <Link className="btn-sm" href="/dashboard/financeiro">Limpar</Link> : null}
+        </Form>
         {statement.rows.length === 0 ? (
           <Empty>{filtered ? 'Nenhuma movimentação com estes filtros.' : 'Sem movimentações ainda.'}</Empty>
         ) : (

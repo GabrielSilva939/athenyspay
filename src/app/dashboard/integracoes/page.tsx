@@ -1,3 +1,4 @@
+import Form from 'next/form';
 import Link from 'next/link';
 import { requireMerchant } from '@/lib/auth';
 import { CopyButton } from '@/components/client-ui';
@@ -119,7 +120,7 @@ export default async function IntegrationsPage({
               ) : null}
             </details>
 
-            <form className="app-filters" method="get">
+            <Form key={`${sp.q}|${prodFilter}`} className="app-filters" action="/dashboard/integracoes">
               <input type="hidden" name="app" value={open.id} />
               <input name="q" defaultValue={sp.q ?? ''} placeholder="Pesquisar" aria-label="Pesquisar" />
               <select name="produto" defaultValue={prodFilter} aria-label="Filtrar por produto">
@@ -127,7 +128,7 @@ export default async function IntegrationsPage({
                 {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
               <button className="btn-sm" type="submit">Filtrar</button>
-            </form>
+            </Form>
 
             <div className="app-table">
               <div className="app-table-head"><span>Nome</span><span>URL</span></div>

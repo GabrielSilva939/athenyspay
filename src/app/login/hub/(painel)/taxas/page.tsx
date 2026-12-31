@@ -1,3 +1,4 @@
+import Form from 'next/form';
 import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth';
 import { listSellerFees } from '@/lib/domain/admin-metrics';
@@ -27,7 +28,7 @@ export default async function HubFees({ searchParams }: { searchParams: Promise<
         <span><b>Saque</b><small>Taxa por pedido, para quem não tem uma própria. Saque já pedido não muda</small></span>
         <WithdrawalFeeForm action={updateDefaultWithdrawalFeeAction} cents={s.withdrawalFeeCents} name="todas as lojas" />
       </div>
-      <form method="get" className="hub-find"><input type="search" name="q" defaultValue={q} placeholder="Buscar loja ou e-mail" aria-label="Buscar loja ou e-mail" maxLength={80} /><button className="btn btn-sm" type="submit">Buscar</button></form>
+      <Form key={q} action={`${HUB}/taxas`} className="hub-find"><input type="search" name="q" defaultValue={q} placeholder="Buscar loja ou e-mail" aria-label="Buscar loja ou e-mail" maxLength={80} /><button className="btn btn-sm" type="submit">Buscar</button></Form>
       {rows.length ? (
         <div className="table-wrap">
           <table className="hub-table hub-fees">

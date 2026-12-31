@@ -63,22 +63,25 @@ function createSqlite(file: string): Db {
   };
 }
 
-function createD1(accountId: string, databaseId: string, token: string): Db {
+/** Só leitura, e sem coluna de arquivo (`data`), pode dividir o pedido com outras. */
+export const canShare = (sql: string): boolean => /^\s*(SELECT|WITH)\b/i.test(sql) && !/\b(INSERT|UPDATE|DELETE|REPLACE\s+INTO|data)\b/i.test(sql);
+
+export function createD1(accountId: string, databaseId: string, token: string): Db {
   const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
 
   let measured = false;
 
-  async function query(sql: string, params: Params = []): Promise<any> {
+  async function send(body: unknown): Promise<any[]> {
     const start = Date.now();
     const res = await fetch(url, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ sql, params: params.map(normalize) }),
+      body: JSON.stringify(body),
       cache: 'no-store',
     });
     const json: any = await res.json().catch(() => null);
     if (!res.ok || !json?.success) {
-      throw new Error(`Falha no D1 (${res.status}): ${JSON.stringify(json?.errors ?? null)}`);
+      throw Object.assign(new Error(`Falha no D1 (${res.status}): ${JSON.stringify(json?.errors ?? null)}`), { status: res.status });
     }
     if (!measured) {
       // Uma vez por instância: de onde o banco responde e quanto demora a ida e volta.
@@ -86,17 +89,53 @@ function createD1(accountId: string, databaseId: string, token: string): Db {
       const meta = json.result?.[0]?.meta;
       console.info(`Banco: região ${meta?.served_by_region ?? '?'}, ${Date.now() - start} ms no total, ${meta?.duration ?? '?'} ms na consulta`);
     }
-    return json.result?.[0] ?? {};
+    return json.result ?? [];
   }
+
+  const query = async (sql: string, params: Params = []): Promise<any> => (await send({ sql, params: params.map(normalize) }))[0] ?? {};
+
+  /**
+   * A API da Cloudflare aceita 1.200 pedidos a cada 5 minutos na conta inteira, e cada ida leva perto de 0,4 s.
+   * Leituras pedidas no mesmo instante vão juntas em um pedido só. Gravação e arquivo grande continuam sozinhos.
+   */
+  type Read = { sql: string; params: Params; ok: (r: any) => void; fail: (e: unknown) => void };
+  let waiting: Read[] = [];
+  const alone = (r: Read) => query(r.sql, r.params).then(r.ok, r.fail);
+
+  async function flush(): Promise<void> {
+    const all = waiting;
+    waiting = [];
+    for (let i = 0; i < all.length; i += 20) void sendReads(all.slice(i, i + 20));
+  }
+  async function sendReads(reads: Read[]): Promise<void> {
+    if (reads.length === 1) return alone(reads[0]);
+    try {
+      const results = await send({ batch: reads.map((r) => ({ sql: r.sql, params: r.params.map(normalize) })) });
+      if (results.length !== reads.length) throw Object.assign(new Error('Falha no D1: resposta incompleta'), { status: 400 });
+      reads.forEach((r, i) => r.ok(results[i]));
+    } catch (err) {
+      // Uma consulta com erro derruba o grupo: cada uma vai sozinha e só a errada falha. Limite ou queda do banco não se repete.
+      const status = (err as { status?: number }).status ?? 500;
+      if (status < 500 && status !== 429) reads.forEach((r) => void alone(r));
+      else reads.forEach((r) => r.fail(err));
+    }
+  }
+  const read = (sql: string, params: Params = []): Promise<any> => {
+    if (!canShare(sql)) return query(sql, params);
+    return new Promise((ok, fail) => {
+      if (!waiting.length) setImmediate(() => void flush());
+      waiting.push({ sql, params, ok, fail });
+    });
+  };
 
   return {
     driver: 'd1',
     async all(sql, params = []) {
-      const r = await query(sql, params);
+      const r = await read(sql, params);
       return r.results ?? [];
     },
     async first(sql, params = []) {
-      const r = await query(sql, params);
+      const r = await read(sql, params);
       return (r.results ?? [])[0];
     },
     async run(sql, params = []) {

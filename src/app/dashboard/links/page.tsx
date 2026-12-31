@@ -1,3 +1,4 @@
+import Form from 'next/form';
 import Link from 'next/link';
 import { requireMerchant } from '@/lib/auth';
 import { listLinkSummaries, repeatedLinks, type LinkSummary } from '@/lib/domain/links';
@@ -65,10 +66,10 @@ export default async function LinksPage({ searchParams }: { searchParams: Promis
 
       <div className="lk-bar">
         <LinkTabs current={tab.id} tabs={TABS.map((t) => ({ id: t.id, label: t.label, count: all.filter(t.test).length, href: href({ aba: t.id }) }))} />
-        <form method="get" className="lk-search">
+        <Form key={q} action="/dashboard/links" className="lk-search">
           {tab.id !== 'ativos' ? <input type="hidden" name="aba" value={tab.id} /> : null}
           <input type="search" name="q" defaultValue={q} placeholder="Buscar pelo nome" aria-label="Buscar links pelo nome" />
-        </form>
+        </Form>
       </div>
 
       {repeated ? (

@@ -1,3 +1,4 @@
+import Form from 'next/form';
 import Link from 'next/link';
 import { db } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
@@ -43,11 +44,11 @@ export default async function AdminTransactions({ searchParams }: { searchParams
             return <Link key={v} href={`${HUB}/vendas${query ? `?${query}` : ''}`} className={status === v ? 'on' : ''}>{v ? PAYMENT_LABELS[v as PaymentStatus] : 'Todas'}</Link>;
           })}
         </Seg>
-        <form method="get" className="hub-find">
+        <Form key={q} action={`${HUB}/vendas`} className="hub-find">
           {status ? <input type="hidden" name="status" value={status} /> : null}
           <input type="search" name="q" defaultValue={q} placeholder="Loja, comprador ou código" aria-label="Buscar venda" maxLength={80} />
           <button className="btn btn-sm" type="submit">Buscar</button>
-        </form>
+        </Form>
       </div>
       {rows.length ? (
         <div className="table-wrap">

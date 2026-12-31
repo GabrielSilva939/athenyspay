@@ -1,3 +1,4 @@
+import Form from 'next/form';
 import Link from 'next/link';
 import { Seg } from '@/components/seg';
 import { requireMerchant } from '@/lib/auth';
@@ -158,10 +159,10 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </Seg>
         <div className="cb-tools">
           <PeriodMenu label={period} options={periods} hidden={[{ name: 'status', value: status }, { name: 'q', value: q }].filter((h) => h.value)} de={de} ate={ate} />
-          <form className="lk-search" action="/dashboard/cobrancas">
+          <Form className="lk-search" action="/dashboard/cobrancas">
             {[['status', status], ['de', de], ['ate', ate]].map(([name, value]) => (value ? <input key={name} type="hidden" name={name} value={value} /> : null))}
             <input key={q} type="search" name="q" defaultValue={q} placeholder="Nome, e-mail ou ID" aria-label="Buscar por nome, e-mail ou ID" />
-          </form>
+          </Form>
         </div>
       </div>
 

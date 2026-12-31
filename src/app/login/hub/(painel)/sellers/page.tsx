@@ -1,3 +1,4 @@
+import Form from 'next/form';
 import Link from 'next/link';
 import { db } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
@@ -71,11 +72,11 @@ export default async function HubSellers({ searchParams }: { searchParams: Promi
       <Flash ok={sp.ok} erro={sp.erro} />
       <div className="hub-tools">
         <Seg as="nav" aria-label="Situação">{FILTERS.map(([v, label]) => <Link key={v} href={href(v)} className={v === status ? 'on' : ''}>{label}</Link>)}</Seg>
-        <form method="get" className="hub-find">
+        <Form key={q} action={`${HUB}/sellers`} className="hub-find">
           {status ? <input type="hidden" name="status" value={status} /> : null}
           <input type="search" name="q" defaultValue={q} placeholder="Loja, e-mail ou nome" aria-label="Buscar seller" maxLength={80} />
           <button className="btn btn-sm" type="submit">Buscar</button>
-        </form>
+        </Form>
       </div>
       {queue.length ? (
         <section className="hub-queue">
