@@ -7,7 +7,7 @@ import { getPixProvider, pixProviderNamed, type ChargeStatus } from '../provider
 import { pixRouteOrThrow } from './pix-route';
 import { assertProviderReady, newTxid } from './provider';
 import { isValidDocument, phoneWithArea } from '../document';
-import { AppError, addMinutes, assertAmountCents, formatBRL, isValidEmail, newId, nowIso } from '../util';
+import { AppError, addMinutes, appUrl, assertAmountCents, formatBRL, isValidEmail, newId, nowIso } from '../util';
 import { allDone, runAfterResponse } from '../background';
 import { audit } from './audit';
 import { addLedgerEntry, getBalanceCents } from './ledger';
@@ -58,11 +58,18 @@ export function serializePayment(p: PaymentRow) {
   };
 }
 
-/** Uma cobrança só, com o QR Code em SVG: a loja mostra o Pix sem precisar gerar a imagem. */
+/** QR Code em PNG, com margem para a câmera ler em qualquer fundo: bot de Telegram e WhatsApp não mostra SVG. */
+export const pixQrPng = (code: string): Promise<Buffer> => QRCode.toBuffer(code, { type: 'png', width: 600, margin: 3, errorCorrectionLevel: 'M' });
+
+/** Uma cobrança só, com o QR Code pronto em SVG, em PNG e em endereço de imagem: a loja ou o bot mostra o Pix sem gerar nada. */
 export async function serializePaymentWithQr(p: PaymentRow) {
   const data = serializePayment(p);
-  const qr = p.status === 'pending' ? await QRCode.toString(p.pix_code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null;
-  return { ...data, pix: { ...data.pix, qr_code_svg: qr } };
+  const open = p.status === 'pending';
+  const [svg, png] = open ? await Promise.all([QRCode.toString(p.pix_code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }), pixQrPng(p.pix_code)]) : [null, null];
+  return {
+    ...data,
+    pix: { ...data.pix, qr_code_svg: svg, qr_code_base64: png ? `data:image/png;base64,${png.toString('base64')}` : null, qr_code_url: open ? `${appUrl()}/pay/${p.id}/qr.png` : null },
+  };
 }
 
 export interface CreatePaymentInput {

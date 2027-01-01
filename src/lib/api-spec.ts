@@ -1,6 +1,6 @@
 /**
- * Fonte única da documentação da API ChacalPay.
- * A página /dashboard/docs e o arquivo /api/v1/openapi.json são gerados a partir daqui,
+ * Fonte única da documentação da API Athenys Pay.
+ * As páginas /docs e /dashboard/docs e o arquivo /api/v1/openapi.json são gerados a partir daqui,
  * então a documentação nunca fica diferente do comportamento real.
  */
 
@@ -54,8 +54,11 @@ const PAYMENT_EXAMPLE = {
   metadata: { coupon: 'GROWTH10', subtotal_cents: '31690' },
   payment_link_id: null,
   pix: {
-    txid: 'CHACALPAY0000000000000000000000001',
+    txid: 'ATHENYS000000000000000000000000001',
     copy_paste_code: '00020126...6304ABCD',
+    qr_code_svg: '<svg ...>',
+    qr_code_base64: 'data:image/png;base64,iVBORw0KGgo...',
+    qr_code_url: 'https://athenyspay.com.br/pay/pay_3bf4d7b7419a2e4005a54dae/qr.png',
     expires_at: '2026-12-01T12:00:00.000Z',
   },
   created_at: '2026-12-01T11:00:00.000Z',
@@ -185,7 +188,7 @@ export const API_ENDPOINTS: SpecEndpoint[] = [
     path: '/api/v1/payments',
     summary: 'Criar cobrança Pix',
     description:
-      'Cria uma cobrança Pix com QR Code e código copia e cola. O valor é sempre em centavos inteiros. Se `coupon_code` for enviado, o desconto é calculado no servidor e o valor cobrado é o valor final. Envie `Idempotency-Key` para repetir a mesma requisição sem criar duplicatas: a segunda chamada devolve a cobrança existente com status 200.',
+      'Cria uma cobrança Pix com QR Code e código copia e cola. O QR vem em SVG, em imagem PNG (`qr_code_base64`) e como endereço de imagem (`qr_code_url`), pronto para um bot mandar na conversa. O valor é sempre em centavos inteiros. Se `coupon_code` for enviado, o desconto é calculado no servidor e o valor cobrado é o valor final. Envie `Idempotency-Key` para repetir a mesma requisição sem criar duplicatas: a segunda chamada devolve a cobrança existente com status 200.',
     params: [
       { name: 'Idempotency-Key', in: 'header', type: 'string', required: false, description: 'Até 255 caracteres. Repetições com a mesma chave devolvem a mesma cobrança.' },
       { name: 'amount', in: 'body', type: 'integer', required: true, description: 'Valor em centavos, entre 100 e 100000000. Ex.: 1050 = R$ 10,50.' },
@@ -199,7 +202,7 @@ export const API_ENDPOINTS: SpecEndpoint[] = [
     requestExample: {
       amount: 31690,
       description: 'Curso online',
-      customer: { name: 'Ana Souza', email: 'ana@exemplo.com' },
+      customer: { name: 'Ana Souza', email: 'ana@exemplo.com', document: '529.982.247-25', phone: '(11) 98888-7777' },
       coupon_code: 'GROWTH10',
       metadata: { pedido: '1234' },
     },
@@ -281,7 +284,7 @@ export const API_ENDPOINTS: SpecEndpoint[] = [
     method: 'POST',
     path: '/api/v1/payments/{id}/refund',
     summary: 'Reembolsar cobrança paga',
-    description: 'Estorna uma cobrança paga e lança o reembolso no ledger. Só funciona uma vez por cobrança.',
+    description: 'Marca a cobrança como reembolsada, desconta o valor do saldo e avisa por webhook. O dinheiro não volta sozinho: o lojista faz o Pix de volta ao comprador. Só funciona uma vez por cobrança.',
     params: [{ name: 'id', in: 'path', type: 'string', required: true, description: 'ID da cobrança paga.' }],
     responseExample: { ...PAYMENT_EXAMPLE, status: 'refunded', paid_at: '2026-12-01T11:05:00.000Z', refunded_at: '2026-12-01T11:10:00.000Z' },
     errors: [
@@ -376,7 +379,7 @@ export const API_ENDPOINTS: SpecEndpoint[] = [
     summary: 'Listar endpoints de webhook',
     description: 'Lista os endpoints ativos. O segredo de assinatura não é exibido novamente.',
     params: [],
-    responseExample: { object: 'list', data: [{ id: 'whe_123', url: 'https://seusite.com.br/webhooks/chacalpay', events: ['payment.paid'] }] },
+    responseExample: { object: 'list', data: [{ id: 'whe_123', url: 'https://seusite.com.br/webhooks/athenys', events: ['payment.paid'] }] },
     errors: [ERR_AUTH],
   },
   {
@@ -391,8 +394,8 @@ export const API_ENDPOINTS: SpecEndpoint[] = [
       { name: 'url', in: 'body', type: 'string', required: true, description: 'URL HTTPS pública. Redes privadas e localhost são bloqueadas.' },
       { name: 'events', in: 'body', type: 'string[]', required: true, description: 'Pelo menos um evento válido: payment.created, payment.paid, payment.expired, payment.refunded ou withdrawal.updated.' },
     ],
-    requestExample: { url: 'https://seusite.com.br/webhooks/chacalpay', events: ['payment.paid', 'payment.refunded'] },
-    responseExample: { id: 'whe_123', object: 'webhook_endpoint', url: 'https://seusite.com.br/webhooks/chacalpay', events: ['payment.paid', 'payment.refunded'], secret: 'whsec_...' },
+    requestExample: { url: 'https://seusite.com.br/webhooks/athenys', events: ['payment.paid', 'payment.refunded'] },
+    responseExample: { id: 'whe_123', object: 'webhook_endpoint', url: 'https://seusite.com.br/webhooks/athenys', events: ['payment.paid', 'payment.refunded'], secret: 'whsec_...' },
     errors: [ERR_AUTH, ERR_VALIDATION],
   },
   {
@@ -409,9 +412,9 @@ export const API_ENDPOINTS: SpecEndpoint[] = [
 ];
 
 export const WEBHOOK_HEADERS_DOC = [
-  { header: 'chacalpay-event', meaning: 'Tipo do evento, ex.: payment.paid.' },
-  { header: 'chacalpay-delivery', meaning: 'ID único da entrega. Use para deduplicar.' },
-  { header: 'chacalpay-signature', meaning: 't=<timestamp>,v1=<hmac>. HMAC-SHA256 de "<timestamp>.<corpo bruto>" com o segredo whsec_.' },
+  { header: 'athenys-event', meaning: 'Tipo do evento, ex.: payment.paid.' },
+  { header: 'athenys-delivery', meaning: 'ID único da entrega. Use para deduplicar.' },
+  { header: 'athenys-signature', meaning: 't=<timestamp>,v1=<hmac>. HMAC-SHA256 de "<timestamp>.<corpo bruto>" com o segredo whsec_.' },
 ];
 
 export const WEBHOOK_EVENTS_DOC = [

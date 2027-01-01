@@ -67,6 +67,7 @@ test('webhook: entrega assinada com HMAC e cabeçalhos corretos', async () => {
   assert.equal(r.headers['chacalpay-event'], 'payment.paid');
   assert.ok(String(r.headers['chacalpay-delivery']).startsWith('whd_'));
   const sigHeader = String(r.headers['chacalpay-signature']);
+  for (const h of ['event', 'delivery', 'signature']) assert.equal(r.headers[`athenys-${h}`], r.headers[`chacalpay-${h}`], 'nome novo e antigo levam o mesmo valor');
   const match = /^t=(\d+),v1=([a-f0-9]{64})$/.exec(sigHeader);
   assert.ok(match, 'formato t=...,v1=...');
   const expected = crypto.createHmac('sha256', endpoint.secret).update(`${match![1]}.${r.body}`).digest('hex');

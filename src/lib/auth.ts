@@ -229,7 +229,8 @@ export async function readOneTimeSecret(name: string): Promise<string | null> {
 
 /* ---------------- Chaves de API ---------------- */
 
-const KEY_PATTERN = /^Bearer\s+(sk_test_[A-Za-z0-9_-]{20,})$/;
+/** As primeiras chaves saíram como sk_test_, mas sempre criaram Pix de verdade. Elas continuam valendo; as novas são sk_live_. */
+const KEY_PATTERN = /^Bearer\s+(sk_(?:live|test)_[A-Za-z0-9_-]{20,})$/;
 
 export async function createApiKey(merchantId: string, label: string, actorId: string, scopes?: string[], storeId?: string) {
   const merchant = await db().first<{ status: string }>('SELECT status FROM merchants WHERE id = ?', [merchantId]);
@@ -238,7 +239,7 @@ export async function createApiKey(merchantId: string, label: string, actorId: s
   }
   if (scopes && cleanScopes(scopes).length === 0) throw new AppError('Selecione pelo menos um escopo para a chave.', 400, 'invalid_scopes');
   const cleanLabel = label.trim().slice(0, 60) || 'Chave padrão';
-  const secret = `sk_test_${randomToken(24)}`;
+  const secret = `sk_live_${randomToken(24)}`;
   const id = newId('key');
   await db().run(
     'INSERT INTO api_keys (id, merchant_id, label, prefix, key_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -271,7 +272,7 @@ export async function listApiKeys(merchantId: string): Promise<(ApiKeyRow & { sc
   );
 }
 
-/** Autentica uma requisição da API pública pelo header Authorization: Bearer sk_test_... */
+/** Autentica uma requisição da API pública pelo header Authorization: Bearer sk_live_... */
 export async function authenticateApiRequest(req: Request): Promise<{ merchant: MerchantRow; keyId: string; storeId: string | null; scopes: ApiScope[] | null }> {
   const header = req.headers.get('authorization') ?? '';
   const match = KEY_PATTERN.exec(header);

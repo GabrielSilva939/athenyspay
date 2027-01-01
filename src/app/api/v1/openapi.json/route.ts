@@ -62,7 +62,7 @@ export async function GET() {
     tags: API_GROUPS.filter((g) => g.id !== 'intro').map((g) => ({ name: g.title })),
     paths,
     components: {
-      securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', description: 'Chave secreta sk_test_... ou sk_live_...' } },
+      securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', description: 'Chave secreta sk_live_...' } },
       schemas: {
         WebhookEvents: { type: 'string', enum: WEBHOOK_EVENTS_DOC.map((e) => e.type) },
         Error: { type: 'object', properties: { error: { type: 'object', properties: { type: { type: 'string' }, code: { type: 'string' }, message: { type: 'string' } } } } },

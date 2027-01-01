@@ -21,7 +21,7 @@ export default async function ApiKeysPage({ searchParams }: { searchParams: Prom
     `Base: ${base}`,
     'Autenticação: header Authorization: Bearer <sua chave sk_...>',
     `Criar cobrança: POST ${base}/payments (corpo JSON, amount em centavos, e dados do cliente)`,
-    `Documentação completa: ${appUrl()}/dashboard/docs`,
+    `Documentação completa: ${appUrl()}/docs`,
   ].join('\n');
 
   const keyViews: ApiKeyView[] = keys.map((k) => ({
