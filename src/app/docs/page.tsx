@@ -1,86 +1,73 @@
 import Link from 'next/link';
+import QRCode from 'qrcode';
 import { ApiDocs } from '@/components/api-docs';
 import { CopyButton, ThemeToggle } from '@/components/client-ui';
+import { CodeTabs, DocsScene } from '@/components/docs/client';
+import { CodeText, DocsCode } from '@/components/docs/code';
 import { API_VERSION } from '@/lib/api-spec';
+import { PAID_NOTICE, PIX_RESPONSE, checkKeyExample, createPixExamples } from '@/lib/docs-examples';
 import { SUPPORT_PHONES, supportUrl } from '@/lib/support';
 import { appUrl } from '@/lib/util';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Documentação da API', description: 'Como colocar a Athenys Pay como gateway Pix em um checkout, bot ou loja.' };
 
-const NOTICE = `{
-  "id": "evt_...",
-  "object": "event",
-  "type": "payment.paid",
-  "created": "2026-12-01T11:05:00.000Z",
-  "data": {
-    "id": "pay_...",
-    "status": "paid",
-    "amount_cents": 19700,
-    "metadata": { "external_reference": "pedido-1234" }
-  }
-}`;
-
-function Code({ title, text }: { title: string; text: string }) {
-  return (
-    <div className="code-block">
-      <div className="code-head"><span className="small muted">{title}</span><CopyButton text={text} /></div>
-      <pre>{text}</pre>
-    </div>
-  );
-}
+const talk = (number: string) => supportUrl(number, 'quero colocar a Athenys Pay como gateway na minha plataforma.');
 
 /** Documentação aberta: a equipe de um checkout ou de um bot lê sem criar conta. */
-export default function PublicDocsPage() {
+export default async function PublicDocsPage() {
   const base = `${appUrl()}/api/${API_VERSION}`;
-  const create = `curl -X POST ${base}/payments \\
-  -H "Authorization: Bearer CHAVE_DO_VENDEDOR" \\
-  -H "Content-Type: application/json" \\
-  -H "Idempotency-Key: pedido-1234" \\
-  -d '{
-    "amount": 19700,
-    "customer": { "name": "NOME", "email": "EMAIL", "document": "CPF", "phone": "CELULAR" },
-    "external_reference": "pedido-1234",
-    "postback_url": "https://sua-plataforma.com/avisos/athenys"
-  }'`;
+  const qr = await QRCode.toString('Athenys Pay: exemplo', { type: 'svg', margin: 0, errorCorrectionLevel: 'M' });
   const guide = (
     <>
-      <h2>Coloque a Athenys na sua plataforma</h2>
-      <p>Para checkouts e bots que deixam o vendedor escolher o gateway. O vendedor cola uma chave só, e a sua plataforma cria o Pix e recebe o aviso.</p>
-      <ol className="docs-steps">
-        <li>
-          <h3>Peça a chave do vendedor</h3>
-          <p>Um campo basta: <b>Chave secreta</b>, que começa com <code>sk_live_</code>. Ele cria a chave no painel, em Chaves de API, com permissão de escrita em Cobranças e pedidos.</p>
-        </li>
-        <li>
-          <h3>Crie o Pix</h3>
-          <p>O valor vai em centavos. Envie os quatro dados do comprador.</p>
-          <Code title="Criar o Pix" text={create} />
-        </li>
-        <li>
-          <h3>Mostre o Pix</h3>
-          <p>A resposta traz, dentro de <code>pix</code>, tudo pronto para a tela ou para a conversa:</p>
-          <ul className="docs-fields">
-            <li><code>copy_paste_code</code><span>Código copia e cola</span></li>
-            <li><code>qr_code_url</code><span>Endereço da imagem, para o bot enviar como foto</span></li>
-            <li><code>qr_code_base64</code><span>A mesma imagem em PNG, dentro da resposta</span></li>
-            <li><code>expires_at</code><span>Até quando dá para pagar</span></li>
-          </ul>
-        </li>
-        <li>
-          <h3>Libere quando o Pix cair</h3>
-          <p>O aviso chega no <code>postback_url</code>. Antes de liberar, confirme com <code>GET {base}/payments/&#123;id&#125;</code> e só siga se <code>status</code> for <code>paid</code>. Responda com 200: se falhar, tentamos até 6 vezes.</p>
-          <Code title="Aviso de Pix pago" text={NOTICE} />
-        </li>
-      </ol>
-      <h3>Para a sua lista de gateways</h3>
-      <ul className="docs-fields">
-        <li><b>Nome</b><span>Athenys Pay</span></li>
-        <li><b>Meio de pagamento</b><span>Pix</span></li>
-        <li><b>Endereço da API</b><span><code>{base}</code></span></li>
-        <li><b>Logo</b><span><a href="/icon-512.png" download="athenys-pay.png">Baixar em PNG</a></span></li>
-        <li><b>Falar com a equipe</b><span>{SUPPORT_PHONES.map((s, i) => <span key={s.number}>{i ? ' ou ' : ''}<a href={supportUrl(s.number, 'quero colocar a Athenys Pay como gateway na minha plataforma.')} target="_blank" rel="noopener noreferrer">{s.label}</a></span>)}</span></li>
-      </ul>
+      <section id="plataformas">
+        <h2>Coloque em quatro passos</h2>
+        <ol className="dst">
+          <li>
+            <div>
+              <h3>Peça a chave do vendedor</h3>
+              <p>Um campo basta: <b>Chave secreta</b>. Ela começa com <code>sk_live_</code> e o vendedor cria no painel, em Chaves de API, com escrita em Cobranças e pedidos.</p>
+            </div>
+            <DocsCode title="Conferir a chave" text={checkKeyExample(base)} />
+          </li>
+          <li>
+            <div>
+              <h3>Crie o Pix</h3>
+              <p>Envie o valor em centavos e os quatro dados do comprador. O <code>external_reference</code> é o número do pedido na sua plataforma.</p>
+            </div>
+            <CodeTabs items={createPixExamples(base).map((e) => ({ ...e, view: <CodeText text={e.text} /> }))} />
+          </li>
+          <li>
+            <div>
+              <h3>Mostre o Pix</h3>
+              <p>No checkout, use a imagem e o código copia e cola. No bot, mande o <code>qr_code_url</code> como foto na conversa.</p>
+            </div>
+            <DocsCode title="Resposta" text={PIX_RESPONSE} />
+          </li>
+          <li>
+            <div>
+              <h3>Libere quando o Pix cair</h3>
+              <p>O aviso chega no seu <code>postback_url</code>. Responda com 200: se falhar, tentamos até 6 vezes.</p>
+              <p>Antes de liberar, consulte <code>/payments/&#123;id&#125;</code> e só siga se <code>status</code> for <code>paid</code>.</p>
+            </div>
+            <DocsCode title="Aviso de Pix pago" text={PAID_NOTICE} />
+          </li>
+        </ol>
+      </section>
+      <section id="lista">
+        <h2>Para a sua lista de gateways</h2>
+        <div className="dk">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/icon-192.png" alt="Logo da Athenys Pay" width={64} height={64} />
+          <dl>
+            <div><dt>Nome</dt><dd>Athenys Pay</dd></div>
+            <div><dt>Meio de pagamento</dt><dd>Pix</dd></div>
+            <div><dt>Endereço da API</dt><dd><code>{base}</code> <CopyButton text={base} className="dc-copy" /></dd></div>
+            <div><dt>Logo</dt><dd><a href="/icon-512.png" download="athenys-pay.png">Baixar em PNG</a></dd></div>
+            <div><dt>Falar com a equipe</dt><dd>{SUPPORT_PHONES.map((s) => <a key={s.number} href={talk(s.number)} target="_blank" rel="noopener noreferrer">{s.label}</a>)}</dd></div>
+          </dl>
+        </div>
+      </section>
     </>
   );
   return (
@@ -90,11 +77,19 @@ export default function PublicDocsPage() {
         <nav><ThemeToggle /><Link href="/login">Entrar</Link></nav>
       </header>
       <main className="content">
-        <div className="page-head">
-          <div><h1>Documentação da API</h1><p className="muted">Receba por Pix no seu checkout, bot ou loja.</p></div>
-          <a className="btn-sm" href="/api/v1/openapi.json">Baixar OpenAPI (JSON)</a>
+        <div className="dh">
+          <div>
+            <h1>Athenys no seu checkout ou bot</h1>
+            <p>O vendedor escolhe a Athenys na sua lista, cola uma chave e começa a receber por Pix. Aqui está tudo o que a sua equipe precisa para ligar.</p>
+            <div className="dh-go">
+              <a className="btn-primary" href="#plataformas">Ver os passos</a>
+              <a className="btn" href={talk(SUPPORT_PHONES[0].number)} target="_blank" rel="noopener noreferrer">Falar com a equipe</a>
+              <a className="btn" href="/api/v1/openapi.json">OpenAPI</a>
+            </div>
+          </div>
+          <DocsScene qr={qr} />
         </div>
-        <ApiDocs guide={{ id: 'plataformas', title: 'Para checkouts e bots', body: guide }} keysHref="/login" />
+        <ApiDocs guide={guide} nav={[{ id: 'plataformas', title: 'Quatro passos' }, { id: 'lista', title: 'Lista de gateways' }]} keysHref="/login" />
       </main>
     </div>
   );
