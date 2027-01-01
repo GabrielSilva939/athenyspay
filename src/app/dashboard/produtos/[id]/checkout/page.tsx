@@ -36,7 +36,7 @@ export default async function CheckoutsPage({ params }: { params: Promise<{ id: 
           </tbody>
         </table>
       </div>
-      <p className="ol-hint muted">Seu site já pede nome, CPF ou endereço? <Link href={`${base}/loja`}>Use os dados da loja própria</Link> e o checkout não pergunta de novo.</p>
+      <p className="ow-hint muted">Seu site já pede nome, CPF ou endereço? <Link href={`${base}/loja`}>Use os dados da loja própria</Link> e o checkout não pergunta de novo.</p>
     </>
   );
 }

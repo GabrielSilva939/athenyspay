@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { OwnStore } from '@/components/produto/own-store';
+import { getOptions } from '@/lib/domain/physical';
 import { listOffers, offerLabel } from '@/lib/domain/product-shell';
 import { listStores } from '@/lib/domain/stores';
 import { appUrl, formatBRL } from '@/lib/util';
@@ -11,22 +12,20 @@ export const metadata = { title: 'Loja própria' };
 export default async function OwnStorePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { product, merchant, base } = await loadProduct(id);
-  const [offers, stores] = await Promise.all([listOffers(product), listStores(merchant.id)]);
+  const physical = product.kind === 'physical';
+  const [offers, stores, choices] = await Promise.all([listOffers(product), listStores(merchant.id), physical ? getOptions(product.id) : null]);
   return (
     <>
       <h2 className="pd-h">Loja própria</h2>
-      <p className="small muted">Seu site já pede os dados do cliente? O checkout recebe tudo pronto e não pergunta de novo.</p>
+      <p className="small muted">Venda este produto no seu site. O cliente compra lá e paga aqui.</p>
       {product.active ? null : <p className="alert-error">Este produto está pausado. Ative as vendas no topo da página para o checkout abrir.</p>}
       <OwnStore
-        product={{ name: product.name, price: formatBRL(product.price_cents), image: product.image_url, physical: product.kind === 'physical', variants: product.kind === 'physical' ? `${base}/variacoes` : null }}
+        product={{ name: product.name, price: formatBRL(product.price_cents), image: product.image_url, physical, variants: choices?.options.length ? `${base}/variacoes` : null }}
         offers={offers.filter((o) => o.original || o.active).map((o) => ({ id: o.id, label: `${offerLabel(o)} · ${formatBRL(o.amount_cents)}` }))}
         accent={merchant.brand_color && merchant.brand_color !== '#ff7a00' ? merchant.brand_color : '#D9A84E'}
         base={`${appUrl()}/l`}
       />
-      <div className="ol-more">
-        <p className="muted"><b>Seu site tem carrinho ou vários produtos?</b><br />Conecte a loja inteira uma vez só, em Lojas conectadas. Lá o Pix também pode aparecer dentro do seu site.</p>
-        <Link className="btn" href="/dashboard/checkout-api">{stores.length ? 'Abrir minhas lojas' : 'Conectar a loja inteira'}</Link>
-      </div>
+      <p className="ow-more">Tem carrinho ou vende vários produtos no mesmo site? <Link href="/dashboard/checkout-api">{stores.length ? 'Abra Lojas conectadas' : 'Ligue a loja inteira de uma vez'}</Link></p>
     </>
   );
 }
