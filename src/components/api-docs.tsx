@@ -104,8 +104,8 @@ const Pairs = ({ rows }: { rows: [string, string][] }) => (
   <ul className="dx-pairs">{rows.map(([name, use]) => <li key={name}><code>{name}</code><span>{use}</span></li>)}</ul>
 );
 
-/** Referência da API: a mesma no painel e na página aberta /docs. `guide` entra antes de tudo, com os atalhos dele no índice. */
-export function ApiDocs({ guide, nav, keysHref }: { guide: ReactNode; nav: { id: string; title: string }[]; keysHref: string }) {
+/** Referência da API, na página aberta /docs. `guide` entra antes de tudo, com os atalhos dele no índice. */
+export function ApiDocs({ guide, nav }: { guide: ReactNode; nav: { id: string; title: string }[] }) {
   const base = `${appUrl()}/api/${API_VERSION}`;
   const endpoints = API_ENDPOINTS.filter((e) => e.id !== 'simulate-payment' || simulationEnabled());
   const groups = API_GROUPS.filter((g) => g.id !== 'intro' && g.id !== 'errors');
@@ -119,7 +119,7 @@ export function ApiDocs({ guide, nav, keysHref }: { guide: ReactNode; nav: { id:
         <section id="intro">
           <h2>Antes de começar</h2>
           <ul className="dl-notes">
-            <li><b>Uma chave</b><span>Ela é criada em <Link href={keysHref}>Chaves de API</Link> e vai no cabeçalho <code>Authorization: Bearer</code>. Nunca a coloque no navegador.</span></li>
+            <li><b>Uma chave</b><span>Ela é criada em <Link href="/dashboard/api-keys">Chaves de API</Link> e vai no cabeçalho <code>Authorization: Bearer</code>. Nunca a coloque no navegador.</span></li>
             <li><b>Valores em centavos</b><span><code>1050</code> quer dizer R$ 10,50.</span></li>
             <li><b>Sem cobrança repetida</b><span>Mande o número do pedido em <code>Idempotency-Key</code>. Se repetir, volta o mesmo Pix.</span></li>
             <li><b>Todo Pix é de verdade</b><span>Para testar, use um valor baixo.</span></li>

@@ -1,6 +1,6 @@
 /**
  * Fonte única da documentação da API Athenys Pay.
- * As páginas /docs e /dashboard/docs e o arquivo /api/v1/openapi.json são gerados a partir daqui,
+ * A página /docs e o arquivo /api/v1/openapi.json são gerados a partir daqui,
  * então a documentação nunca fica diferente do comportamento real.
  */
 

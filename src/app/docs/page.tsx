@@ -89,7 +89,7 @@ export default async function PublicDocsPage() {
           </div>
           <DocsScene qr={qr} />
         </div>
-        <ApiDocs guide={guide} nav={[{ id: 'plataformas', title: 'Quatro passos' }, { id: 'lista', title: 'Lista de gateways' }]} keysHref="/login" />
+        <ApiDocs guide={guide} nav={[{ id: 'plataformas', title: 'Quatro passos' }, { id: 'lista', title: 'Lista de gateways' }]} />
       </main>
     </div>
   );
