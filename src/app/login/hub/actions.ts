@@ -228,7 +228,7 @@ export async function pushPreviewAction(fd: FormData) {
   } catch (err) {
     fail(path, err);
   }
-  back(path, `${count} avisos a caminho. O primeiro chega em até 1 minuto, e os outros a cada 1 ou 2 minutos.`);
+  back(path, `${count} avisos a caminho. A primeira venda chega em até 1 minuto, e a aprovada dela 10 segundos depois.`);
 }
 
 export async function reopenSellerAction(fd: FormData) {
