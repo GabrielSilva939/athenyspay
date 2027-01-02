@@ -156,7 +156,7 @@ test('criar subconta: sem confirmação do parceiro, fica pendente sem derrubar 
 
 test('saque é bloqueado enquanto o parceiro não confirmou saque por Pix', async () => {
   d.partners.setPixProviderForTests(fakePartner({ subaccount: true, split: true, payout: false }));
-  await assert.rejects(d.ledger.requestWithdrawal(merchant, 10000, 'chave@teste.com'), /aguardando a integração de saque/);
+  await assert.rejects(d.ledger.requestWithdrawal(merchant, 10000, 'chave@teste.com'), /saques estão pausados/);
 });
 
 test('Efí: capacidades começam tudo desligadas e a criação de subconta não é simulada', async () => {

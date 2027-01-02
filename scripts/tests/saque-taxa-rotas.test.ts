@@ -177,3 +177,27 @@ test('o banco local recusa a consulta que o D1 recusaria', () => {
   assert.equal(withinD1Limits(parts(5)), parts(5));
   assert.throws(() => withinD1Limits(parts(6)), /D1/);
 });
+
+test('saque mínimo: a equipe muda e vale no próximo pedido', async () => {
+  const c = await loja(93, '19131243000197');
+  await d.ledger.addLedgerEntry(c.id, 'adjustment', 'min1', 870, 'Teste');
+  await d.fee.setMerchantWithdrawalFee(c.id, 0, 'adm');
+  await assert.rejects(d.ledger.requestWithdrawal(c, 500, 'chave@teste.com'), /mínimo é R\$\s50,00/);
+  await assert.rejects(d.fee.setWithdrawalMin(99, 'adm'), /R\$ 1,00 a R\$ 1\.000,00/);
+  await d.fee.setWithdrawalMin(500, 'adm');
+  const id = await d.ledger.requestWithdrawal(c, 500, 'chave@teste.com');
+  assert.equal(await d.ledger.getBalanceCents(c.id), 370);
+  await d.ledger.reviewWithdrawal(id, 'approve', 'adm');
+  await d.ledger.reviewWithdrawal(id, 'paid', 'adm');
+  assert.equal(await d.ledger.getBalanceCents(c.id), 370);
+});
+
+test('pedidos de saque ao mesmo tempo nunca passam do saldo', async () => {
+  const c = await loja(94, '11222333000262');
+  await d.ledger.addLedgerEntry(c.id, 'adjustment', 'min2', 2000, 'Teste');
+  await d.fee.setMerchantWithdrawalFee(c.id, 100, 'adm');
+  const r = await Promise.allSettled(Array.from({ length: 6 }, () => d.ledger.requestWithdrawal(c, 800, 'chave@teste.com')));
+  assert.equal(r.filter((x) => x.status === 'fulfilled').length, 2);
+  assert.equal(await d.ledger.getBalanceCents(c.id), 200);
+  assert.equal((await d.db.db().first('SELECT COUNT(*) AS n FROM withdrawals WHERE merchant_id = ?', [c.id])).n, 2);
+});

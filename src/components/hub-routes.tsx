@@ -58,7 +58,7 @@ export function RouteForm({ action, id, name, options, routes }: { action: Actio
 const reais = (cents: number | null) => (cents === null ? '' : (cents / 100).toFixed(2).replace('.', ','));
 
 /** Taxa de saque em reais. Com `standard`, o campo vazio volta para a taxa padrão. */
-export function WithdrawalFeeForm({ action, id, cents, standard, name }: { action: Action; id?: string; cents: number | null; standard?: number; name: string }) {
+export function WithdrawalFeeForm({ action, id, cents, standard, name, field = 'withdrawal_fee', label = 'Taxa de saque' }: { action: Action; id?: string; cents: number | null; standard?: number; name: string; field?: string; label?: string }) {
   const [state, submit, pending] = useActionState(action, {});
   const saved = reais(cents);
   const [value, setValue] = useState(saved);
@@ -67,7 +67,7 @@ export function WithdrawalFeeForm({ action, id, cents, standard, name }: { actio
   return (
     <form action={submit} className="fee">
       {id ? <input type="hidden" name="id" value={id} /> : null}
-      <span className="fee-in"><i>R$</i><input name="withdrawal_fee" required={standard === undefined} inputMode="decimal" aria-label={`Taxa de saque de ${name}`} placeholder={standard === undefined ? undefined : reais(standard)} value={value} onChange={(e) => setValue(e.target.value)} /></span>
+      <span className="fee-in"><i>R$</i><input name={field} required={standard === undefined} inputMode="decimal" aria-label={`${label} de ${name}`} placeholder={standard === undefined ? undefined : reais(standard)} value={value} onChange={(e) => setValue(e.target.value)} /></span>
       {changed ? <button type="submit" className="btn-sm btn-primary" disabled={pending}>{pending ? 'Salvando…' : 'Salvar'}</button>
         : <span className={`fee-msg${state.ok ? ' ok' : ''}`} role="status">{state.ok ?? (standard === undefined ? '' : cents === null ? 'Padrão' : 'Só desta loja')}</span>}
       {state.erro && changed && !pending ? <span className="fee-msg erro" role="alert">{state.erro}</span> : null}

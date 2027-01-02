@@ -1145,3 +1145,13 @@ CREATE TABLE IF NOT EXISTS pix_ab_sales (
   provider TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_pix_ab_sales ON pix_ab_sales(test_id);
+
+-- Avisos de exemplo que a equipe manda para ver como chegam no celular. Não são vendas: nada entra em payments nem no saldo.
+CREATE TABLE IF NOT EXISTS push_previews (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  send_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_previews ON push_previews(send_at);

@@ -11,8 +11,9 @@ import { blockMerchant, closeMerchant, reopenMerchant, reviewMerchant, reviewQue
 import { adminReply, setTicketClosed } from '@/lib/domain/support-tickets';
 import { reviewWithdrawal, type WithdrawalAction } from '@/lib/domain/ledger';
 import { nameRoute, setMerchantRoutes, setNewAccountsGetRoutes, setPixRouteOn } from '@/lib/domain/pix-route';
-import { setDefaultWithdrawalFee, setMerchantWithdrawalFee } from '@/lib/domain/withdrawal-fee';
+import { setDefaultWithdrawalFee, setMerchantWithdrawalFee, setWithdrawalMin } from '@/lib/domain/withdrawal-fee';
 import { getSettings, setSetting } from '@/lib/domain/settings';
+import { schedulePushPreview } from '@/lib/domain/push-preview';
 import { protectExisting } from '@/lib/domain/encryption';
 import { audit } from '@/lib/domain/audit';
 import { approvePendingKyc, askForFix, assertKycApproved } from '@/lib/domain/kyc';
@@ -120,6 +121,19 @@ export async function updateDefaultWithdrawalFeeAction(_: FormResult, fd: FormDa
   return { ok: 'Vale nos próximos saques' };
 }
 
+/** Menor saque que o seller pode pedir. */
+export async function updateWithdrawalMinAction(_: FormResult, fd: FormData): Promise<FormResult> {
+  const admin = await requireAdmin();
+  try {
+    if (!str(fd, 'withdrawal_min')) throw new AppError('Informe o saque mínimo.');
+    await setWithdrawalMin(parseBRL(str(fd, 'withdrawal_min')), admin.id);
+  } catch (err) {
+    return { erro: errorMessage(err) };
+  }
+  revalidatePath(HUB, 'layout');
+  return { ok: 'Vale nos próximos saques' };
+}
+
 /** Taxa de saque de uma loja. Vazio volta para a padrão. */
 export async function updateWithdrawalFeeAction(_: FormResult, fd: FormData): Promise<FormResult> {
   const admin = await requireAdmin();
@@ -200,6 +214,21 @@ export async function closeSellerAction(fd: FormData) {
     fail(path, err);
   }
   back(path, 'Conta excluída. Ninguém mais entra com ela, e as vendas continuam guardadas.');
+}
+
+/** Avisos de venda de exemplo, para ver como chegam no celular. Não cria venda nem mexe no saldo. */
+export async function pushPreviewAction(fd: FormData) {
+  const id = str(fd, 'id');
+  const path = `${HUB}/sellers/${id}`;
+  let count = 0;
+  try {
+    const admin = await requireAdmin();
+    await confirmWithCode(admin.id, str(fd, 'code'));
+    count = await schedulePushPreview(id, admin.id);
+  } catch (err) {
+    fail(path, err);
+  }
+  back(path, `${count} avisos a caminho. O primeiro chega em até 1 minuto, e os outros a cada 1 ou 2 minutos.`);
 }
 
 export async function reopenSellerAction(fd: FormData) {

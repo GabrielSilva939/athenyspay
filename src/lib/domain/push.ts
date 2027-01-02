@@ -176,6 +176,12 @@ export async function notifyMerchantUsers(merchantId: string, payload: PushPaylo
   }
 }
 
+/** Envia só aos aparelhos de uma pessoa. */
+export async function notifyUser(userId: string, payload: PushPayload): Promise<void> {
+  if (!pushConfig().configured) return;
+  await deliver(await db().all<Sub>('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?', [userId]), payload);
+}
+
 /* ---------------- Avisos para quem cuida da plataforma ---------------- */
 
 type AdminSub = { endpoint: string; user_id: string; p256dh: string; auth: string };

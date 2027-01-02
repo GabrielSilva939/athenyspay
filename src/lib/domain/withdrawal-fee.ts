@@ -25,6 +25,13 @@ export async function setDefaultWithdrawalFee(cents: number, adminId: string): P
   await audit({ merchantId: null, actorType: 'admin', actorId: adminId, action: 'withdrawal_fee.default_changed', target: 'settings', details: { feeCents: cents } });
 }
 
+/** Menor valor que o seller pode pedir. Vale para todas as lojas, já no próximo pedido. */
+export async function setWithdrawalMin(cents: number, adminId: string): Promise<void> {
+  if (!Number.isInteger(cents) || cents < 100 || cents > 100_000) throw new AppError('O saque mínimo vai de R$ 1,00 a R$ 1.000,00.', 400, 'invalid_minimum');
+  await setSetting('withdrawal_min_cents', String(cents));
+  await audit({ merchantId: null, actorType: 'admin', actorId: adminId, action: 'withdrawal_min.changed', target: 'settings', details: { minCents: cents } });
+}
+
 /** Taxa de uma loja. `null` volta para a padrão. */
 export async function setMerchantWithdrawalFee(merchantId: string, cents: number | null, adminId: string): Promise<void> {
   if (!(await db().first('SELECT id FROM merchants WHERE id = ?', [merchantId]))) throw new AppError('Loja não encontrada.', 404, 'not_found');

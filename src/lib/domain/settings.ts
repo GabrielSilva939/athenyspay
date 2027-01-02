@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { PIX_FEE_BPS, PIX_FIXED_FEE_CENTS, WITHDRAWAL_FEE_CENTS } from '../pricing';
+import { PIX_FEE_BPS, PIX_FIXED_FEE_CENTS, WITHDRAWAL_FEE_CENTS, WITHDRAWAL_MIN_CENTS } from '../pricing';
 
 export interface Settings {
   platformName: string;
@@ -9,6 +9,7 @@ export interface Settings {
   defaultFixedFeeCents: number;
   paymentTtlMinutes: number;
   withdrawalFeeCents: number;
+  withdrawalMinCents: number;
 }
 
 const DEFAULTS: Record<string, string> = {
@@ -19,6 +20,7 @@ const DEFAULTS: Record<string, string> = {
   default_fixed_fee_cents: String(PIX_FIXED_FEE_CENTS),
   payment_ttl_minutes: '30',
   withdrawal_fee_cents: String(WITHDRAWAL_FEE_CENTS),
+  withdrawal_min_cents: String(WITHDRAWAL_MIN_CENTS),
 };
 
 export async function getSettings(): Promise<Settings> {
@@ -33,6 +35,7 @@ export async function getSettings(): Promise<Settings> {
     defaultFixedFeeCents: Number(m.default_fixed_fee_cents),
     paymentTtlMinutes: Number(m.payment_ttl_minutes),
     withdrawalFeeCents: Number(m.withdrawal_fee_cents),
+    withdrawalMinCents: Number(m.withdrawal_min_cents),
   };
 }
 

@@ -21,7 +21,7 @@ import { Empty, Flash, MerchantBadge, PageHead, PaymentBadge, WithdrawalBadge } 
 import { supportUrl } from '@/lib/support';
 import { ago, formatBRL, formatDateTime } from '@/lib/util';
 import type { MerchantRow, PaymentRow, WithdrawalRow } from '@/lib/types';
-import { approveMerchantAction, askFixAction, blockSellerAction, closeSellerAction, reopenSellerAction, setMerchantRoutesAction, unblockSellerAction, updateFeesAction, updateWithdrawalFeeAction } from '../../../actions';
+import { approveMerchantAction, askFixAction, blockSellerAction, closeSellerAction, pushPreviewAction, reopenSellerAction, setMerchantRoutesAction, unblockSellerAction, updateFeesAction, updateWithdrawalFeeAction } from '../../../actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -131,6 +131,17 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
           )) : <Empty>Nenhum saque.</Empty>}
         </section>
       </div>
+
+      {closed || reviewing ? null : (
+        <div className="hub-line">
+          <span><b>Ver os avisos de venda no celular</b><small>Manda 7 avisos de exemplo, de R$ 97 e R$ 167, iguais aos de verdade. Não cria venda nem saldo. Use só em conta de vocês</small></span>
+          <form action={pushPreviewAction} className="row">
+            <input type="hidden" name="id" value={m.id} />
+            <HubConfirm userId={me.id} mini />
+            <SubmitButton className="btn-sm btn-primary" pendingLabel="Enviando…">Mandar avisos</SubmitButton>
+          </form>
+        </div>
+      )}
 
       {closed ? null : (
         <section className="hub-sec hub-danger">
