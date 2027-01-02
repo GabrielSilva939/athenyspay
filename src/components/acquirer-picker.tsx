@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useTransition, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useTransition, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import type { AbTest } from '@/lib/domain/pix-ab';
 import { Seg } from './seg';
 
@@ -163,23 +163,26 @@ export function AcquirerOrder({ routes, auto, fee, swaps, canEdit, save }: {
       ) : null}
       {smart ? <p className="aq-say">A cada hora, a que mais converte vai para o topo.</p> : movable ? <p className="aq-say">Arraste para mudar a ordem. Toque em uma para ver os detalhes.</p> : null}
 
-      <ol ref={box} className={`aq-list${drag ? ' moving' : ''}`}>
+      <div className={`aq-flow${drag ? ' moving' : ''}`}>
+      <p className="aq-in">Nova venda<i className="aq-link" aria-hidden="true" /></p>
+      <ol ref={box} className="aq-list">
         {list.map((r, i) => {
           const { own, few, rate, seconds } = r.stats;
           const swap = swaps.find((s) => s.id === r.id);
           return (
             <li key={r.id} style={shift(i)} className={`${r === first ? 'on' : r.on ? '' : 'off'}${drag?.from === i ? ' held' : ''}`}>
+              <div className="aq-card">
               <div className="aq-row">
+                <button type="button" className="aq-open" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
+                  <Dial rate={rate} name={r.label} />
+                  <span><b>{r.label}</b><small>{role(r)}</small></span>
+                </button>
                 {movable ? (
                   <button type="button" className="aq-grip" aria-label={`Mover ${r.label}. Posição ${i + 1} de ${list.length}. Use as setas para cima e para baixo.`}
                     onPointerDown={(e) => grab(e, i)} onPointerMove={pull} onPointerUp={() => drop()} onPointerCancel={() => drop(true)} onKeyDown={(e) => arrows(e, i)}>
                     <svg viewBox="0 0 12 18" aria-hidden="true">{[3, 9, 15].flatMap((y) => [3, 9].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.5" />))}</svg>
                   </button>
                 ) : <span className="aq-pos">{i + 1}</span>}
-                <button type="button" className="aq-open" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
-                  <span><b>{r.label}</b><small>{role(r)}</small></span>
-                  <Dial rate={rate} name={r.label} />
-                </button>
               </div>
               {swap ? <p className="aq-swap">{swapText(swap)}</p> : null}
               {open === r.id ? (
@@ -194,10 +197,14 @@ export function AcquirerOrder({ routes, auto, fee, swaps, canEdit, save }: {
                   {movable && r.on && r !== first ? <button type="button" className="btn-sm btn-primary" disabled={pending} onClick={() => { setOpen(null); commit([r, ...list.filter((x) => x !== r)], false); }}>Colocar em primeiro</button> : null}
                 </div>
               ) : null}
+              </div>
+              {/* A chave muda com a ordem: ao soltar o card, a linha se desenha de novo até o próximo. */}
+              {i < list.length - 1 ? <i key={`${r.id}>${list[i + 1].id}`} className={`aq-link spare${live.indexOf(r) >= 0 && list.slice(i + 1).some((x) => x.on) ? '' : ' idle'}`} style={{ '--i': i + 1 } as CSSProperties} aria-hidden="true" /> : null}
             </li>
           );
         })}
       </ol>
+      </div>
       <p className="aq-note small" role="status">
         {note ? <span className={note.ok ? 'aq-ok' : 'aq-bad'}>{note.text}</span> : !canEdit ? 'Só o dono ou um administrador da conta pode mudar a ordem.' : null}
       </p>
@@ -232,6 +239,27 @@ export function AbStart({ routes, canEdit, begin }: { routes: Route[]; canEdit: 
   );
 }
 
+/** A linha que sai da venda nova e se divide entre as duas do teste. A luz vai uma vez para cada, como as vendas. */
+function Fork() {
+  const svg = useRef<SVGSVGElement>(null);
+  const [ends, setEnds] = useState<number[]>([]);
+  useLayoutEffect(() => {
+    const box = svg.current!.parentElement!;
+    const measure = () => setEnds([...box.querySelectorAll<HTMLElement>('.aq-card')].map((c) => c.offsetTop + c.offsetHeight / 2));
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    measure();
+    return () => ro.disconnect();
+  }, []);
+  const path = (y: number) => `M6 19 V${y - 14} Q6 ${y} 20 ${y} H30`;
+  return (
+    <svg ref={svg} className="ab-fork" aria-hidden="true">
+      {ends.map((y, i) => <path key={i} d={path(y)} className="wire" />)}
+      {ends.map((y, i) => <path key={`l${i}`} d={path(y)} pathLength={100} className="light" style={{ '--i': i } as CSSProperties} />)}
+    </svg>
+  );
+}
+
 /** Placar do teste que está rodando, uma adquirente embaixo da outra. */
 export function AbBoard({ test, since, reserve, canEdit, end }: { test: AbTest; since: string; reserve: string[]; canEdit: boolean; end: (keep: string | null) => Promise<Result> }) {
   const [error, setError] = useState<string | null>(null);
@@ -243,15 +271,19 @@ export function AbBoard({ test, since, reserve, canEdit, end }: { test: AbTest; 
     <section className="aq-ab live">
       <h2>Teste A/B rodando</h2>
       <p>Desde {since}. Cada venda nova vai para uma, na vez dela.</p>
+      <div className={`ab-flow${paused ? ' paused' : ''}`}>
+      <p className="aq-in">Nova venda</p>
+      <Fork />
       <ul className="ab-sides">
         {test.sides.map((s) => (
-          <li key={s.id || s.label} className={best === s ? 'best' : ''}>
+          <li key={s.id || s.label} className={`aq-card${best === s ? ' best' : ''}`}>
             <div><b>{s.label}</b><strong className={s.rate === null ? 'none' : undefined}>{s.rate === null ? 'Sem dados' : `${pct(s.rate)}%`}</strong></div>
             <span className="ab-bar" aria-hidden="true"><i style={{ width: `${(s.rate ?? 0) * 100}%` }} /></span>
             <small>{s.done ? `${s.paid} de ${sales(s.done)} ${s.paid === 1 ? 'paga' : 'pagas'}` : 'Nenhuma venda terminada ainda'}{s.open ? ` · ${s.open} no prazo para pagar` : ''}{s.refused ? ` · recusou ${times(s.refused)}` : ''}</small>
           </li>
         ))}
       </ul>
+      </div>
       <p className="ab-say">
         {paused ? `Em pausa: a ${paused.label} está em manutenção. As vendas seguem pela outra.`
           : best ? `A ${best.label} converte mais, e a diferença já é confiável.`
