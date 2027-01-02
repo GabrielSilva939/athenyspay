@@ -58,13 +58,13 @@ before(async () => {
 
 test('quem não escolhe usa a padrão, e a escolha de uma conta não muda a da outra', async () => {
   assert.equal((await pay(a)).pix_code, 'PIX-efi');
-  await d.routes.choosePixRoute(a.id, '2', 'u');
+  await d.routes.savePixOrder(a.id, ['2'], 'u');
   assert.equal((await pay(a)).pix_code, 'PIX-eleva');
   assert.equal((await pay(b)).pix_code, 'PIX-efi');
   assert.equal((await d.routes.pixNeeds(a.id)).payer, true);
   assert.equal((await d.routes.pixNeeds(b.id)).payer, false);
   const { routes, current } = await d.routes.listPixRoutes(a.id);
-  assert.deepEqual(routes.map((r: any) => r.label), ['Adquirente 1', 'Adquirente 2']);
+  assert.deepEqual(routes.map((r: any) => r.label), ['Adquirente 2', 'Adquirente 1'], 'a escolhida vem primeiro');
   assert.equal(current, '2');
   assert.doesNotMatch(JSON.stringify(routes), /ef[ií]|eleva/i, 'o nome da instituição não chega ao vendedor');
 });
@@ -86,24 +86,24 @@ test('pela API, sem ninguém para preencher, a venda sai pela padrão em vez de 
 
 test('link que já estava ativo segue a troca, nos dois sentidos', async () => {
   const link = await d.links.createPaymentLink(b.id, 'Camiseta', '', 4990, 'u');
-  const buy = async () => (await pay(b, { paymentLinkId: link.id })).pix_code;
+  const buy = async () => (await pay(b, { paymentLinkId: link })).pix_code;
   assert.equal(await buy(), 'PIX-efi');
-  await d.routes.choosePixRoute(b.id, '2', 'u');
+  await d.routes.savePixOrder(b.id, ['2'], 'u');
   assert.equal(await buy(), 'PIX-eleva');
-  await d.routes.choosePixRoute(b.id, '1', 'u');
+  await d.routes.savePixOrder(b.id, ['1'], 'u');
   assert.equal(await buy(), 'PIX-efi');
 });
 
 test('pedido da API aberto antes da troca passa a pedir o CPF e sai pela nova', async () => {
   const s = await d.api.createCheckout(b, { items: [{ name: 'Poltrona', amount: 4990 }], collect: { customer: false, document: false }, customer: { name: 'Rita Lima', email: 'rita@t.test' } });
   assert.equal((await d.api.getCheckout(s.id)).order.ask.document, false);
-  await d.routes.choosePixRoute(b.id, '2', 'u');
+  await d.routes.savePixOrder(b.id, ['2'], 'u');
   assert.equal((await d.api.getCheckout(s.id)).order.ask.document, true);
   const form = new FormData();
   await assert.rejects(d.api.payCheckout(s.id, form, {}), /CPF ou CNPJ/);
   form.set('document', CPF);
   assert.equal((await d.api.payCheckout(s.id, form, {})).pix_code, 'PIX-eleva');
-  await d.routes.choosePixRoute(b.id, '1', 'u');
+  await d.routes.savePixOrder(b.id, ['1'], 'u');
 });
 
 test('o checkout da API pede o CPF só para quem está na Eleva', async () => {
@@ -115,7 +115,7 @@ test('o checkout da API pede o CPF só para quem está na Eleva', async () => {
 test('ao trocar de rota, o Pix que já existia é confirmado onde nasceu', async () => {
   const p = await pay(a);
   const ref = await d.db.db().first('SELECT provider_charge_id AS id FROM payment_provider_refs WHERE payment_id = ?', [p.id]);
-  await d.routes.choosePixRoute(a.id, '1', 'u');
+  await d.routes.savePixOrder(a.id, ['1'], 'u');
   assert.equal((await pay(a)).pix_code, 'PIX-efi');
   asked.length = 0;
   paid.add(ref.id);
@@ -126,22 +126,22 @@ test('ao trocar de rota, o Pix que já existia é confirmado onde nasceu', async
 });
 
 test('rota desligada pela plataforma aparece em manutenção e volta para a padrão, e religada volta a valer', async () => {
-  await d.routes.choosePixRoute(a.id, '2', 'u');
+  await d.routes.savePixOrder(a.id, ['2'], 'u');
   await d.routes.setPixRouteOn('2', false, 'adm');
   assert.equal((await pay(a)).pix_code, 'PIX-efi');
   const seen = await d.routes.listPixRoutes(a.id);
-  assert.deepEqual([seen.current, seen.paused, seen.routes.map((r: any) => r.on)], ['1', '2', [true, false]]);
+  assert.deepEqual([seen.current, seen.paused, seen.routes.map((r: any) => r.on)], ['1', '2', [false, true]]);
   assert.deepEqual(await d.routes.acquirerNotice(a.id), { label: 'Adquirente 2', using: 'Adquirente 1' });
   assert.equal(await d.routes.acquirerNotice(b.id), null);
-  await assert.rejects(d.routes.choosePixRoute(b.id, '2', 'u'), /não está disponível/);
+  await assert.rejects(d.routes.savePixOrder(b.id, ['2'], 'u'), /não está disponível/);
   await d.routes.setPixRouteOn('2', true, 'adm');
   assert.equal((await pay(a)).pix_code, 'PIX-eleva');
   assert.deepEqual((await d.routes.platformPixRoutes()).map((r: any) => [r.id, r.on, r.merchants]), [['1', true, 2], ['2', true, 2]]);
 });
 
 test('desligar a padrão leva todos para a outra, e a última ligada não pode ser desligada', async () => {
-  await assert.rejects(d.routes.choosePixRoute(a.id, 'outra', 'u'), /não está disponível/);
-  await d.routes.choosePixRoute(b.id, '1', 'u');
+  await assert.rejects(d.routes.savePixOrder(a.id, ['outra'], 'u'), /não está disponível/);
+  await d.routes.savePixOrder(b.id, ['1'], 'u');
   await d.routes.setPixRouteOn('1', false, 'adm');
   assert.equal((await pay(b)).pix_code, 'PIX-eleva');
   assert.equal((await d.routes.pixNeeds(b.id)).payer, true, 'o checkout passa a pedir CPF e e-mail');
@@ -177,5 +177,5 @@ test('se as chaves da rota escolhida sumirem, a venda sai pela padrão', async (
   d.partners.setPixProviderForTests(efi);
   assert.equal((await pay(a)).pix_code, 'PIX-efi');
   d.partners.setPixProviderForTests(null);
-  assert.deepEqual(await d.routes.listPixRoutes(a.id), { routes: [], current: null, paused: null });
+  assert.deepEqual(await d.routes.listPixRoutes(a.id), { routes: [], current: null, paused: null, auto: false });
 });

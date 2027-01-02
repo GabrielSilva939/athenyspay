@@ -4,8 +4,9 @@ import { seal } from '../vault';
 import { onProductPaymentPaid } from './products';
 import { buildPixCode } from '../pix';
 import { getPixProvider, pixProviderNamed, type ChargeStatus } from '../providers';
-import { pixRouteOrThrow } from './pix-route';
-import { assertProviderReady, newTxid } from './provider';
+import { alertOnce } from './alerts';
+import { createCharge } from './pix-charge';
+import { pixRoutesOrThrow } from './pix-route';
 import { isValidDocument, phoneWithArea } from '../document';
 import { AppError, addMinutes, appUrl, assertAmountCents, formatBRL, isValidEmail, newId, nowIso } from '../util';
 import { allDone, runAfterResponse } from '../background';
@@ -15,7 +16,7 @@ import { resolveTerms } from './terms';
 import { getSettings } from './settings';
 import { assertSafeWebhookUrl, emitEvent, savePostback } from './webhooks';
 import { sendPurchaseToMeta } from './tracking';
-import { notifyAdmins, notifyMerchantUsers, pushMessages } from './push';
+import { notifyMerchantUsers, pushMessages } from './push';
 import { deliverPurchase } from './delivery';
 import { queueCustomerNotification } from './notifications';
 import { revokeForPayment } from './students';
@@ -87,7 +88,7 @@ export interface CreatePaymentInput {
   storeId?: string | null;
   /**
    * Quando não há a quem pedir o e-mail, o CPF ou o celular que a rota escolhida exige (site da loja pela API, cobrança refeita),
-   * a cobrança sai pela rota padrão. No checkout e no painel, quem preenche é avisado e a escolha da conta vale sempre.
+   * a cobrança sai pela primeira rota da conta que não exija o dado. No checkout e no painel, quem preenche é avisado e a escolha da conta vale sempre.
    */
   keepSale?: boolean;
   actor: { type: 'api' | 'merchant' | 'public'; id?: string | null };
@@ -120,33 +121,33 @@ export async function createPayment(
   const payerKnown = !!email && isValidDocument(customerDocument);
   const phone = phoneWithArea(input.metadata?.phone);
   // Em produção cada consulta ao banco é uma chamada HTTP: o que não depende um do outro vai junto.
-  // Sem parceiro: chave Pix estática da plataforma. Com parceiro: cobrança criada na rota que a conta escolheu.
-  const [settings, terms, provider] = await Promise.all([getSettings(), resolveTerms(merchant.id, 'pix'), pixRouteOrThrow(merchant.id, input.keepSale ? { payer: !payerKnown, phone: !phone } : undefined)]);
-  if (provider?.needsPayer) {
+  // Sem parceiro: chave Pix estática da plataforma. Com parceiro: cobrança criada na primeira rota da conta ou, se ela recusar, na próxima.
+  const missing = { payer: !payerKnown, phone: !phone };
+  const [settings, terms, { routes, testId }] = await Promise.all([getSettings(), resolveTerms(merchant.id, 'pix'), pixRoutesOrThrow(merchant.id, input.keepSale ? missing : undefined)]);
+  const [main] = routes;
+  if (main?.needsPayer) {
     if (!email) throw new AppError('Informe o e-mail do comprador.', 400, 'invalid_customer');
     if (!isValidDocument(customerDocument)) throw new AppError('Informe um CPF ou CNPJ válido do comprador.', 400, 'invalid_customer');
   }
-  if (provider?.needsPhone && !phone) throw new AppError('Informe o celular do comprador, com DDD.', 400, 'invalid_customer');
+  if (main?.needsPhone && !phone) throw new AppError('Informe o celular do comprador, com DDD.', 400, 'invalid_customer');
 
-  const subaccountRef = provider ? await assertProviderReady(merchant.id, provider) : null;
   const id = newId('pay');
   const now = nowIso();
   let expiresAt = addMinutes(settings.paymentTtlMinutes);
-  const txid = provider ? newTxid() : id.replace(/_/g, '').slice(0, 25);
+  let txid = id.replace(/_/g, '').slice(0, 25);
   let pixCode: string;
-  let providerChargeId: string | null = null;
-  if (provider) {
-    const charge = await provider.createCharge({
-      txid,
+  let born: { provider: string; chargeId: string } | null = null;
+  if (main) {
+    const made = await createCharge(merchant.id, routes, {
       amountCents: input.amountCents,
       description: input.description?.trim() || `Cobrança ${id}`,
       expiresInSeconds: settings.paymentTtlMinutes * 60,
-      subaccountRef,
       payer: { name: customerName, email, document: customerDocument, phone },
-    });
-    pixCode = charge.copyPaste;
-    if (charge.expiresAt) expiresAt = charge.expiresAt;
-    providerChargeId = charge.providerChargeId;
+    }, missing, !input.keepSale && (!!input.paymentLinkId || input.actor.type === 'merchant'));
+    txid = made.txid;
+    pixCode = made.charge.copyPaste;
+    if (made.charge.expiresAt) expiresAt = made.charge.expiresAt;
+    born = { provider: made.provider.name, chargeId: made.charge.providerChargeId };
   } else {
     pixCode = buildPixCode({
       key: settings.pixKey,
@@ -197,14 +198,15 @@ export async function createPayment(
     throw err;
   }
 
-  if (provider && providerChargeId) {
+  if (born) {
     await db().run(
       'INSERT INTO payment_provider_refs (payment_id, provider, provider_charge_id, created_at) VALUES (?, ?, ?, ?)',
-      [id, provider.name, providerChargeId, nowIso()],
+      [id, born.provider, born.chargeId, nowIso()],
     );
   }
 
   await Promise.all([
+    testId ? db().run('INSERT INTO pix_ab_sales (payment_id, test_id, provider) VALUES (?, ?, ?)', [id, testId, main.name]) : null,
     postbackUrl ? savePostback(id, merchant.id, postbackUrl) : null,
     input.storeId ? db().run('INSERT INTO checkout_store_payments (payment_id, store_id) VALUES (?, ?)', [id, input.storeId]) : null,
   ]);
@@ -377,18 +379,6 @@ async function checkFailed(provider: string, paymentId: string, err: unknown): P
     title: 'Conferência de Pix com falha',
     body: 'Uma adquirente não respondeu à conferência dos pagamentos. Veja em Auditoria.',
   });
-}
-
-/** Registra e avisa a equipe no máximo uma vez por hora para o mesmo alvo. Nunca atrapalha a conferência das outras cobranças. */
-async function alertOnce(action: string, target: string, details: Record<string, unknown>, push: { title: string; body: string }): Promise<void> {
-  try {
-    if (await db().first('SELECT id FROM audit_logs WHERE action = ? AND target = ? AND created_at > ? LIMIT 1', [action, target, addMinutes(-60)])) return;
-    console.error(`${push.title}:`, target, JSON.stringify(details));
-    await audit({ merchantId: null, actorType: 'system', action, target, details });
-    await notifyAdmins({ ...push, url: '/login/hub/auditoria?ver=tudo', tag: `${action}:${target}` });
-  } catch (err) {
-    console.error('Alerta de pagamento não registrado', err instanceof Error ? err.message : '');
-  }
 }
 
 /**

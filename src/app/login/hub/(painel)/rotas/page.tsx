@@ -2,7 +2,7 @@ import Form from 'next/form';
 import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth';
 import { HUB } from '@/lib/domain/hub';
-import { acquirerHealth, newAccountsGetRoutes, routesByMerchant } from '@/lib/domain/pix-route';
+import { acquirerHealth, newAccountsGetRoutes, routesByMerchant, type AccountRoutes } from '@/lib/domain/pix-route';
 import { HubAcquirers } from '@/components/hub-acquirers';
 import { RouteForm } from '@/components/hub-routes';
 import { SubmitButton } from '@/components/client-ui';
@@ -17,6 +17,11 @@ export default async function HubRoutes({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const q = (sp.q ?? '').trim().slice(0, 80);
   const [list, { options, accounts }, openToAll] = await Promise.all([acquirerHealth(), routesByMerchant(q), newAccountsGetRoutes()]);
+  const nameOf = (p: string) => options.find((o) => o.provider === p)?.name ?? p;
+  const path = (a: AccountRoutes) => {
+    const reserve = a.next.filter((p) => !a.test.includes(p));
+    return `${a.test.length ? `Teste A/B entre ${a.test.map(nameOf).join(' e ')}` : `Pix saindo pela ${nameOf(a.using)}`}${reserve.length ? `, reserva: ${reserve.map(nameOf).join(', ')}` : ''}`;
+  };
   const blocked = accounts.filter((a) => !a.using).length;
 
   return (
@@ -34,8 +39,8 @@ export default async function HubRoutes({ searchParams }: { searchParams: Promis
         {blocked && options.length ? <p className="kr-warn">{blocked === 1 ? '1 conta está sem Pix.' : `${blocked} contas estão sem Pix.`} Elas aparecem primeiro.</p> : null}
         {!options.length ? <Empty>Nenhuma adquirente configurada.</Empty> : accounts.length ? accounts.map((a) => (
           <div className="rt-row" key={a.id}>
-            <span><Link href={`${HUB}/sellers/${a.id}`}><b>{a.name}</b></Link><small>{ADMIN_STATUS_LABELS[a.status as MerchantRow['status']]}{a.using ? ` · Pix saindo pela ${options.find((o) => o.provider === a.using)?.name}` : ''}</small></span>
-            <RouteForm action={setMerchantRoutesAction} id={a.id} name={a.name} options={options} routes={{ granted: a.granted, primary: a.primary, using: a.using }} />
+            <span><Link href={`${HUB}/sellers/${a.id}`}><b>{a.name}</b></Link><small>{ADMIN_STATUS_LABELS[a.status as MerchantRow['status']]}{a.using ? ` · ${path(a)}` : ''}</small></span>
+            <RouteForm action={setMerchantRoutesAction} id={a.id} name={a.name} options={options} routes={a} />
           </div>
         )) : <Empty>{q ? 'Nenhum seller encontrado.' : 'Nenhum seller ainda.'}</Empty>}
       </section>

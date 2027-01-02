@@ -6,7 +6,8 @@ import { setSetting } from './settings';
 
 /**
  * Rota do Pix: por qual parceiro saem as cobranças de cada conta. A conta só usa as rotas que a equipe liberou para ela
- * (merchant_pix_grants) e escolhe a principal entre elas. Quem não escolhe usa a padrão (PIX_PROVIDER), se estiver liberada, ou a primeira liberada.
+ * (merchant_pix_grants) e põe em ordem: a primeira recebe as vendas e, se ela não gerar o Pix, a próxima entra (veja pix-charge.ts).
+ * Quem não escolhe começa pela padrão (PIX_PROVIDER), se estiver liberada. Com a ordem automática, quem converte mais vem primeiro.
  * Sem nenhuma liberada e ligada, a conta não gera Pix: a venda nunca sai por uma rota que a equipe não liberou.
  * A equipe pode desligar qualquer uma, até a padrão: quem estava nela passa na hora para a próxima ligada e volta quando ela for religada.
  * A cobrança já criada continua no parceiro em que nasceu, mesmo se a conta trocar de rota depois.
@@ -18,11 +19,13 @@ const INSTITUTIONS: Record<string, string> = { efi: 'Efí', eleva: 'Eleva', medu
 const NAMES_KEY = 'pix_route_names';
 /** 'all': a conta criada agora já nasce com todas as rotas. Sem isso, nasce sem nenhuma e a equipe libera na aprovação. */
 const NEW_ACCOUNTS_KEY = 'pix_new_accounts';
+/** Conversão de cada adquirente para a ordem automática, refeita a cada hora: `efi:0.52,medusa:0.61`. */
+const RANK_KEY = 'pix_route_rank';
 
 /** Dados do comprador: `payer` é o e-mail com o CPF ou CNPJ, `phone` é o celular com DDD. */
 export type PixNeeds = { payer: boolean; phone: boolean };
 const NOTHING: PixNeeds = { payer: false, phone: false };
-const needsOf = (p: PixProvider | null): PixNeeds => ({ payer: !!p?.needsPayer, phone: !!p?.needsPhone });
+const needsOf = (p: PixProvider): PixNeeds => ({ payer: !!p.needsPayer, phone: !!p.needsPhone });
 
 /** O vendedor vê a adquirente pelo número, nunca pelo nome da instituição. */
 const routeLabel = (name: string): string => `Adquirente ${providerNumber(name)}`;
@@ -45,14 +48,37 @@ interface RouteRow {
   chosen: string | null;
   granted: string | null;
   off: string | null;
+  /** Ordem que a conta salvou. */
+  queue: string | null;
+  auto: number | null;
+  rank: string | null;
+  /** Teste A/B rodando: `id|a|b|vendas até agora`. */
+  test: string | null;
 }
+
+/** Teste A/B desta conta. `turn`: de quem é a próxima venda. Uma para cada, para as duas receberem a mesma quantidade. */
+function runningTest(row: RouteRow | undefined): { id: string; pair: [string, string]; turn: number } | null {
+  if (!row?.test) return null;
+  const [id, a, b, sales] = row.test.split('|');
+  return { id, pair: [a, b], turn: Number(sales) % 2 };
+}
+
+/** As duas do teste, quando as duas podem receber vendas. Com uma em manutenção, o teste espera e vale a ordem da conta. */
+function testPair(row: RouteRow | undefined, routes: PixProvider[]): [PixProvider, PixProvider] | null {
+  const pair = runningTest(row)?.pair.map((n) => routes.find((p) => p.name === n));
+  return pair?.[0] && pair[1] ? [pair[0], pair[1]] : null;
+}
+
+const TEST_SQL = `SELECT t.id || '|' || t.a || '|' || t.b || '|' || (SELECT COUNT(*) FROM pix_ab_sales s WHERE s.test_id = t.id) FROM pix_ab_tests t WHERE t.ended_at IS NULL AND t.merchant_id = `;
 
 /** `owner`: a consulta que diz de qual conta é o `id`. Por padrão, o próprio `id` já é o da conta. */
 function readRoute(id: string, owner = '?'): Promise<RouteRow | undefined> {
   return db().first<RouteRow>(
     `SELECT (SELECT provider FROM merchant_pix_routes WHERE merchant_id = ${owner}) AS chosen,
-            (SELECT group_concat(provider) FROM merchant_pix_grants WHERE merchant_id = ${owner}) AS granted, (SELECT value FROM settings WHERE key = ?) AS off`,
-    [id, id, OFF_KEY],
+            (SELECT group_concat(provider) FROM merchant_pix_grants WHERE merchant_id = ${owner}) AS granted, (SELECT value FROM settings WHERE key = ?) AS off,
+            (SELECT providers FROM merchant_pix_order WHERE merchant_id = ${owner}) AS queue, (SELECT auto FROM merchant_pix_order WHERE merchant_id = ${owner}) AS auto,
+            (SELECT value FROM settings WHERE key = ?) AS rank, (${TEST_SQL}${owner}) AS test`,
+    [id, id, OFF_KEY, id, id, RANK_KEY, id],
   );
 }
 
@@ -62,57 +88,73 @@ function fallbackRoute(main: PixProvider, off: string[]): PixProvider {
   return configuredProviders().find((p) => !off.includes(p.name)) ?? main;
 }
 
-/** As rotas que a conta pode usar agora: liberadas para ela, com chaves e ligadas. A padrão vem primeiro. */
+/**
+ * Todas as adquirentes, na ordem desta conta: a escolhida, a ordem que ela salvou e o resto na ordem da plataforma.
+ * Na ordem automática, quem converte acima do limite vem primeiro e quem está abaixo dele vai para o fim; sem vendas que bastem para medir, fica no meio.
+ */
+function orderedRoutes(row: RouteRow | undefined): PixProvider[] {
+  const all = configuredProviders();
+  const names = [...new Set([...(row?.chosen ? [row.chosen] : []), ...parseList(row?.queue), ...all.map((p) => p.name)])];
+  const list = names.map((n) => all.find((p) => p.name === n)).filter((p) => p !== undefined);
+  if (!row?.auto) return list;
+  const rates = new Map(parseList(row.rank).map((r) => [r.split(':')[0], Number(r.split(':')[1])]));
+  const group = (p: PixProvider) => { const r = rates.get(p.name); return r === undefined ? 1 : r >= LOW_RATE ? 0 : 2; };
+  return list.sort((a, b) => group(a) - group(b) || (rates.get(b.name) ?? 0) - (rates.get(a.name) ?? 0));
+}
+
+/** As rotas que a conta pode usar agora, na ordem dela: liberadas, com chaves e ligadas. A primeira recebe as vendas, as outras são a reserva. */
 function usableRoutes(row: RouteRow | undefined, main: PixProvider): PixProvider[] {
   const off = parseOff(row?.off);
   const granted = parseList(row?.granted);
   const fallback = fallbackRoute(main, off).name;
-  return configuredProviders().filter((p) => granted.includes(p.name) && (p.name === fallback || !off.includes(p.name)));
-}
-
-/** A escolha da conta ou, se ela não vale agora, a primeira que ela pode usar. */
-function resolveRoute(row: RouteRow | undefined, main: PixProvider): PixProvider | null {
-  const usable = usableRoutes(row, main);
-  return usable.find((p) => p.name === row?.chosen) ?? usable[0] ?? null;
+  return orderedRoutes(row).filter((p) => granted.includes(p.name) && (p.name === fallback || !off.includes(p.name)));
 }
 
 /**
- * Parceiro das cobranças novas desta conta, lido na hora: a troca vale também para links e produtos que já estavam ativos.
- * `missing`: o que uma venda pela API não trouxe do comprador. Se a rota exige, usa outra da conta que não exija, quando houver.
- * `null` sem parceiro na plataforma (chave Pix estática) ou sem rota liberada: `pixRouteOrThrow` separa os dois.
+ * Por onde uma cobrança nova desta conta pode sair, em ordem, lido na hora: a troca vale também para links e produtos que já estavam ativos.
+ * `missing`: o que uma venda pela API não trouxe do comprador. Vai para a frente a primeira que não exija, quando houver.
+ * Com um teste A/B rodando, a primeira é a da vez e a outra do teste fica logo atrás. `testId` vem só quando as duas podiam receber esta venda.
+ * Vazio sem parceiro na plataforma (chave Pix estática). Conta sem rota é recusada. Quem lê a mensagem pode ser o comprador.
  */
-export async function pixRouteFor(merchantId: string, missing: PixNeeds = NOTHING): Promise<PixProvider | null> {
+export async function pixRoutesOrThrow(merchantId: string, missing: PixNeeds = NOTHING): Promise<{ routes: PixProvider[]; testId: string | null }> {
   const main = getPixProvider();
-  if (!main) return null;
+  if (!main) return { routes: [], testId: null };
   const row = await readRoute(merchantId);
-  const route = resolveRoute(row, main);
-  const lacks = (p: PixProvider) => (missing.payer && !!p.needsPayer) || (missing.phone && !!p.needsPhone);
-  if (!route || !lacks(route)) return route;
-  return usableRoutes(row, main).find((p) => !lacks(p)) ?? route;
+  const routes = usableRoutes(row, main);
+  if (!routes.length) throw new AppError('O Pix desta loja ainda não está liberado. Fale com a loja.', 409, 'no_pix_route');
+  const fits = routes.filter((p) => canCharge(p, missing));
+  const pair = testPair(row, fits);
+  if (!pair) return { routes: fits.length ? fits : routes, testId: null };
+  const { id, turn } = runningTest(row)!;
+  return { routes: [pair[turn], pair[1 - turn], ...fits.filter((p) => !pair.includes(p))], testId: id };
 }
 
-/** Para criar a cobrança: conta sem rota é recusada, em vez de cair na chave Pix estática. Quem lê a mensagem pode ser o comprador. */
-export async function pixRouteOrThrow(merchantId: string, missing: PixNeeds = NOTHING): Promise<PixProvider | null> {
-  const route = await pixRouteFor(merchantId, missing);
-  if (!route && getPixProvider()) throw new AppError('O Pix desta loja ainda não está liberado. Fale com a loja.', 409, 'no_pix_route');
-  return route;
+/** A rota aceita a venda sem os dados do comprador que faltam? */
+export const canCharge = (p: PixProvider, missing: PixNeeds): boolean => !(missing.payer && p.needsPayer) && !(missing.phone && p.needsPhone);
+
+/** O que pedir ao comprador. Num teste A/B, o que qualquer uma das duas exija: o formulário é o mesmo para as duas. */
+function needsFor(row: RouteRow | undefined): PixNeeds {
+  const main = getPixProvider();
+  if (!main) return NOTHING;
+  const routes = usableRoutes(row, main);
+  const asking = (testPair(row, routes) ?? routes.slice(0, 1)).map(needsOf);
+  return { payer: asking.some((n) => n.payer), phone: asking.some((n) => n.phone) };
 }
 
 /** O que a rota desta conta exige do comprador. O checkout e o painel usam para pedir. */
 export async function pixNeeds(merchantId: string): Promise<PixNeeds> {
-  return needsOf(await pixRouteFor(merchantId));
+  return needsFor(await readRoute(merchantId));
 }
 
 /** O mesmo, para um checkout criado pela API: a loja pode ter trocado de adquirente depois de abrir o pedido. */
 export async function checkoutNeeds(checkoutId: string): Promise<PixNeeds> {
-  const main = getPixProvider();
-  return needsOf(main && resolveRoute(await readRoute(checkoutId, '(SELECT merchant_id FROM checkout_sessions WHERE id = ?)'), main));
+  return needsFor(await readRoute(checkoutId, '(SELECT merchant_id FROM checkout_sessions WHERE id = ?)'));
 }
 
-/** Adquirente em uso, para mostrar no painel. `null` sem rota ou quando só existe uma para escolher. */
+/** Adquirente em uso, para mostrar no painel. Sem nome quando só existe uma ou quando um teste A/B divide as vendas. */
 export async function activeAcquirer(merchantId: string): Promise<{ label: string; needsPayer: boolean; needsPhone: boolean } | null> {
-  const { routes, current } = await routesFor(merchantId);
-  return current && { label: routes.length > 1 ? current.label : '', needsPayer: current.needsPayer, needsPhone: current.needsPhone };
+  const { routes, current, needs, test } = await routesFor(merchantId);
+  return current && { label: routes.length > 1 && !test ? current.label : '', needsPayer: needs.payer, needsPhone: needs.phone };
 }
 
 export interface PixRoute {
@@ -121,7 +163,7 @@ export interface PixRoute {
   label: string;
   needsPayer: boolean;
   needsPhone: boolean;
-  /** Para onde vai quem não escolheu. Com a padrão desligada, passa a ser a próxima ligada. */
+  /** A padrão da plataforma. Com ela desligada, passa a ser a próxima ligada. */
   isDefault: boolean;
   /** Desligada pela equipe: o vendedor vê "Em manutenção" e não consegue escolher. */
   on: boolean;
@@ -137,21 +179,19 @@ function allRoutes(off: string[]): (PixRoute & { provider: string })[] {
     .sort((a, b) => Number(a.id) - Number(b.id));
 }
 
-async function routesFor(merchantId: string) {
+/** As adquirentes que o vendedor vê, na ordem da conta dele. */
+export async function routesFor(merchantId: string) {
   const main = getPixProvider();
-  if (!main) return { routes: [], current: null, paused: null };
+  if (!main) return { routes: [], current: null, paused: null, auto: false, needs: NOTHING, test: null };
   const row = await readRoute(merchantId);
   const list = parseList(row?.off);
   const granted = parseList(row?.granted);
-  // A padrão desta conta é a primeira que ela pode usar: a da plataforma pode não estar liberada para ela.
-  const own = usableRoutes(row, main)[0]?.name;
+  const order = orderedRoutes(row).map((p) => p.name);
   const routes = allRoutes(parseOff(row?.off))
     .filter((r) => granted.includes(r.provider) && (r.on || !isNew(r.provider, list)))
-    .map((r) => ({ ...r, isDefault: r.provider === own }));
-  const using = resolveRoute(row, main)?.name;
-  const current = routes.find((r) => r.provider === using) ?? null;
-  const wanted = routes.find((r) => r.provider === row?.chosen) ?? routes.find((r) => r.provider === main.name) ?? current;
-  return { routes, current, paused: wanted && !wanted.on ? wanted : null };
+    .sort((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider));
+  const current = routes.find((r) => r.on) ?? null;
+  return { routes, current, paused: current && routes[0] !== current ? routes[0] : null, auto: !!row?.auto, needs: needsFor(row), test: runningTest(row) };
 }
 
 /** A adquirente desta conta está em manutenção? Diz qual é e por onde o Pix está saindo enquanto isso. `blocked`: a conta não tem por onde gerar Pix. */
@@ -195,27 +235,63 @@ async function routeStats(merchantId: string): Promise<Map<string, PixRouteStats
 
 const NO_STATS: PixRouteStats = { rate: null, few: true, own: { paid: 0, total: 0 }, seconds: null };
 
-/** Adquirentes da plataforma, com a conversão de cada uma, a que está valendo e a que a conta usava antes de entrar em manutenção. */
-export async function listPixRoutes(merchantId: string): Promise<{ routes: (PixRoute & { stats: PixRouteStats })[]; current: string | null; paused: string | null }> {
-  const [{ routes, current, paused }, stats] = await Promise.all([routesFor(merchantId), routeStats(merchantId)]);
+/** Adquirentes desta conta, na ordem, com a conversão de cada uma, a que está valendo e a que está em manutenção na frente dela. */
+export async function listPixRoutes(merchantId: string): Promise<{ routes: (PixRoute & { stats: PixRouteStats })[]; current: string | null; paused: string | null; auto: boolean }> {
+  const [{ routes, current, paused, auto }, stats] = await Promise.all([routesFor(merchantId), routeStats(merchantId)]);
   // Só os campos que o vendedor pode ver: o nome da instituição e os totais da plataforma ficam no servidor.
   const pick = (provider: string): PixRouteStats => {
     const { rate, few, own, seconds } = stats.get(provider) ?? NO_STATS;
     return { rate, few, own, seconds };
   };
-  return { routes: routes.map(({ provider, ...r }) => ({ ...r, stats: pick(provider) })), current: current?.id ?? null, paused: paused?.id ?? null };
+  return { routes: routes.map(({ provider, ...r }) => ({ ...r, stats: pick(provider) })), current: current?.id ?? null, paused: paused?.id ?? null, auto };
 }
 
-export async function choosePixRoute(merchantId: string, id: string, actorId: string): Promise<void> {
-  const { routes, current } = await routesFor(merchantId);
-  const target = routes.find((r) => r.id === id && r.on);
-  if (!target) throw new AppError('Esta adquirente não está disponível para a sua conta no momento.', 400, 'invalid_route');
+/** Salva a ordem da conta. `ids` pode ter só as que mudaram para a frente: as outras seguem na ordem em que estavam. */
+export async function savePixOrder(merchantId: string, ids: string[], actorId: string, auto = false): Promise<void> {
+  const before = await routesFor(merchantId);
+  const picked = ids.map((id) => before.routes.find((r) => r.id === id));
+  if (picked.some((r) => !r) || (!auto && picked.length && !picked.some((r) => r!.on))) throw new AppError('Esta adquirente não está disponível para a sua conta no momento.', 400, 'invalid_route');
+  const order = [...new Set([...picked, ...before.routes].map((r) => r!.provider))];
+  if (!order.length) return;
+  const now = nowIso();
   await db().run(
+    `INSERT INTO merchant_pix_order (merchant_id, providers, auto, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(merchant_id) DO UPDATE SET providers = excluded.providers, auto = excluded.auto, updated_at = excluded.updated_at`,
+    [merchantId, order.join(','), auto ? 1 : 0, now],
+  );
+  await setChosen(merchantId, order[0], now);
+  // Quem liga a ordem automática já vê a lista pela conversão, sem esperar o relógio.
+  if (auto) await refreshRouteRank();
+  const after = await routesFor(merchantId);
+  if (after.current?.id !== before.current?.id || after.auto !== before.auto) {
+    await audit({ merchantId, actorType: 'merchant', actorId, action: 'pix_route.changed', target: merchantId, details: { from: before.current?.provider, to: after.current?.provider, auto } });
+  }
+}
+
+const setChosen = (merchantId: string, provider: string, now: string) =>
+  db().run(
     `INSERT INTO merchant_pix_routes (merchant_id, provider, updated_at) VALUES (?, ?, ?)
      ON CONFLICT(merchant_id) DO UPDATE SET provider = excluded.provider, updated_at = excluded.updated_at`,
-    [merchantId, target.provider, nowIso()],
+    [merchantId, provider, now],
   );
-  if (id !== current?.id) await audit({ merchantId, actorType: 'merchant', actorId, action: 'pix_route.changed', target: merchantId, details: { from: current?.provider, to: target.provider } });
+
+/** Refaz, no máximo uma vez por hora, a conversão que a ordem automática usa. Com poucas vendas a porcentagem engana: fica de fora. */
+export async function refreshRouteRank(): Promise<void> {
+  const d = db();
+  await d.run(`INSERT OR IGNORE INTO settings (key, value) VALUES ('pix_route_rank_at', '')`);
+  const r = await d.run(`UPDATE settings SET value = ? WHERE key = 'pix_route_rank_at' AND value < ?`, [nowIso(), addMinutes(-60)]);
+  if (!r.changes) return;
+  const stats = await routeStats('');
+  await setSetting(RANK_KEY, [...stats].filter(([, s]) => !s.few && s.rate !== null).map(([name, s]) => `${name}:${s.rate!.toFixed(4)}`).join(','));
+}
+
+/** Recusas desta conta nas últimas 24 horas, para o vendedor ver a reserva trabalhando. `id` é o número da adquirente. */
+export async function recentSwaps(merchantId: string): Promise<{ id: string; saved: number; lost: number }[]> {
+  const rows = await db().all<{ provider: string; saved: number; total: number }>(
+    `SELECT provider, COUNT(saved_by) AS saved, COUNT(*) AS total FROM pix_route_failures WHERE merchant_id = ? AND created_at >= ? GROUP BY provider`,
+    [merchantId, addMinutes(-1440)],
+  );
+  return rows.map((r) => ({ id: String(providerNumber(r.provider)), saved: r.saved, lost: r.total - r.saved }));
 }
 
 /** Adquirente em que uma cobrança nasceu. `null` quando ela não passou por parceiro. */
@@ -250,15 +326,21 @@ export type AcquirerHealth = PlatformRoute & {
   rate: number | null; paid: number; total: number; cents: number; few: boolean; low: boolean;
   /** Últimas 24 horas. */
   day: { paid: number; total: number };
+  /** Vezes em que ela não gerou o Pix nas últimas 24 horas, e quantas dessas vendas a reserva salvou. */
+  failures: { total: number; saved: number };
 };
 
 /** A conversão de cada adquirente, para a equipe decidir se desliga alguma. */
 export async function acquirerHealth(): Promise<AcquirerHealth[]> {
-  const [routes, stats] = await Promise.all([platformPixRoutes(), routeStats('')]);
+  const [routes, stats, failed] = await Promise.all([
+    platformPixRoutes(),
+    routeStats(''),
+    db().all<{ provider: string; total: number; saved: number }>('SELECT provider, COUNT(*) AS total, COUNT(saved_by) AS saved FROM pix_route_failures WHERE created_at >= ? GROUP BY provider', [addMinutes(-1440)]),
+  ]);
   return routes.map((r) => {
     const s = stats.get(r.provider);
     const rate = s?.rate ?? null;
-    return { ...r, rate, paid: s?.paid ?? 0, total: s?.total ?? 0, cents: s?.cents ?? 0, few: s?.few ?? true, low: rate !== null && rate < LOW_RATE, day: s?.day ?? { paid: 0, total: 0 } };
+    return { ...r, rate, paid: s?.paid ?? 0, total: s?.total ?? 0, cents: s?.cents ?? 0, few: s?.few ?? true, low: rate !== null && rate < LOW_RATE, day: s?.day ?? { paid: 0, total: 0 }, failures: failed.find((f) => f.provider === r.provider) ?? { total: 0, saved: 0 } };
   });
 }
 
@@ -303,16 +385,21 @@ export interface RouteOption {
 
 export interface AccountRoutes {
   granted: string[];
-  /** A principal escolhida, se ainda estiver liberada. */
+  /** A principal escolhida, se ainda estiver liberada. Vazio também quando a conta usa a ordem automática. */
   primary: string;
   /** Por onde o Pix está saindo agora. Vazio: a conta não gera Pix. */
   using: string;
+  /** Quem entra se ela recusar, em ordem. */
+  next: string[];
+  /** As duas que dividem as vendas em um teste A/B. Vazio sem teste. */
+  test: string[];
 }
 
 function accountRoutes(row: RouteRow | undefined, options: RouteOption[]): AccountRoutes {
   const main = getPixProvider();
   const granted = parseList(row?.granted).filter((p) => options.some((o) => o.provider === p));
-  return { granted, primary: row?.chosen && granted.includes(row.chosen) ? row.chosen : '', using: (main && resolveRoute(row, main)?.name) ?? '' };
+  const [using = '', ...next] = main ? usableRoutes(row, main).map((p) => p.name) : [];
+  return { granted, primary: !row?.auto && row?.chosen && granted.includes(row.chosen) ? row.chosen : '', using, next, test: runningTest(row)?.pair ?? [] };
 }
 
 /** As rotas que a equipe pode liberar. A que ainda não foi ligada nenhuma vez fica de fora. */
@@ -329,20 +416,21 @@ export async function merchantRoutes(merchantId: string): Promise<{ options: Rou
 /** Todas as contas com as rotas delas, em uma consulta só. As que estão sem Pix vêm primeiro. */
 export async function routesByMerchant(q = ''): Promise<{ options: RouteOption[]; accounts: (AccountRoutes & { id: string; name: string; email: string; status: string })[] }> {
   const term = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
-  const [options, rows, off] = await Promise.all([
+  const [options, rows, set] = await Promise.all([
     routeOptions(),
-    db().all<{ id: string; brand_name: string; email: string; status: string; chosen: string | null; granted: string | null }>(
-      `SELECT m.id, m.brand_name, u.email, m.status, r.provider AS chosen, (SELECT group_concat(provider) FROM merchant_pix_grants g WHERE g.merchant_id = m.id) AS granted
+    db().all<Omit<RouteRow, 'off' | 'rank'> & { id: string; brand_name: string; email: string; status: string }>(
+      `SELECT m.id, m.brand_name, u.email, m.status, r.provider AS chosen, o.providers AS queue, o.auto, (${TEST_SQL}m.id) AS test, (SELECT group_concat(provider) FROM merchant_pix_grants g WHERE g.merchant_id = m.id) AS granted
          FROM merchants m JOIN users u ON u.id = m.user_id
          LEFT JOIN merchant_pix_routes r ON r.merchant_id = m.id
+         LEFT JOIN merchant_pix_order o ON o.merchant_id = m.id
          LEFT JOIN merchant_controls c ON c.merchant_id = m.id
         WHERE c.closed_at IS NULL AND (? = '' OR LOWER(m.brand_name) LIKE LOWER(?) ESCAPE '\\' OR LOWER(u.email) LIKE LOWER(?) ESCAPE '\\')
         ORDER BY m.brand_name LIMIT 300`,
       [q, term, term],
     ),
-    db().first<{ value: string }>('SELECT value FROM settings WHERE key = ?', [OFF_KEY]),
+    db().first<{ off: string | null; rank: string | null }>('SELECT (SELECT value FROM settings WHERE key = ?) AS off, (SELECT value FROM settings WHERE key = ?) AS rank', [OFF_KEY, RANK_KEY]),
   ]);
-  const accounts = rows.map((m) => ({ id: m.id, name: m.brand_name, email: m.email, status: m.status, ...accountRoutes({ chosen: m.chosen, granted: m.granted, off: off?.value ?? null }, options) }));
+  const accounts = rows.map((m) => ({ id: m.id, name: m.brand_name, email: m.email, status: m.status, ...accountRoutes({ ...m, off: set?.off ?? null, rank: set?.rank ?? null }, options) }));
   return { options, accounts: accounts.sort((a, b) => Number(!!a.using) - Number(!!b.using)) };
 }
 
@@ -361,11 +449,14 @@ export async function setMerchantRoutes(merchantId: string, providers: string[],
   // Libera antes de retirar: entre uma coisa e outra, a conta nunca fica sem rota.
   if (wanted.length) await db().run(`INSERT OR IGNORE INTO merchant_pix_grants (merchant_id, provider, created_at) VALUES ${wanted.map(() => '(?, ?, ?)').join(', ')}`, wanted.flatMap((p) => [merchantId, p, now]));
   if (main) {
+    // A equipe trocou a principal: o teste A/B da conta termina, senão a troca não valeria.
     await db().run(
-      `INSERT INTO merchant_pix_routes (merchant_id, provider, updated_at) VALUES (?, ?, ?)
-       ON CONFLICT(merchant_id) DO UPDATE SET provider = excluded.provider, updated_at = excluded.updated_at`,
-      [merchantId, main, now],
+      'UPDATE pix_ab_tests SET ended_at = ? WHERE merchant_id = ? AND ended_at IS NULL AND NOT EXISTS (SELECT 1 FROM merchant_pix_routes r WHERE r.merchant_id = pix_ab_tests.merchant_id AND r.provider = ?)',
+      [now, merchantId, main],
     );
+    await setChosen(merchantId, main, now);
+    // A equipe marcou uma principal: ela vale mais que a ordem automática da conta.
+    await db().run('UPDATE merchant_pix_order SET auto = 0, updated_at = ? WHERE merchant_id = ? AND auto = 1', [now, merchantId]);
   } else {
     await db().run('DELETE FROM merchant_pix_routes WHERE merchant_id = ?', [merchantId]);
   }

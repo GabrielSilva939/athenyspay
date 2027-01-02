@@ -83,15 +83,15 @@ test('conta nova começa sem rota e não gera Pix até a equipe liberar', async 
   d.partners.setPixProviderForTests(partner('efi'), [partner('eleva', true), partner('eleva2', true), partner('medusa')]);
   await assert.rejects(pay(a), (e: any) => e.code === 'no_pix_route' && !/ef[ií]|eleva/i.test(e.message));
   assert.equal(await d.routes.acquirerNotice(a.id), 'blocked');
-  assert.deepEqual(await d.routes.listPixRoutes(a.id), { routes: [], current: null, paused: null });
+  assert.deepEqual(await d.routes.listPixRoutes(a.id), { routes: [], current: null, paused: null, auto: false });
 
   await d.routes.setMerchantRoutes(a.id, ['eleva', 'eleva2'], 'eleva2', 'adm');
   assert.equal((await pay(a)).pix_code, 'PIX-eleva2');
   const { routes, current } = await d.routes.listPixRoutes(a.id);
-  assert.deepEqual(routes.map((r: any) => r.label), ['Adquirente 2', 'Adquirente 5'], 'só as liberadas, pelo número');
+  assert.deepEqual(routes.map((r: any) => r.label), ['Adquirente 5', 'Adquirente 2'], 'só as liberadas, pelo número');
   assert.equal(current, '5');
-  await assert.rejects(d.routes.choosePixRoute(a.id, '1', 'u'), /não está disponível/);
-  await d.routes.choosePixRoute(a.id, '2', 'u');
+  await assert.rejects(d.routes.savePixOrder(a.id, ['1'], 'u'), /não está disponível/);
+  await d.routes.savePixOrder(a.id, ['2'], 'u');
   assert.equal((await pay(a)).pix_code, 'PIX-eleva');
 });
 
