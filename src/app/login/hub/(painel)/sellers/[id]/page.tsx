@@ -134,7 +134,7 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
 
       {closed || reviewing ? null : (
         <div className="hub-line">
-          <span><b>Ver os avisos de venda no celular</b><small>Manda 7 avisos de exemplo, de R$ 97 e R$ 167, iguais aos de verdade. Não cria venda nem saldo. Use só em conta de vocês</small></span>
+          <span><b>Ver os avisos de venda no celular</b><small>Manda 4 vendas de exemplo, de R$ 97 e R$ 167: a pendente e, 10 segundos depois, a aprovada. Não cria venda nem saldo. Use só em conta de vocês</small></span>
           <form action={pushPreviewAction} className="row">
             <input type="hidden" name="id" value={m.id} />
             <HubConfirm userId={me.id} mini />

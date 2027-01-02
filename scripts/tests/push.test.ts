@@ -106,29 +106,32 @@ test('inscrição inválida é recusada', async () => {
   await assert.rejects(push.savePushSubscription(ownerId, { endpoint: 'https://ok.test/x', keys: { p256dh: '', auth: 'y' } } as any, null), /inválida/);
 });
 
-test('avisos de exemplo: 7, só ao dono, um por vez, sem criar venda nem saldo', async () => {
+test('avisos de exemplo: pendente, aprovada do mesmo valor 10 s depois, e a próxima venda com o outro valor entre 1 e 2 minutos', async () => {
   const preview = require('../../src/lib/domain/push-preview');
   const t0 = Date.parse('2027-01-02T15:00:00.000Z');
   const rows = async (table: string) => Number((await db.db().first(`SELECT COUNT(*) AS n FROM ${table}`)).n);
   const before = [await rows('payments'), await rows('ledger_entries')];
-  sent.length = 0;
-  assert.equal(await preview.schedulePushPreview(merchantId, 'adm', t0), 7);
-  await assert.rejects(preview.schedulePushPreview(merchantId, 'adm', t0), /já estão saindo/);
-  const at = (await db.db().all('SELECT send_at FROM push_previews ORDER BY send_at')).map((r: any) => Date.parse(r.send_at));
-  for (let i = 1; i < 7; i++) assert.ok(at[i] - at[i - 1] >= 60_000 && at[i] - at[i - 1] <= 120_000);
-  await preview.sendDuePushPreview(t0);
-  await preview.sendDuePushPreview(t0);
-  assert.equal(sent.length, 1, 'o segundo espera a hora dele');
-  for (const t of at.slice(1)) await preview.sendDuePushPreview(t);
-  assert.equal(sent.length, 7);
-  assert.ok(sent.every((s) => s.endpoint.endsWith('/dono')));
-  assert.equal(new Set(sent.map((s) => s.payload.tag)).size, 7, 'um não apaga o outro no celular');
-  assert.deepEqual([...new Set(sent.map((s) => s.payload.title))].sort(), ['Venda aprovada!', 'Venda pendente']);
-  assert.ok(sent.every((s) => /R\$\s?(97|167),00$/.test(s.payload.body)));
+  assert.equal(await preview.schedulePushPreview(merchantId, 'adm', t0), 8);
+  assert.equal(await preview.schedulePushPreview(merchantId, 'adm', t0), 8);
+  assert.equal(await rows('push_previews'), 8, 'pedir de novo recomeça, não acumula');
+  // Relógio de minuto em minuto, chegando 40 segundos atrasado na primeira vez.
+  const log: { at: number; title: string; cents: number }[] = [];
+  let now = t0;
+  for (let tick = t0 + 40_000; tick < t0 + 15 * 60_000; tick += 60_000) {
+    now = Math.max(now, tick);
+    sent.length = 0;
+    const times: number[] = [now];
+    await preview.sendDuePushPreview(() => now, async (ms: number) => { now += ms; times.push(now); });
+    assert.ok(sent.every((s) => s.endpoint.endsWith('/dono')));
+    sent.forEach((s, i) => log.push({ at: times[i], title: s.payload.title, cents: Number(/R\$\s?(\d+),00$/.exec(s.payload.body)![1]) }));
+  }
+  assert.deepEqual(log.map((l) => [l.title, l.cents]), [97, 167, 97, 167].flatMap((v) => [['Venda pendente', v], ['Venda aprovada!', v]]));
+  for (let i = 0; i < 8; i += 2) assert.equal(log[i + 1].at - log[i].at, 10_000);
+  for (let i = 2; i < 8; i += 2) assert.ok(log[i].at - log[i - 1].at >= 60_000 && log[i].at - log[i - 1].at <= 120_000);
   assert.deepEqual([await rows('payments'), await rows('ledger_entries')], before);
 });
 
-test('avisos de exemplo: conta sem aparelho explica, e aviso muito atrasado não sai', async () => {
+test('avisos de exemplo: conta sem aparelho explica, e avisos muito atrasados não saem', async () => {
   const preview = require('../../src/lib/domain/push-preview');
   const users = require('../../src/lib/domain/users');
   const other = await users.registerMerchant({ name: 'Sem celular', email: 'semcel@t.test', password: 'senha12345' });
@@ -136,6 +139,7 @@ test('avisos de exemplo: conta sem aparelho explica, e aviso muito atrasado não
   const t0 = Date.parse('2027-01-03T15:00:00.000Z');
   await preview.schedulePushPreview(merchantId, 'adm', t0);
   sent.length = 0;
-  await preview.sendDuePushPreview(t0 + 31 * 60_000);
+  await preview.sendDuePushPreview(() => t0 + 31 * 60_000, async () => {});
   assert.equal(sent.length, 0);
+  assert.ok(!(await db.db().first('SELECT id FROM push_previews')));
 });
