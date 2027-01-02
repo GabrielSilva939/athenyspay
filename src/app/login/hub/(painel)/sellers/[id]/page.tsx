@@ -13,6 +13,7 @@ import { resolveTerms } from '@/lib/domain/terms';
 import { FeeForm } from '@/components/hub-ui';
 import { RouteForm, WithdrawalFeeForm } from '@/components/hub-routes';
 import { merchantRoutes } from '@/lib/domain/pix-route';
+import { APPROVE_SECONDS, NEXT_MINUTES, PREVIEW_DEFAULT } from '@/lib/domain/push-preview';
 import { withdrawalFee } from '@/lib/domain/withdrawal-fee';
 import { BackToList } from '@/components/hub-list';
 import { KycDocs, KycReview } from '@/components/kyc-review';
@@ -133,14 +134,18 @@ export default async function HubSeller({ params, searchParams }: { params: Prom
       </div>
 
       {closed || reviewing ? null : (
-        <div className="hub-line">
-          <span><b>Ver os avisos de venda no celular</b><small>Manda 4 vendas de exemplo, de R$ 97 e R$ 167: a pendente e, 10 segundos depois, a aprovada. Não cria venda nem saldo. Use só em conta de vocês</small></span>
-          <form action={pushPreviewAction} className="row">
+        <section className="hub-sec">
+          <h2>Ver os avisos de venda no celular</h2>
+          <p className="small">Cada valor é uma venda de exemplo: chega a pendente e depois a aprovada. Não cria venda nem saldo. Use só em conta de vocês.</p>
+          <form action={pushPreviewAction} className="stack" style={{ maxWidth: 360 }}>
             <input type="hidden" name="id" value={m.id} />
-            <HubConfirm userId={me.id} mini />
-            <SubmitButton className="btn-sm btn-primary" pendingLabel="Enviando…">Mandar avisos</SubmitButton>
+            <label>Valores, separados por espaço<input name="sales" required maxLength={120} defaultValue={PREVIEW_DEFAULT} /></label>
+            <label>Segundos entre a pendente e a aprovada<input name="seconds" type="number" required min={APPROVE_SECONDS.min} max={APPROVE_SECONDS.max} defaultValue={APPROVE_SECONDS.start} /></label>
+            <label>Minutos até a próxima venda<input name="minutes" type="number" required min={NEXT_MINUTES.min} max={NEXT_MINUTES.max} defaultValue={NEXT_MINUTES.start} /></label>
+            <HubConfirm userId={me.id} />
+            <SubmitButton className="btn-primary" pendingLabel="Enviando…">Mandar avisos</SubmitButton>
           </form>
-        </div>
+        </section>
       )}
 
       {closed ? null : (

@@ -106,28 +106,30 @@ test('inscrição inválida é recusada', async () => {
   await assert.rejects(push.savePushSubscription(ownerId, { endpoint: 'https://ok.test/x', keys: { p256dh: '', auth: 'y' } } as any, null), /inválida/);
 });
 
-test('avisos de exemplo: pendente, aprovada do mesmo valor 10 s depois, e a próxima venda com o outro valor entre 1 e 2 minutos', async () => {
+for (const [approveSeconds, nextMinutes] of [[10, 1], [30, 1], [5, 3]]) test(`avisos de exemplo: aprovada ${approveSeconds} s depois da pendente e próxima venda em ${nextMinutes} min`, async () => {
+  sent.length = 0;
   const preview = require('../../src/lib/domain/push-preview');
   const t0 = Date.parse('2027-01-02T15:00:00.000Z');
+  const plan = { sales: [16700, 4238, 16700, 4238], approveSeconds, nextMinutes };
   const rows = async (table: string) => Number((await db.db().first(`SELECT COUNT(*) AS n FROM ${table}`)).n);
   const before = [await rows('payments'), await rows('ledger_entries')];
-  assert.equal(await preview.schedulePushPreview(merchantId, 'adm', t0), 8);
-  assert.equal(await preview.schedulePushPreview(merchantId, 'adm', t0), 8);
+  assert.equal(await preview.schedulePushPreview(merchantId, 'adm', plan, t0), 4);
+  assert.equal(await preview.schedulePushPreview(merchantId, 'adm', plan, t0), 4);
   assert.equal(await rows('push_previews'), 8, 'pedir de novo recomeça, não acumula');
   // Relógio de minuto em minuto, chegando 40 segundos atrasado na primeira vez.
   const log: { at: number; title: string; cents: number }[] = [];
   let now = t0;
-  for (let tick = t0 + 40_000; tick < t0 + 15 * 60_000; tick += 60_000) {
+  for (let tick = t0 + 40_000; tick < t0 + 20 * 60_000; tick += 60_000) {
     now = Math.max(now, tick);
     sent.length = 0;
     const times: number[] = [now];
     await preview.sendDuePushPreview(() => now, async (ms: number) => { now += ms; times.push(now); });
     assert.ok(sent.every((s) => s.endpoint.endsWith('/dono')));
-    sent.forEach((s, i) => log.push({ at: times[i], title: s.payload.title, cents: Number(/R\$\s?(\d+),00$/.exec(s.payload.body)![1]) }));
+    sent.forEach((s, i) => log.push({ at: times[i], title: s.payload.title, cents: Number(/R\$\s?([\d,]+)$/.exec(s.payload.body)![1].replace(',', '')) }));
   }
-  assert.deepEqual(log.map((l) => [l.title, l.cents]), [97, 167, 97, 167].flatMap((v) => [['Venda pendente', v], ['Venda aprovada!', v]]));
-  for (let i = 0; i < 8; i += 2) assert.equal(log[i + 1].at - log[i].at, 10_000);
-  for (let i = 2; i < 8; i += 2) assert.ok(log[i].at - log[i - 1].at >= 60_000 && log[i].at - log[i - 1].at <= 120_000);
+  assert.deepEqual(log.map((l) => [l.title, l.cents]), [16700, 4238, 16700, 4238].flatMap((v) => [['Venda pendente', v], ['Venda aprovada!', v]]));
+  for (let i = 0; i < 8; i += 2) assert.equal(log[i + 1].at - log[i].at, approveSeconds * 1000);
+  for (let i = 2; i < 8; i += 2) assert.equal(log[i].at - log[i - 2].at, nextMinutes * 60_000);
   assert.deepEqual([await rows('payments'), await rows('ledger_entries')], before);
 });
 
@@ -135,11 +137,28 @@ test('avisos de exemplo: conta sem aparelho explica, e avisos muito atrasados n�
   const preview = require('../../src/lib/domain/push-preview');
   const users = require('../../src/lib/domain/users');
   const other = await users.registerMerchant({ name: 'Sem celular', email: 'semcel@t.test', password: 'senha12345' });
-  await assert.rejects(preview.schedulePushPreview(other.merchantId, 'adm'), /não tem aparelho/);
+  await assert.rejects(preview.schedulePushPreview(other.merchantId, 'adm', { sales: [16700], approveSeconds: 10, nextMinutes: 1 }), /não tem aparelho/);
   const t0 = Date.parse('2027-01-03T15:00:00.000Z');
-  await preview.schedulePushPreview(merchantId, 'adm', t0);
+  await preview.schedulePushPreview(merchantId, 'adm', { sales: [16700], approveSeconds: 10, nextMinutes: 1 }, t0);
   sent.length = 0;
   await preview.sendDuePushPreview(() => t0 + 31 * 60_000, async () => {});
   assert.equal(sent.length, 0);
   assert.ok(!(await db.db().first('SELECT id FROM push_previews')));
+});
+
+test('avisos de exemplo: um valor por venda, na ordem escrita', () => {
+  const { parsePreviewSales, PREVIEW_DEFAULT } = require('../../src/lib/domain/push-preview');
+  assert.deepEqual(parsePreviewSales(PREVIEW_DEFAULT), [16700, 16700, 4238, 4238, 4238]);
+  assert.deepEqual(parsePreviewSales(' R$ 97; 42,38 '), [9700, 4238]);
+  assert.throws(() => parsePreviewSales('  '), /de 1 a 10/);
+  assert.throws(() => parsePreviewSales('1 '.repeat(11)), /de 1 a 10/);
+  assert.throws(() => parsePreviewSales('0,50'), /R\$ 1,00/);
+  assert.throws(() => parsePreviewSales('abc'));
+});
+
+test('avisos de exemplo: tempos fora do limite são recusados com o limite escrito', () => {
+  const { parsePreviewPlan } = require('../../src/lib/domain/push-preview');
+  assert.deepEqual(parsePreviewPlan('42,38', '15', '2'), { sales: [4238], approveSeconds: 15, nextMinutes: 2 });
+  for (const s of ['4', '31', '', '-5', '1.5']) assert.throws(() => parsePreviewPlan('42,38', s, '2'), /de 5 a 30/);
+  for (const m of ['0', '31', 'x']) assert.throws(() => parsePreviewPlan('42,38', '10', m), /de 1 a 30/);
 });
