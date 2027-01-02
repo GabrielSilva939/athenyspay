@@ -1,6 +1,7 @@
 import { db } from '../db';
 import { runAfterResponse } from '../background';
 import { expireDuePayments, reconcileProviderPayments } from './payments';
+import { refreshRouteRank } from './pix-route';
 import { processOutbox } from './notifications';
 import { retryDueDeliveries } from './webhooks';
 
@@ -22,6 +23,7 @@ export async function runDueWork(limit = 40): Promise<{ skipped: true } | { chec
   await expireDuePayments(20);
   await retryDueDeliveries(10);
   await processOutbox(10);
+  await refreshRouteRank();
   return result;
 }
 

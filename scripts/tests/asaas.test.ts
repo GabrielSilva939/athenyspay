@@ -197,7 +197,7 @@ test('ligar no painel cadastra o aviso uma vez só; o vendedor vê apenas "Adqui
   const { routes } = await d.routes.listPixRoutes(merchant.id);
   assert.deepEqual(routes.map((r: any) => [r.label, r.needsPayer, r.needsPhone]), [['Adquirente 1', false, false], ['Adquirente 4', false, false]]);
   assert.doesNotMatch(JSON.stringify(routes), /asaas/i);
-  await d.routes.choosePixRoute(merchant.id, '4', 'u');
+  await d.routes.savePixOrder(merchant.id, ['4'], 'u');
   assert.match((await pay({ keepSale: true })).pix_code, /^00020126/);
 });
 

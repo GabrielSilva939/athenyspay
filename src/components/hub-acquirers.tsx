@@ -32,6 +32,7 @@ export function HubAcquirers({ list, from }: { list: AcquirerHealth[]; from: 'in
             <div className="meter" aria-hidden="true"><i style={{ width: `${(r.rate ?? 0) * 100}%` }} /><u style={{ left: `${LOW_RATE * 100}%` }} /></div>
             <p className="state">{state(r)}</p>
             <p>{r.total ? `${r.paid} de ${r.total} Pix pagos em 30 dias, ${formatBRL(r.cents)}` : 'Nenhum Pix encerrado em 30 dias'}{r.day.total ? ` · 24 horas: ${pct(r.day.paid / r.day.total)}` : ''}</p>
+            {r.failures.total ? <p className="refused">Recusou {r.failures.total === 1 ? '1 venda' : `${r.failures.total} vendas`} em 24 horas. {r.failures.saved === r.failures.total ? 'A próxima da fila salvou todas.' : `A próxima da fila salvou ${r.failures.saved}, e ${r.failures.total - r.failures.saved} se ${r.failures.total - r.failures.saved === 1 ? 'perdeu' : 'perderam'}.`}</p> : null}
             {!r.on ? (
               <form action={setPixRouteAction}>{hidden}<button type="submit" className="btn-sm btn-primary">{r.isNew ? 'Ligar para os sellers' : 'Ligar de novo'}</button></form>
             ) : other ? (

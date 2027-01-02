@@ -1103,3 +1103,45 @@ CREATE TABLE IF NOT EXISTS merchant_pix_grants (
   created_at TEXT NOT NULL,
   PRIMARY KEY (merchant_id, provider)
 );
+
+-- Ordem das adquirentes de cada conta: a primeira recebe as vendas e as outras entram quando ela recusa.
+-- auto = 1: a plataforma reordena a cada hora pela conversão.
+CREATE TABLE IF NOT EXISTS merchant_pix_order (
+  merchant_id TEXT PRIMARY KEY REFERENCES merchants(id),
+  providers TEXT NOT NULL,
+  auto INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+
+-- Cada vez que uma adquirente não gerou o Pix. saved_by: a que gerou no lugar dela (vazio: a venda se perdeu).
+CREATE TABLE IF NOT EXISTS pix_route_failures (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  provider TEXT NOT NULL,
+  saved_by TEXT,
+  -- 1: a venda era dela. 0: ela entrou como reserva.
+  first INTEGER NOT NULL DEFAULT 1,
+  reason TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pix_route_failures ON pix_route_failures(created_at);
+
+-- Teste A/B de adquirentes: metade das vendas da conta vai para cada uma. Um por vez em cada conta.
+CREATE TABLE IF NOT EXISTS pix_ab_tests (
+  id TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id),
+  a TEXT NOT NULL,
+  b TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  winner TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pix_ab_running ON pix_ab_tests(merchant_id) WHERE ended_at IS NULL;
+
+-- Para qual das duas cada venda foi sorteada, mesmo quando a outra teve de gerar o Pix no lugar.
+CREATE TABLE IF NOT EXISTS pix_ab_sales (
+  payment_id TEXT PRIMARY KEY REFERENCES payments(id),
+  test_id TEXT NOT NULL REFERENCES pix_ab_tests(id),
+  provider TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pix_ab_sales ON pix_ab_sales(test_id);
