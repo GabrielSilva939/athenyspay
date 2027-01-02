@@ -13,7 +13,7 @@ import { reviewWithdrawal, type WithdrawalAction } from '@/lib/domain/ledger';
 import { nameRoute, setMerchantRoutes, setNewAccountsGetRoutes, setPixRouteOn } from '@/lib/domain/pix-route';
 import { setDefaultWithdrawalFee, setMerchantWithdrawalFee, setWithdrawalMin } from '@/lib/domain/withdrawal-fee';
 import { getSettings, setSetting } from '@/lib/domain/settings';
-import { schedulePushPreview } from '@/lib/domain/push-preview';
+import { parsePreviewPlan, schedulePushPreview } from '@/lib/domain/push-preview';
 import { protectExisting } from '@/lib/domain/encryption';
 import { audit } from '@/lib/domain/audit';
 import { approvePendingKyc, askForFix, assertKycApproved } from '@/lib/domain/kyc';
@@ -223,12 +223,13 @@ export async function pushPreviewAction(fd: FormData) {
   let count = 0;
   try {
     const admin = await requireAdmin();
+    const plan = parsePreviewPlan(str(fd, 'sales'), str(fd, 'seconds'), str(fd, 'minutes'));
     await confirmWithCode(admin.id, str(fd, 'code'));
-    count = await schedulePushPreview(id, admin.id);
+    count = await schedulePushPreview(id, admin.id, plan);
   } catch (err) {
     fail(path, err);
   }
-  back(path, `${count} avisos a caminho. A primeira venda chega em até 1 minuto, e a aprovada dela 10 segundos depois.`);
+  back(path, `${count} ${count === 1 ? 'venda' : 'vendas'} de exemplo a caminho. A primeira chega em até 1 minuto.`);
 }
 
 export async function reopenSellerAction(fd: FormData) {
