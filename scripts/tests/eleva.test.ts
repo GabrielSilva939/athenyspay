@@ -221,5 +221,5 @@ test('ao trocar de parceiro, o Pix aberto no anterior ainda é conferido nele', 
 
 test('saque continua desligado', async () => {
   await assert.rejects(eleva.payout(), /não está disponível/);
-  await assert.rejects(d.ledger.requestWithdrawal(merchant, 10000, 'chave@teste.com'), /aguardando a integração de saque/);
+  await assert.rejects(d.ledger.requestWithdrawal(merchant, 10000, 'chave@teste.com'), /saques estão pausados/);
 });

@@ -5,11 +5,11 @@ import { AppError, assertAmountCents, newId, nowIso } from '../util';
 import { audit } from './audit';
 import { emitEvent } from './webhooks';
 import { notifyAdmins, notifyMerchantUsers, pushMessages } from './push';
-import { manualPayoutsOn } from './settings';
+import { getSettings, manualPayoutsOn } from './settings';
 import type { MerchantRow, WithdrawalRow } from '../types';
 import { assertFullyApproved } from './users';
 import { withdrawalFee } from './withdrawal-fee';
-import { WITHDRAWAL_FEE_CENTS, WITHDRAWAL_MIN_CENTS } from '../pricing';
+import { WITHDRAWAL_FEE_CENTS } from '../pricing';
 import { formatBRL } from '../util';
 
 export type LedgerType = 'payment' | 'fee' | 'refund' | 'withdrawal_hold' | 'withdrawal_release' | 'adjustment';
@@ -66,38 +66,59 @@ export async function listLedger(merchantId: string, limit = 50) {
   );
 }
 
+/** O seller pode pedir saque agora? Sem envio automático na adquirente, só com a equipe enviando à mão. */
+export async function withdrawalsOpen(): Promise<boolean> {
+  const provider = getPixProvider();
+  return !provider || provider.capabilities.payout || manualPayoutsOn();
+}
+
 export async function requestWithdrawal(merchant: MerchantRow, amountCents: number, pixKey: string) {
   assertFullyApproved(merchant);
-  const provider = getPixProvider();
-  if (provider && !provider.capabilities.payout && !(await manualPayoutsOn())) {
-    throw new AppError('Saques ainda indisponíveis: aguardando a integração de saque com o parceiro.', 503, 'provider_unavailable');
+  if (!(await withdrawalsOpen())) {
+    throw new AppError('Os saques estão pausados no momento. O seu saldo continua guardado.', 503, 'provider_unavailable');
   }
   assertAmountCents(amountCents);
-  if (amountCents < WITHDRAWAL_MIN_CENTS) {
-    throw new AppError(`O saque mínimo é ${formatBRL(WITHDRAWAL_MIN_CENTS)}.`, 400, 'below_minimum');
+  const { withdrawalMinCents } = await getSettings();
+  if (amountCents < withdrawalMinCents) {
+    throw new AppError(`O saque mínimo é ${formatBRL(withdrawalMinCents)}.`, 400, 'below_minimum');
   }
   const key = pixKey.trim();
   if (!key || key.length > 77) throw new AppError('Informe uma chave Pix válida para o saque.');
   // A taxa de saque (padrão ou da loja) é debitada além do valor solicitado.
   const [{ cents: feeCents }, available] = await Promise.all([withdrawalFee(merchant.id), getAvailableBalanceCents(merchant.id)]);
   const total = amountCents + feeCents;
-  if (total > available) {
-    throw new AppError(
-      `Saldo disponível insuficiente. Este saque debita ${formatBRL(total)} (valor + taxa de ${formatBRL(feeCents)}).`,
-      409,
-      'insufficient_balance',
-    );
-  }
+  const short = () => new AppError(
+    `Saldo disponível insuficiente. Este saque debita ${formatBRL(total)} (valor + taxa de ${formatBRL(feeCents)}).`,
+    409,
+    'insufficient_balance',
+  );
+  if (total > available) throw short();
   const id = newId('wd');
   const now = nowIso();
-  await db().run(
-    `INSERT INTO withdrawals (id, merchant_id, amount_cents, pix_key, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'requested', ?, ?)`,
-    [id, merchant.id, amountCents, seal(key, 'pix_key'), now, now],
+  // O valor e a taxa ficam retidos até a análise (rejeição devolve os dois). Um comando só confere o saldo e retém:
+  // dois pedidos ao mesmo tempo não passam do que a loja tem.
+  const held = await db().run(
+    `INSERT INTO ledger_entries (id, merchant_id, type, ref_id, amount_cents, description, created_at)
+     SELECT v.id, ?, v.type, v.ref_id, v.cents, v.description, ?
+       FROM (SELECT ? AS id, 'withdrawal_hold' AS type, ? AS ref_id, ? AS cents, 'Saque solicitado' AS description
+             UNION ALL SELECT ?, 'fee', ?, ?, 'Taxa de saque') v
+      WHERE (SELECT COALESCE(SUM(amount_cents), 0) FROM ledger_entries WHERE merchant_id = ?)
+          - (SELECT COALESCE(SUM(pr.net_cents), 0) FROM payment_releases pr JOIN payments p ON p.id = pr.payment_id
+              WHERE pr.merchant_id = ? AND p.status = 'paid' AND pr.available_at > ?) >= ?`,
+    [merchant.id, now, newId('led'), id, -amountCents, newId('led'), `${id}:wfee`, -feeCents, merchant.id, merchant.id, now, total],
   );
-  // O valor e a taxa ficam retidos até a análise. Rejeição devolve os dois.
-  await addLedgerEntry(merchant.id, 'withdrawal_hold', id, -amountCents, 'Saque solicitado');
-  await addLedgerEntry(merchant.id, 'fee', `${id}:wfee`, -feeCents, 'Taxa de saque');
+  if (held.changes === 0) throw short();
+  try {
+    await db().run(
+      `INSERT INTO withdrawals (id, merchant_id, amount_cents, pix_key, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'requested', ?, ?)`,
+      [id, merchant.id, amountCents, seal(key, 'pix_key'), now, now],
+    );
+  } catch (err) {
+    await addLedgerEntry(merchant.id, 'withdrawal_release', id, amountCents, 'Saque não registrado (devolvido)');
+    await addLedgerEntry(merchant.id, 'withdrawal_release', `${id}:wfee`, feeCents, 'Taxa de saque devolvida');
+    throw err;
+  }
   await audit({ merchantId: merchant.id, actorType: 'merchant', action: 'withdrawal.requested', target: id, details: { amountCents, feeCents } });
   await emitEvent(merchant.id, 'withdrawal.updated', { id, status: 'requested', amount_cents: amountCents });
   await notifyMerchantUsers(merchant.id, pushMessages.withdrawalRequested(id, amountCents));

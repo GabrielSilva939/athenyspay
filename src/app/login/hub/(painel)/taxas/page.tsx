@@ -4,12 +4,11 @@ import { requireAdmin } from '@/lib/auth';
 import { listSellerFees } from '@/lib/domain/admin-metrics';
 import { HUB } from '@/lib/domain/hub';
 import { getSettings } from '@/lib/domain/settings';
-import { WITHDRAWAL_MIN_CENTS } from '@/lib/pricing';
 import { FeeForm } from '@/components/hub-ui';
 import { WithdrawalFeeForm } from '@/components/hub-routes';
 import { Empty, PageHead } from '@/components/ui';
 import { formatBRL } from '@/lib/util';
-import { updateDefaultFeeAction, updateDefaultWithdrawalFeeAction, updateFeesAction, updateWithdrawalFeeAction } from '../../actions';
+import { updateDefaultFeeAction, updateDefaultWithdrawalFeeAction, updateFeesAction, updateWithdrawalFeeAction, updateWithdrawalMinAction } from '../../actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +26,10 @@ export default async function HubFees({ searchParams }: { searchParams: Promise<
       <div className="hub-line">
         <span><b>Saque</b><small>Taxa por pedido, para quem não tem uma própria. Saque já pedido não muda</small></span>
         <WithdrawalFeeForm action={updateDefaultWithdrawalFeeAction} cents={s.withdrawalFeeCents} name="todas as lojas" />
+      </div>
+      <div className="hub-line">
+        <span><b>Saque mínimo</b><small>Menor valor que o seller pode pedir, sem contar a taxa</small></span>
+        <WithdrawalFeeForm action={updateWithdrawalMinAction} cents={s.withdrawalMinCents} name="todas as lojas" field="withdrawal_min" label="Saque mínimo" />
       </div>
       <Form key={q} action={`${HUB}/taxas`} className="hub-find"><input type="search" name="q" defaultValue={q} placeholder="Buscar loja ou e-mail" aria-label="Buscar loja ou e-mail" maxLength={80} /><button className="btn btn-sm" type="submit">Buscar</button></Form>
       {rows.length ? (
@@ -47,7 +50,7 @@ export default async function HubFees({ searchParams }: { searchParams: Promise<
           </table>
         </div>
       ) : <Empty>{q ? 'Nenhum seller encontrado.' : 'Nenhum seller ainda.'}</Empty>}
-      <p className="small">Saque mínimo de {formatBRL(WITHDRAWAL_MIN_CENTS)}. Taxa de saque vazia usa a padrão. Cobranças já criadas ficam com a taxa de quando nasceram.</p>
+      <p className="small">Taxa de saque vazia usa a padrão. Cobranças já criadas ficam com a taxa de quando nasceram.</p>
     </>
   );
 }

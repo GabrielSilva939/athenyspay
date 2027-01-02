@@ -11,7 +11,7 @@ import { blockMerchant, closeMerchant, reopenMerchant, reviewMerchant, reviewQue
 import { adminReply, setTicketClosed } from '@/lib/domain/support-tickets';
 import { reviewWithdrawal, type WithdrawalAction } from '@/lib/domain/ledger';
 import { nameRoute, setMerchantRoutes, setNewAccountsGetRoutes, setPixRouteOn } from '@/lib/domain/pix-route';
-import { setDefaultWithdrawalFee, setMerchantWithdrawalFee } from '@/lib/domain/withdrawal-fee';
+import { setDefaultWithdrawalFee, setMerchantWithdrawalFee, setWithdrawalMin } from '@/lib/domain/withdrawal-fee';
 import { getSettings, setSetting } from '@/lib/domain/settings';
 import { protectExisting } from '@/lib/domain/encryption';
 import { audit } from '@/lib/domain/audit';
@@ -113,6 +113,19 @@ export async function updateDefaultWithdrawalFeeAction(_: FormResult, fd: FormDa
   try {
     if (!str(fd, 'withdrawal_fee')) throw new AppError('Informe a taxa de saque.');
     await setDefaultWithdrawalFee(parseBRL(str(fd, 'withdrawal_fee')), admin.id);
+  } catch (err) {
+    return { erro: errorMessage(err) };
+  }
+  revalidatePath(HUB, 'layout');
+  return { ok: 'Vale nos próximos saques' };
+}
+
+/** Menor saque que o seller pode pedir. */
+export async function updateWithdrawalMinAction(_: FormResult, fd: FormData): Promise<FormResult> {
+  const admin = await requireAdmin();
+  try {
+    if (!str(fd, 'withdrawal_min')) throw new AppError('Informe o saque mínimo.');
+    await setWithdrawalMin(parseBRL(str(fd, 'withdrawal_min')), admin.id);
   } catch (err) {
     return { erro: errorMessage(err) };
   }

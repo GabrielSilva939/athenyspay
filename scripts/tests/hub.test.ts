@@ -153,7 +153,7 @@ test('bloquear guarda a etapa e liberar volta para ela', async () => {
 test('saque manual: pedido, recusa devolve, e só libera com a opção ligada', async () => {
   await addLedgerEntry(merchantId, 'adjustment', 'aj1', 20_000, 'Teste');
   Object.assign(process.env, { PIX_PROVIDER: 'efi', PIX_ALLOW_WITHOUT_SPLIT: 'true', EFI_CLIENT_ID: 'x', EFI_CLIENT_SECRET: 'x', EFI_CERT_P12_BASE64: 'eA==', EFI_PIX_KEY: 'x' });
-  await assert.rejects(requestWithdrawal(await merchant(), 10_000, 'chave@pix'), /indisponíveis/);
+  await assert.rejects(requestWithdrawal(await merchant(), 10_000, 'chave@pix'), /pausados/);
   await setSetting('manual_payouts', '1');
   const id = await requestWithdrawal(await merchant(), 10_000, 'chave@pix');
   assert.deepEqual((await getQueues()).withdrawals, 1);
