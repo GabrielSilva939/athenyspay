@@ -188,7 +188,7 @@ export function StoreForm({ store, accountColor, accountLogo, base, save, sample
           </div>
           <pre key={lang + v.mode}><code className={lang === 'js' ? 'sw-prev' : 'sw-next'}>{code}</code></pre>
         </div>
-        <p className="muted">Quem cuida do site só confere se os nomes depois de <code>pedido</code> são os que ele usa. Todos os campos estão na <Link href={`/dashboard/docs#${v.mode === 'checkout' ? 'create-checkout' : 'create-payment'}`}>documentação</Link>.</p>
+        <p className="muted">Quem cuida do site só confere se os nomes depois de <code>pedido</code> são os que ele usa. Todos os campos estão na <Link target="_blank" href={`/docs#${v.mode === 'checkout' ? 'create-checkout' : 'create-payment'}`}>documentação</Link>.</p>
       </section>
     </div>
   );

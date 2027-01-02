@@ -344,7 +344,11 @@ export async function deliverOne(deliveryId: string): Promise<boolean> {
           }
         : {
             'content-type': 'application/json',
-            'user-agent': 'ChacalPay-Webhooks/1.0',
+            'user-agent': 'AthenysPay-Webhooks/1.0',
+            'athenys-event': d.event,
+            'athenys-delivery': d.id,
+            'athenys-signature': `t=${timestamp},v1=${signature}`,
+            // Nome antigo dos mesmos cabeçalhos: quem já integrou por eles continua recebendo.
             'chacalpay-event': d.event,
             'chacalpay-delivery': d.id,
             'chacalpay-signature': `t=${timestamp},v1=${signature}`,
