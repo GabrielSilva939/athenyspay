@@ -12,7 +12,9 @@ import { appUrl } from '@/lib/util';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Documentação da API', description: 'Como colocar a Athenys Pay como gateway Pix em um checkout, bot ou loja.' };
 
-const talk = (number: string) => supportUrl(number, 'quero colocar a Athenys Pay como gateway na minha plataforma.');
+/** Quem cuida das integrações com checkouts e bots. */
+const CONTACT = SUPPORT_PHONES[1];
+const TALK = supportUrl(CONTACT.number, 'quero colocar a Athenys Pay como gateway na minha plataforma.');
 
 /** Documentação aberta: a equipe de um checkout ou de um bot lê sem criar conta. */
 export default async function PublicDocsPage() {
@@ -64,7 +66,7 @@ export default async function PublicDocsPage() {
             <div><dt>Meio de pagamento</dt><dd>Pix</dd></div>
             <div><dt>Endereço da API</dt><dd><code>{base}</code> <CopyButton text={base} className="dc-copy" /></dd></div>
             <div><dt>Logo</dt><dd><a href="/icon-512.png" download="athenys-pay.png">Baixar em PNG</a></dd></div>
-            <div><dt>Falar com a equipe</dt><dd>{SUPPORT_PHONES.map((s) => <a key={s.number} href={talk(s.number)} target="_blank" rel="noopener noreferrer">{s.label}</a>)}</dd></div>
+            <div><dt>Falar com a equipe</dt><dd><a href={TALK} target="_blank" rel="noopener noreferrer">WhatsApp {CONTACT.label}</a></dd></div>
           </dl>
         </div>
       </section>
@@ -83,7 +85,7 @@ export default async function PublicDocsPage() {
             <p>O vendedor escolhe a Athenys na sua lista, cola uma chave e começa a receber por Pix. Aqui está tudo o que a sua equipe precisa para ligar.</p>
             <div className="dh-go">
               <a className="btn-primary" href="#plataformas">Ver os passos</a>
-              <a className="btn" href={talk(SUPPORT_PHONES[0].number)} target="_blank" rel="noopener noreferrer">Falar com a equipe</a>
+              <a className="btn" href={TALK} target="_blank" rel="noopener noreferrer">Falar com a equipe</a>
               <a className="btn" href="/api/v1/openapi.json">OpenAPI</a>
             </div>
           </div>
